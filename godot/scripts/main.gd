@@ -1506,10 +1506,8 @@ func _play(hq: int, auto_decisions: bool, loaded: bool = false) -> void:
 		modals.push({"icon": "building", "eyebrow": "Відкрити хаб", "title": sm.states[cid].name, "close": true, "width": 760,
 			"content": wins.country_hub_list(cid, func(): modals.clear())}))
 	_warm_flags(session.sim)
-	wins.show_order.connect(func(k):
-		map_ui.show_order(k)
-		_win_tick(true))
-	map_ui.prev_gone.connect(func(): wins.st.prev = -1)
+	wins.show_order.connect(func(k): map_ui.show_order(k))   # the buttons flip themselves (Windows._show_flip)
+	map_ui.prev_gone.connect(wins.show_clear)
 	wins.move_vehicle.connect(func(v):
 		if win.visible:
 			_toggle_window("")
@@ -1556,6 +1554,8 @@ func _toggle_window(id: String) -> void:
 		hud.open_window = ""
 		win.visible = false
 		return
+	if ruler.on:   # a window and the ruler stand in the same place: the window takes it
+		ruler.close("")
 	hud.open_window = id
 	var vs := get_viewport().get_visible_rect().size
 	win.position = Vector2(78, 84)
@@ -1617,8 +1617,9 @@ func _win_tick(force: bool = false) -> void:
 	else:
 		# every build goes over as many frames as it needs (a few ms each): the content shown stays until the new
 		# one is ready; of builds that overlap, the latest is the one shown
-		if opened:
+		if opened:   # a window just opened shows when its content is ready, not filling up before the eyes
 			win.clear_body()
+			win.modulate.a = 0.0
 		_build_gen += 1
 		var bg := _build_gen
 		_win_building = smooth
@@ -1648,6 +1649,8 @@ func _win_tick(force: bool = false) -> void:
 		if not force:
 			_restore_scroll(keep)
 	off.free()
+	if win.modulate.a < 1.0:
+		create_tween().tween_property(win, "modulate:a", 1.0, .12)
 	get_viewport().update_mouse_cursor_state()   # the button under the pointer lights up again
 	if _args.has("perf"):
 		print("PERF window %s %s: build %.1f ms%s (plans %.1f) · until shown %.1f ms" % [id, "swapped" if smooth else "built", t_build / 1000.0,

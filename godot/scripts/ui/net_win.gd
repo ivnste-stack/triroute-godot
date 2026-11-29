@@ -344,10 +344,7 @@ func cs_row(c: Dictionary) -> PanelContainer:
 		var cid: int = c.id
 		# «На мапі»: waves where it is now and where it goes, as on the board
 		var pk := {"id": -1000000 - cid, "from": c.at, "to": k.to, "cs": cid}
-		var shown: bool = w.st.prev == pk.id
-		acts.add_child(Windows._btn("Сховати" if shown else "На мапі", "sm", "mapIc", func():
-			w.st.prev = -1 if shown else pk.id
-			w.show_order.emit(null if shown else pk)))
+		acts.add_child(w.show_btn(pk.id, pk))
 		if c.st == "wait":
 			# the same route panel as «Відправити»: from a hub with a free truck (or the nearest one) to the shipper,
 			# on to the consignee, back to the hub; more towns can be added on the way

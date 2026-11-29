@@ -527,8 +527,6 @@ func _chip_info(ch: Dictionary, far: bool) -> Dictionary:
 		n.draw_colored_polygon(_dia(mc, (half - 1.5) * d), fill)
 		var ly := -h / 2
 		var r := Rect2(lx, ly, w, h)
-		for k in 4:   # box-shadow: 0 3px 10px rgba(0,0,0,.35)
-			n.draw_rect(Rect2(r.position + Vector2(0, 3 * d), r.size).grow((1.5 + k * 2.0) * d), Color(0, 0, 0, .07))
 		n.draw_rect(r, Color(10 / 255.0, 16 / 255.0, 24 / 255.0, .86))
 		n.draw_rect(Rect2(lx + .5 * d, ly + .5 * d, w - d, h - d), border, false, 1 * d)
 		var y := ly + 5 * d + 5.5 * d

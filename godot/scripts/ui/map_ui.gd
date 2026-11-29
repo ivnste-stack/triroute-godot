@@ -975,9 +975,13 @@ func build_card_for(j: Dictionary) -> void:
 		evn.custom_minimum_size.x = 266
 		body.add_child(evn)
 	# a new course (08r-multi.js): highlighted when danger lies ahead
-	if sim.sr_ok(j):
-		var hz: Variant = sim.sr_hit(j)
-		var rb := W._btn("Змінити курс" + (" — небезпека на шляху" if hz != null else ""), "pri sm" if hz != null else "sm", Planner.LP_T[j.mode], func(): reroute.emit(j))
+	# the button stays for the whole way (only greyed while the course cannot change — at a stop, on a pause):
+	# a button coming and going with the trip's state made the card jump
+	if j.mode in ["sea", "road", "air"] and not ret and not back and not j.lost and not j.get("cons") and st.s < j.lead + j.len * .97:
+		var can := sim.sr_ok(j)
+		var hz: Variant = sim.sr_hit(j) if can else null
+		var rb := W._btn("Змінити курс" + (" — небезпека на шляху" if hz != null else ""), "pri sm" if hz != null else "sm", Planner.LP_T[j.mode], func(): reroute.emit(j), can,
+			"" if can else "Зараз курс не змінити: техніка стоїть (завантаження, кордон, затримка). Спробуйте за мить.")
 		rb.size_flags_horizontal = Control.SIZE_FILL
 		body.add_child(rb)
 	# cancel the trip (08v-cons.js coCancel): a dialog first

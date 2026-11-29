@@ -80,6 +80,7 @@ func build(id: String, body: VBoxContainer, slice := false) -> void:
 	slices = 1
 	slice_max = 0
 	Perf.acc.erase("co_plan")
+	_show_btns = {}
 	sim.plan_batch(true)   # building changes nothing: the fleet is counted once for all the plans shown
 	_idle_by_t = {}
 	var CO := sim.CO
@@ -805,7 +806,11 @@ func _plan_line(k: Dictionary, P: Dictionary) -> RichTextLabel:
 		what = D.VT[P.t].n + (" ×%d" % P.n if P.n > 1 else "")
 	var s := what + " · "
 	if P.lead > .05:
-		s += "перегін " + Ui.km(P.lead) + " · "
+		var back := false   # the vehicle is on its way home already: the empty run turns it round
+		for v in sim.CO.veh:
+			if P.get("vids", []).size() and v.id == P.vids[0] and sim.is_ret_v(v):
+				back = true
+		s += ("перегін %s (техніка вже їде в хаб і розвернеться) · " if back else "перегін %s · ") % Ui.km(P.lead)
 	s += "доставка за " + Ui.days(P.tot) + " "
 	s += "[color=#f0625f]— запізнення![/color]" if P.late else "[color=#5bd492]— вчасно[/color]"
 	s += " · пальне " + Ui.usd(P.fuel) + " · прибуток ≈ [b][color=%s]%s[/color][/b]" % ["#5bd492" if P.profit > 0 else "#f0625f", Ui.usd(P.profit, true)]
@@ -1097,12 +1102,38 @@ func _more(left: int, key: String) -> Button:
 	return b
 
 
-## «На мапі» / «Сховати»: the departure and the arrival of the order pulse on the map (coShow)
+## «На мапі» / «Сховати»: the departure and the arrival of the order pulse on the map (coShow). A click
+## flips the buttons it concerns in place: building the whole exchange again in the frame the camera starts
+## gliding made the glide jerk
 func _show_btn(k: Dictionary) -> Button:
-	var on: bool = st.prev == k.id
-	return _btn("Сховати" if on else "На мапі", "sm", "mapIc", func():
-		st.prev = -1 if on else k.id
-		show_order.emit(null if on else k))
+	return show_btn(k.id, k)
+
+
+var _show_btns := {}   # the order's id → its «На мапі» button in the window as it is now
+
+
+func show_btn(id: int, k: Dictionary) -> Button:
+	var b := _btn("Сховати" if st.prev == id else "На мапі", "sm", "mapIc", func(): _show_flip(id, k))
+	_show_btns[id] = b
+	return b
+
+
+## the order shown on the map is gone (taken, expired): its button says «На мапі» again
+func show_clear() -> void:
+	var b: Variant = _show_btns.get(st.prev)
+	st.prev = -1
+	if b != null and is_instance_valid(b):
+		b.text = "На мапі"
+
+
+func _show_flip(id: int, k: Dictionary) -> void:
+	var was: int = st.prev
+	st.prev = -1 if was == id else id
+	for x in [was, id]:
+		var b: Variant = _show_btns.get(x)
+		if b != null and is_instance_valid(b):
+			b.text = "Сховати" if st.prev == x else "На мапі"
+	show_order.emit(null if st.prev == -1 else k)
 
 
 # ====================================================================== coTrips

@@ -111,6 +111,9 @@ func _ready() -> void:
 	inc_base = IncidentLayer.new()
 	inc_base.camera = camera
 	cl.add_child(inc_base)
+	fuel = FuelLayer.new()   # the filling stations: under the towns' names
+	fuel.camera = camera
+	cl.add_child(fuel)
 	towns = TownLayer.new()
 	towns.camera = camera
 	_tw_vp = _cached(towns, cl)
@@ -119,9 +122,6 @@ func _ready() -> void:
 	inc_top.camera = camera
 	inc_top.top = true
 	cl.add_child(inc_top)
-	fuel = FuelLayer.new()
-	fuel.camera = camera
-	cl.add_child(fuel)
 	net = NetLayer.new()
 	net.camera = camera
 	net.towns = towns

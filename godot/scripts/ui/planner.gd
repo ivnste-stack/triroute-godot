@@ -371,8 +371,10 @@ func _leg_veh(Lg: Dictionary) -> Control:
 		if P.vids.size():
 			for x in sim.CO.veh:
 				if x.id == P.vids[0]:
-					from = sim.PL[x.loc].name
-		who = "%s%s%s" % [D.VT[P.t].n + (" ×%d" % P.n if P.n > 1 else ""), (" з " + from) if from != "" else "",
+					# a vehicle on its way home is no longer where it unloaded: it turns round from the road
+					var rj: Variant = sim._ret_job(x) if sim.is_ret_v(x) else null
+					from = ("з дороги %s → %s (повертається в хаб)" % [sim.PL[x.loc].name, sim.PL[rj.k.to].name]) if rj != null else "з %s" % sim.PL[x.loc].name
+		who = "%s%s%s" % [D.VT[P.t].n + (" ×%d" % P.n if P.n > 1 else ""), (" " + from) if from != "" else "",
 			(" · [color=#f1c453]порожній перегін %s, %s[/color]" % [Ui.km(P.lead), Ui.days(P.tl)]) if P.lead > .05 else " · уже на місці"]
 	var head := Ui.rich(("[b]Обрано:[/b] " if chosen != null else "[b]Найближча:[/b] ") + who, 12)
 	head.size_flags_horizontal = Control.SIZE_EXPAND_FILL

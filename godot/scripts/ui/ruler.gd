@@ -200,7 +200,7 @@ func _draw_route() -> void:
 			_poly(n, pp, col, 3)
 	# the way to what is under the pointer
 	var mp := get_viewport().get_mouse_position()
-	if pts.size() and get_viewport().gui_get_hovered_control() == null:
+	if get_viewport().gui_get_hovered_control() == null:
 		var t: Variant = city_at(mp, 22)
 		if t == -1:
 			var key := "%d,%d%s%d" % [mp.x, mp.y, m, pts.size()]
@@ -208,7 +208,12 @@ func _draw_route() -> void:
 				_hover_k = key
 				_hover_w = pick_w(mp, m)
 			t = _hover_w
-		if t != null:
+		if t != null and Sim.lp_is_w(t):   # the place on the road a click would put the point at
+			var hq: Variant = _scr(t.x, 0, t.z)
+			if hq != null:
+				n.draw_circle(hq, 6.25, col, true, -1.0, true)
+				n.draw_circle(hq, 3.75, Color.WHITE, true, -1.0, true)
+		if t != null and pts.size():
 			var r: Variant = _seg(pts.back(), t)
 			if r != null:
 				map.vehicles._wdash_on(n, _path(r, m), Color(col, .85), 2.4)
