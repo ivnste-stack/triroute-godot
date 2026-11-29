@@ -1206,11 +1206,11 @@ func _fuel_stations() -> void:
 	var add := func(v: int, x: float, z: float, hw: bool, town: bool) -> void:
 		if fst_at.has(v):
 			return
-		if not town:   # not right next to another one
+		if not town:   # not near another one (about 170 km)
 			var i0 := v % nx
 			var j0 := v / nx
-			for j in range(j0 - 2, j0 + 3):
-				for i in range(i0 - 2, i0 + 3):
+			for j in range(j0 - 4, j0 + 5):
+				for i in range(i0 - 4, i0 + 5):
 					if fst_at.has(j * nx + i):
 						return
 		var br := 1
@@ -1224,12 +1224,12 @@ func _fuel_stations() -> void:
 		var cid: int = gen.state_at(x, z)
 		fst_at[v] = fst.size()
 		fst.append({"v": v, "x": x, "z": z, "br": br, "cid": cid, "k": rng.randf_range(.97, 1.04), "nm": near.call(x, z)})
-	for t in towns:   # a station in every town a road reaches
-		if B.bits[int(t.node)] != 0:
-			add.call(int(t.node), t.x, t.z, false, true)
+	for t in towns:   # a station in every city a road reaches, in a third of the small towns, none in villages
+		if B.bits[int(t.node)] != 0 and t.type != "vil" and (t.type != "town" or rng.randf() < .35):
+			add.call(int(t.node), t.x, t.z, false, t.type != "town")
 	for r in B.roads:   # and along the roads, every so many kilometres
 		var p: Array = r.p
-		var gap := rng.randf_range(160, 320)
+		var gap := rng.randf_range(280, 480)
 		var acc := rng.randf_range(0, gap)
 		for i in range(2, p.size(), 2):
 			acc += JS.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]) * CO_DU * D.KM
@@ -1237,7 +1237,7 @@ func _fuel_stations() -> void:
 				var v := int(round((p[i] + B.wx / 2) / st)) + int(round((p[i + 1] + B.wz / 2) / st)) * nx
 				add.call(v, p[i], p[i + 1], r.get("lv", 1) >= 3, false)
 				acc = 0.0
-				gap = rng.randf_range(160, 320)
+				gap = rng.randf_range(280, 480)
 
 
 func _fpk(cid: int) -> float:
