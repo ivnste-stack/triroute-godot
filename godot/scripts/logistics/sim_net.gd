@@ -712,6 +712,8 @@ func net_calc(spec: Dictionary) -> Dictionary:
 		res.why = "Бракує персоналу: " + D.ROLE[T.role].n.to_lower()
 		return res
 	var picks: Dictionary = spec.get("picks", {})
+	# a leg of a multimodal route: cargo the leg before brings to a stop counts as there (aw: stop → ids)
+	var aw: Dictionary = spec.get("await", {})
 	var board := {}   # consignment id → [on, off]
 	var sea_only := ""
 	var ids := []
@@ -720,7 +722,8 @@ func net_calc(spec: Dictionary) -> Dictionary:
 			var c: Variant = _cs(id)
 			if c == null:
 				continue
-			if c.at != stops[i] or not (c.st == "ready" or c.st == "wait" or (c.st == "proc" and c.get("rdy", 0) - co_now() < 2)) or (c.run >= 0 and c.run != spec.get("rid", -9)):
+			var later: bool = aw.get(i, []).has(id) and c.st != "done"
+			if not later and (c.at != stops[i] or not (c.st == "ready" or c.st == "wait" or (c.st == "proc" and c.get("rdy", 0) - co_now() < 2)) or (c.run >= 0 and c.run != spec.get("rid", -9))):
 				continue
 			if c.k.get("sea") and m != "sea":   # a shipload: only a ship takes it
 				sea_only = cargo_i[c.k.cg].n
@@ -875,8 +878,17 @@ func net_go(spec: Dictionary, by_line: bool = false) -> Dictionary:
 		"offn": {}, "via": spec.get("via", {}).duplicate(true), "av": spec.get("av", "")}
 	for row in C.rows:   # what each stop unloads (kept for the trip card, the cargo itself leaves the run there)
 		r.offn[row.off] = r.offn.get(row.off, 0) + 1
+	r.await = spec.get("await", {}).duplicate(true)
 	for row in C.rows:
 		var c: Dictionary = row.c
+		if r.await.get(row.on, []).has(c.id):   # it comes with the leg before: booked for when it is left here
+			if not c.has("nx"):
+				c.nx = []
+			c.nx.append([rid, row.on, row.off])   # the legs after, in order
+			if not r.picks.has(row.on):
+				r.picks[row.on] = []
+			r.picks[row.on].append(c.id)
+			continue
 		c.run = rid
 		c.dst_pid = stops[row.off]
 		c.on_i = row.on
@@ -901,6 +913,10 @@ func net_go(spec: Dictionary, by_line: bool = false) -> Dictionary:
 
 ## loading at a stop: what gets on there is handled; the run leaves when it is done (a partner at its departure)
 func _load_at(r: Dictionary, i: int, t: float) -> void:
+	if not _await_done(r, i):   # the vehicle waits there for the cargo the leg before brings
+		r.st = "await"
+		r.i = i
+		return
 	var on := []
 	for id in r.picks.get(i, []):
 		var c: Variant = _cs(id)
@@ -927,6 +943,30 @@ func _load_at(r: Dictionary, i: int, t: float) -> void:
 func _npay(x: float, key: String) -> void:
 	CO.cash -= x
 	CO.m[key] = CO.m.get(key, 0.0) + x
+
+
+## a run of a multimodal route at a stop where cargo comes with an earlier leg: done when everything is there
+## (or will not come: delivered, lost, gone elsewhere)
+func _await_done(r: Dictionary, i: int) -> bool:
+	var ids: Array = r.get("await", {}).get(i, [])
+	if ids.is_empty():
+		return true
+	var left := []
+	for id in ids:
+		var c: Variant = _cs(id)
+		if c != null and c.st != "done" and not (c.at == r.stops[i] and c.run == r.id) and c.get("nx", []).any(func(x): return x[0] == r.id):
+			left.append(id)
+	if left.is_empty():
+		r.await.erase(i)
+		return true
+	return false
+
+
+func _run(id: int) -> Variant:
+	for r in CO.net.runs:
+		if r.id == id:
+			return r
+	return null
 
 
 ## a leg leaves: an own vehicle through the ordinary trip (border checkpoints, incidents, the map), a partner
@@ -1073,6 +1113,19 @@ func _arrive(r: Dictionary, t: float) -> void:
 		c.at = pid
 		c.run = -1
 		c.since = co_now()
+		while c.get("nx", []).size():   # a multimodal route: the next leg's run takes it from here
+			var nx: Array = c.nx[0]
+			var nr: Variant = _run(nx[0])
+			if nr == null:   # that leg is gone: the one after it, if any
+				c.nx.pop_front()
+				continue
+			if nr.stops[nx[1]] == pid:
+				c.run = nr.id
+				c.dst_pid = nr.stops[nx[2]]
+				c.on_i = nx[1]
+				c.off_i = nx[2]
+				c.nx.pop_front()
+			break
 		if pid == c.k.to:
 			_deliver(c, r)
 		else:
@@ -1586,6 +1639,8 @@ func net_frame(T: float) -> void:
 		if c.st == "proc" and T >= c.rdy:
 			c.st = "ready"
 	for r in CO.net.runs.duplicate():
+		if r.st == "await" and _await_done(r, r.i):   # the cargo of the leg before is here: loading
+			_load_at(r, r.i, T)
 		if r.st == "load" and T >= r.t_dep:
 			var cs := _run_cs(r).filter(func(c): return c.st == "move")
 			if cs.is_empty() and r.i >= r.stops.size() - 2:   # nothing on board and nothing to pick on the way

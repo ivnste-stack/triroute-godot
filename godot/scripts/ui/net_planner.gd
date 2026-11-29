@@ -17,7 +17,7 @@ var _C := {}
 ## opens at a terminal; args: m (the kind of transport), way (stops already chosen)
 func open_net(a: int, args: Dictionary = {}) -> void:
 	st = {"a": a, "m": args.get("m", "road"), "vid": -2, "way": args.get("way", []).duplicate(), "every": int(args.get("every", 0)), "fill": 0.0, "back": false,
-		"focus": int(args.get("focus", -1)), "foci": [], "av": ""}
+		"focus": int(args.get("focus", -1)), "foci": [], "av": "", "chain": [], "future": []}
 	st.seq = st.way.duplicate()   # what the player clicked, in order: towns and road (rail) points
 	_sync()
 	if st.focus >= 0:
@@ -44,6 +44,97 @@ func undo() -> void:
 		st.seq.pop_back()
 		_sync()
 		_panel_build()
+	elif st.chain.size():
+		_prev_leg()
+
+
+# ---------- a multimodal route: legs one after another, each its own kind of transport ----------
+## «Далі іншим транспортом»: the leg laid is kept; the next one starts where it leaves the cargo, with that
+## cargo (it comes later: the next leg's vehicle drives there first and waits for it)
+func _next_leg(ids: Array) -> void:
+	var end: int = _spec.stops.back()
+	st.chain.append({"spec": _spec.duplicate(true), "C": _C, "m": st.m, "a": st.a, "seq": st.seq.duplicate(), "vid": st.vid, "av": st.av, "foci": st.foci.duplicate(),
+		"future": st.future.duplicate()})
+	var prev: String = st.m
+	st.a = end
+	st.future = ids.duplicate()
+	st.m = "road"
+	for m in ["road", "rail", "sea", "air"]:   # another kind than the leg before, one that stops there
+		if m != prev and sim.node_ok(m, sim.PL[end]):
+			st.m = m
+			break
+	st.seq = []
+	_sync()
+	st.vid = -2
+	st.foci = []
+	st.every = 0
+	st.fill = 0.0
+	st.av = ""
+	_panel_build()
+
+
+func _prev_leg_silent() -> void:
+	var L: Dictionary = st.chain.pop_back()
+	st.a = L.a
+	st.m = L.m
+	st.future = L.future
+	st.foci = L.foci
+
+
+## back to the leg before, as it was laid
+func _prev_leg() -> void:
+	var L: Dictionary = st.chain.pop_back()
+	st.a = L.a
+	st.m = L.m
+	st.seq = L.seq
+	_sync()
+	st.vid = L.vid
+	st.av = L.av
+	st.foci = L.foci
+	st.future = L.future
+	_panel_build()
+
+
+## the vehicles that can take a later leg: free ones of this kind standing there, or anywhere they can drive
+## there from (they go there empty first)
+func _leg_cars() -> Array:
+	var out := []
+	for v in sim.CO.veh:
+		if v.st != "idle" or v.get("resv") or D.VT[v.t].mode != st.m:
+			continue
+		if v.loc == st.a or sim.lp_seg(st.m, v.loc, st.a) != null:
+			out.append(v)
+	out.sort_custom(func(x, y): return int(x.loc != st.a) < int(y.loc != st.a))
+	return out
+
+
+## the spec of a later leg: the cargo the leg before brings counts at the start; a vehicle standing elsewhere
+## drives to the start first (one more stop at its front: every index moves one on)
+func _leg_spec(spec: Dictionary) -> Dictionary:
+	if st.future.is_empty():
+		return spec
+	if not spec.picks.has(0):
+		spec.picks[0] = []
+	for id in st.future:
+		if not spec.picks[0].has(id):
+			spec.picks[0].append(id)
+	spec.await = {0: st.future.duplicate()}
+	var v: Variant = sim._veh(st.vid) if st.vid >= 0 else null
+	if v != null and v.loc != st.a:
+		var sh := func(d: Dictionary) -> Dictionary:
+			var o := {}
+			for k in d:
+				o[int(k) + 1] = d[k]
+			return o
+		spec.stops = [v.loc] + spec.stops
+		spec.picks = sh.call(spec.picks)
+		spec.await = sh.call(spec.await)
+		spec.via = sh.call(spec.get("via", {}))
+		var offs := {}
+		for id in spec.get("offs", {}):
+			offs[id] = int(spec.offs[id]) + 1
+		spec.offs = offs
+	return spec
 
 
 ## the clicks into the route: the towns (the stops), the points on the road before each of them (via, by the
@@ -65,6 +156,8 @@ func _sync() -> void:
 ## the route, the cargo switched on or off and the orders marked since: all gone; the order the panel was opened
 ## for stays marked
 func clear_route() -> void:
+	while st.chain.size():
+		_prev_leg_silent()
 	st.seq = []
 	_sync()
 	st.foci = [st.focus] if st.focus >= 0 and sim._cs(st.focus) != null else []
@@ -110,7 +203,7 @@ func _cargo_list(B: VBoxContainer) -> void:
 	for c in L:
 		var row: Variant = rows.get(c.id)
 		var cid: int = c.id
-		var on: bool = st.foci.has(cid)
+		var on: bool = st.foci.has(cid) or st.future.has(cid)   # (cargo the leg before brings: on)
 		# how it ends on the route: on time, late by…, to a warehouse, no room, the route misses it
 		var tag: Control = null
 		if row != null:
@@ -203,6 +296,18 @@ func _panel_build() -> void:
 	# head
 	B.add_child(_row(Ui.hbox(8, [Ui.icon("road", 18, Ui.FG), W._b("Новий маршрут", 15)]), MapUi._xbtn(cancel)))
 	B.add_child(Ui.margin(W._note("Старт — %s. Клікайте на мапі міста по черзі: куди доставити й де забрати вантаж. Останнім — хаб чи термінал, куди машина повезе решту. Клік на дорозі між містами — точка, через яку поїде рейс: так обирається своя дорога. Ctrl+Z прибирає останню точку." % A.name), 0, 4, 0, 0))
+	if st.chain.size():   # the legs laid before this one
+		B.add_child(_sect("Ділянки маршруту"))
+		var lv := Ui.vbox(4)
+		for k in st.chain.size():
+			var L: Dictionary = st.chain[k]
+			var s: Array = L.spec.stops
+			lv.add_child(W._icl(W.MODE_IC[L.m], "%d · %s · %s → %s · %s" % [k + 1, MODE_N[L.m], sim.PL[s[0]].name, sim.PL[s.back()].name, Ui.usd(L.C.get("c", 0))], Ui.FG2, 12))
+		lv.add_child(W._icl(W.MODE_IC[st.m], "%d · %s · з %s — зараз прокладаєте" % [st.chain.size() + 1, MODE_N[st.m], A.name], Ui.ACCENT, 12))
+		B.add_child(lv)
+		B.add_child(Ui.margin(W._note("Усі ділянки відправляються разом: техніка наступної ділянки заздалегідь їде сюди й чекає вантаж. Ctrl+Z на порожній ділянці — назад до попередньої.", Ui.MUTED, 12), 0, 4, 0, 0))
+		if st.future.size():
+			B.add_child(Ui.margin(W._icl("box", "З попередньої ділянки прибуде вантажів: %d" % st.future.size(), Ui.FG2, 12), 0, 4, 0, 0))
 	# the kind of transport
 	B.add_child(_sect("Вид транспорту"))
 	var ms := ["road", "rail", "sea", "air"]
@@ -223,9 +328,10 @@ func _panel_build() -> void:
 	# who drives
 	B.add_child(_sect("Хто їде"))
 	var cars := []
-	for v in sim.net_idle_at(st.a, st.m):
+	for v in (_leg_cars() if st.chain.size() else sim.net_idle_at(st.a, st.m)):
 		var T: Dictionary = D.VT[v.t]
-		cars.append([v.id, "%s #%d · %s т%s" % [T.n, v.id, Ui.loc(T.cap), (" · стан %.0f%%" % v.cond) if v.cond < 60 else ""], T.ic])
+		var from := (" · під'їде з %s" % sim.PL[v.loc].name) if v.loc != st.a else ""
+		cars.append([v.id, "%s #%d · %s т%s%s" % [T.n, v.id, Ui.loc(T.cap), (" · стан %.0f%%" % v.cond) if v.cond < 60 else "", from], T.ic])
 	cars.append([-1, "Партнер-перевізник", "handshake"])
 	if st.vid == -2 or not cars.any(func(x): return x[0] == st.vid):
 		st.vid = cars[0][0]
@@ -248,6 +354,7 @@ func _panel_build() -> void:
 		if st.auto_end >= 0 and st.tail.size():
 			_spec.via[st.way.size()] = st.tail.duplicate()
 		_spec.av = st.av
+		_spec = _leg_spec(_spec)
 		_C = sim.net_calc(_spec)
 		for row in _C.rows:
 			for e in [[row.on, 0], [row.off, 1]]:
@@ -297,6 +404,27 @@ func _panel_build() -> void:
 	B.add_child(g)
 	if not C.ok:
 		B.add_child(Ui.margin(W._icl("alert", C.why, Ui.WARN, 12), 0, 8, 0, 0))
+	# what this leg leaves in a warehouse at its end can go on at once with another kind of transport
+	var left := []
+	for row in C.get("rows", []):
+		if not row.dest and row.off == _spec.stops.size() - 1:
+			left.append(row.c.id)
+	if C.ok and left.size() and st.every == 0:
+		var nb := W._btn("Далі іншим транспортом з %s" % sim.PL[_spec.stops.back()].name, "", "plus", func(): _next_leg(left), true,
+			W._tip("Наступна ділянка", "Вантаж, який ця ділянка лишає на складі в %s (%d), поїде далі іншим видом транспорту. Відправите все разом — техніка наступної ділянки під'їде заздалегідь." % [sim.PL[_spec.stops.back()].name, left.size()]))
+		nb.size_flags_horizontal = Control.SIZE_FILL
+		B.add_child(Ui.margin(nb, 0, 10, 0, 0))
+	if st.chain.size():   # a multimodal route goes once
+		var bs0 := Ui.hbox(8)
+		bs0.add_child(W._btn("Очистити маршрут", "", "trash", clear_route, true))
+		bs0.add_child(Ui.spacer())
+		var tot := 0.0
+		for L in st.chain:
+			tot += L.C.get("c", 0)
+		bs0.add_child(W._btn("Відправити всі ділянки (%d)" % (st.chain.size() + 1), "pri", "send", _go, C.ok, W._tip("Відправити", "Витрати всіх ділянок ≈ %s" % Ui.usd(tot + C.get("c", 0)))))
+		B.add_child(Ui.margin(bs0, 0, 14, 0, 0))
+		_end(B, keep)
+		return
 	# how often
 	B.add_child(_sect("Повторювати"))
 	B.add_child(_seg_eq([[0, "раз"], [1, "щодня"], [2, "2 дн."], [3, "3 дн."], [5, "5 дн."], [7, "тиждень"]], st.every, func(x):
@@ -400,7 +528,17 @@ func _wins() -> Windows:
 
 
 func _go() -> void:
+	var n := 0
+	for L in st.chain:   # the legs before first: the cargo they carry is what the later ones wait for
+		var r0 := sim.net_go(L.spec)
+		if r0.get("tone", "") != "good":
+			close("")
+			acted.emit(r0)
+			return
+		n += 1
 	var res := sim.net_go(_spec)
+	if n and res.get("tone", "") == "good":
+		res = {"tone": "good", "t": "Маршрут відправлено", "d": "Ділянок: %d · техніка наступних ділянок їде на місця перевантаження" % (n + 1)}
 	close("")
 	acted.emit(res)
 
@@ -427,6 +565,14 @@ func _draw_route() -> void:
 	if not on:
 		return
 	var n := _draw_node
+	for L in st.get("chain", []):   # the legs laid before, each in the colour of its transport
+		var s: Array = L.spec.stops
+		for i in range(1, s.size()):
+			var r0: Variant = sim.net_leg_route(L.m, s[i - 1], s[i], L.spec.get("via", {}).get(i - 1, []), L.av)
+			if r0 != null:
+				var p0 := _path(r0, L.m)
+				_poly(n, p0, Color(6 / 255.0, 12 / 255.0, 18 / 255.0, .7), 5)
+				_poly(n, p0, Color(LP_C[L.m], .75), 3)
 	var m: String = st.m
 	var stops: Array = [st.a] + st.way + ([st.auto_end] if st.get("auto_end", -1) >= 0 and st.way.size() else [])
 	var vias: Dictionary = _spec.get("via", st.via)

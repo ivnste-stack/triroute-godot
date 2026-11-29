@@ -588,3 +588,70 @@ func test_way_by_road_only_where_a_road_goes() -> String:
 		return "no pair of one land without a road between them found"
 	print("       %d ways between towns of one land with no road between them: none by road" % checked)
 	return ""
+
+
+## a multimodal route: two legs sent at once — the second leg's vehicle drives to the transfer point first,
+## waits there for the cargo the first leg brings, then takes it on to its town
+func test_route_of_two_legs() -> String:
+	if not ClassDB.class_exists("TRWorldGen"):
+		return "no native module"
+	var sim := _game(777)
+	var hq: int = sim.CO.hq
+	var ids := []
+	for t in ["truck", "truck"]:
+		sim.CO.veh.append({"id": sim.CO.uid, "t": t, "loc": hq, "st": "idle", "cond": 100.0, "km": 0.0})
+		ids.append(sim.CO.uid)
+		sim.CO.uid += 1
+	sim.CO.staff.driver += 2
+	for i in 3:
+		sim.co_board_day()
+	for k in sim.CO.board.duplicate():
+		sim.net_accept(k)
+	# a consignment in the headquarters' warehouse for a town of its land, a partner terminal between
+	var cgo: Variant = null
+	var T := -1
+	for c in sim.CO.net.cs:
+		var X: Dictionary = sim.PL[c.k.to]
+		if X.id == hq or X.cid != sim.PL[hq].cid:   # at home: no licence for abroad yet
+			continue
+		for p in sim.PL:   # a town between, where the company opens a hub for the transfer
+			if p.id != hq and p.id != X.id and p.cid == X.cid and sim.co_route("road", hq, p.id) != null and sim.co_route("road", p.id, X.id) != null:
+				if sim.n_kind(p.id) == "":
+					sim.CO.hubs.append({"pid": p.id, "lvl": 1, "share": .04, "mk": 0})
+				cgo = c
+				T = p.id
+				break
+		if cgo != null:
+			break
+	if cgo == null:
+		return "no consignment with a terminal on its way"
+	for c in sim.CO.net.cs:   # only this one in the warehouse
+		if c != cgo:
+			c.at = sim.PL.filter(func(p): return p.id != hq)[0].id
+	cgo.at = hq
+	cgo.st = "ready"
+	var leg1 := {"vid": ids[0], "m": "road", "stops": [hq, T], "picks": {0: [cgo.id]}, "offs": {cgo.id: 1}}
+	var leg2 := {"vid": ids[1], "m": "road", "stops": [hq, T, cgo.k.to], "picks": {1: [cgo.id]}, "await": {1: [cgo.id]}, "offs": {cgo.id: 2}}
+	var C1 := sim.net_calc(leg1)
+	var C2 := sim.net_calc(leg2)
+	if not C1.ok or not C2.ok:
+		return "the legs: %s / %s" % [C1.why, C2.why]
+	if sim.net_go(leg1).get("tone") != "good" or sim.net_go(leg2).get("tone") != "good":
+		return "not sent"
+	var waited := false
+	var d0: int = sim.CO.net.stat.done
+	for d in 20:
+		for f in 8:
+			sim.co_frame(f / 8.0)
+			for r in sim.CO.net.runs:
+				if r.vid == ids[1] and r.st == "await":
+					waited = true
+		sim.co_day()
+		if cgo.st == "done":
+			break
+	if cgo.st != "done":
+		return "the cargo did not reach its town (it is %s at %s)" % [cgo.st, sim.PL[cgo.at].name]
+	if not waited:
+		return "the second leg did not wait for the cargo"
+	print("       %s → %s → %s: the second truck waited at the transfer and took it on (delivered %d)" % [sim.PL[hq].name, sim.PL[T].name, sim.PL[cgo.k.to].name, sim.CO.net.stat.done - d0])
+	return _consistent(sim)
