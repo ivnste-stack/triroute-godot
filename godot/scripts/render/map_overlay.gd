@@ -247,5 +247,6 @@ func _process_t(_delta: float) -> void:
 	if _layers.has("toll"):
 		_layers.toll.set_width(mw)
 	if _layers.has("hban"):
-		_layers.hban.set_width(rw * 1.5)
-		_layers.hban_case.set_width(rw * 1.5 + 2 * dpr)
+		# the bans lie on ordinary roads (never on a motorway): as wide as the road and its outline
+		_layers.hban.set_width(rw * (1.1 if road_style == 3 else 1.0))
+		_layers.hban_case.set_width(rw + 2 * dpr)
