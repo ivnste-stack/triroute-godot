@@ -283,7 +283,6 @@ func _draw_fx() -> void:
 			if h.has("j") and is_same(h.j, hover):
 				var c := Vector2(h.x, h.y)
 				var R: float = h.dr + 4.5 * dpr
-				_fx.draw_arc(c, R + 1.5 * dpr, 0, TAU, 32, Color(0.02, 0.05, 0.08, .55), 3.5 * dpr, true)
 				_fx.draw_arc(c, R, 0, TAU, 32, Color(1, 1, 1, .92), 1.8 * dpr, true)
 				break
 	_marks()
