@@ -40,6 +40,15 @@ const FUEL_LKM = {"van": [.10, .13], "ltruck": [.16, .22], "truck": [.24, .34], 
 	"heavy": [.40, .75], "train": [2.2, 6.5], "ctrain": [2.0, 4.5], "htrain": [3.5, 14.0], "feeder": [10.0, 15.0], "ship": [22.0, 32.0],
 	"bulk": [32.0, 46.0], "turbo": [3.0, 4.2], "plane": [9.0, 13.0], "jumbo": [15.0, 22.0], "mega": [35.0, 50.0]}
 const FUEL_PRICE = {"road": 1.40, "rail": 1.40, "sea": .60, "air": .85}
+## the tanks of road vehicles (litres): a long way needs a stop at a filling station, or the fuel runs out
+const TANK = {"van": 70, "ltruck": 120, "truck": 300, "reefer": 300, "tanker": 300, "rtrain": 450, "heavy": 600}
+## the filling station networks: a name, a colour, the price against the country's average, how often it is
+## met (w); "hw": most stations on the motorways are of this one
+const FUEL_BRANDS = [{"n": "Вогник", "c": "#f2994a", "k": .93, "w": 3}, {"n": "Магістраль", "c": "#56ccf2", "k": 1.07, "w": 1, "hw": true},
+	{"n": "Колесо", "c": "#6fcf97", "k": .99, "w": 3}, {"n": "Північна Нафта", "c": "#bb6bd9", "k": 1.03, "w": 2}, {"n": "Степ", "c": "#f2c94c", "k": .96, "w": 2}]
+## the fuel ran out on the road: the service van's call (× the country's prices), the fuel it brings dearer by
+## so much, the hours lost (days)
+const FUEL_SVC = {"fee": 300, "k": 1.6, "w": .25}
 const TOLL_KM = [.08, .012]   # a toll motorway: $ a kilometre for a vehicle, plus so much for each tonne it can carry (to 40)
 const FIRST = ["Арвін", "Ліра", "Маркус", "Сельма", "Давор", "Іліана", "Рустам", "Ерік", "Нора", "Тео", "Камілла", "Віктор", "Аміра", "Йонас", "Мілена", "Оскар", "Зара", "Леон", "Ірма", "Бруно", "Хана", "Феліція", "Рафаель", "Ада", "Казимир", "Ярема", "Інга", "Матео", "Соня", "Гюнтер", "Олена", "Тарас", "Адріан", "Вероніка", "Ісмаїл", "Дана", "Кірра", "Еміль", "Самуель", "Марта", "Луїза", "Тамір"]
 const LAST = ["Вальден", "Корса", "Ренгард", "Остаріо", "Белов", "Маркос", "Тальберг", "Ністрем", "Кавано", "Деметріу", "Сарін", "Ольховський", "Ферран", "Гольм", "Ріваль", "Карпа", "Мендес", "Лоран", "Штайн", "Оката", "Новак", "Дракер", "Віллар", "Ардені", "Квіст", "Мороз", "Еспіно", "Галлахер", "Бранд", "Сівак", "Орсіні", "Тамура", "Левицька", "Костелло", "Джабарі", "Фрост"]

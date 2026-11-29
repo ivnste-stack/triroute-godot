@@ -37,8 +37,10 @@ func _mode() -> String:
 
 func click(mp: Vector2) -> void:
 	var m := _mode()
-	var q: Variant = city_at(mp, 18)
-	if q < 0:
+	var q: Variant = fuel_pt(mp) if m == "road" else null
+	if q == null:
+		q = city_at(mp, 18)
+	if not Sim.lp_is_w(q) and q < 0:
 		q = pick_w(mp, m)
 		if q == null:
 			acted.emit({"tone": "", "t": "Клікніть на місто або дорогу", "d": "Точку можна поставити в місті або в будь-якому місці на залізниці" if m == "rail" else "Точку можна поставити в місті або в будь-якому місці на дорозі"})
@@ -139,6 +141,22 @@ func _panel_build() -> void:
 		W._stat("Пальне", Ui.usd(fuel), "%s л · %s" % [Ui.grp(roundi(_litres(total))), _load_name()], W._tip("Пальне", "Скільки спалить ця техніка на цю відстань за нинішньою ціною пального (з модернізаціями компанії). Завантажена техніка витрачає більше, ніж порожня.")),
 		W._stat("Платні траси", Ui.usd(toll_c) if toll > 0 else "—", ("%s платних" % Ui.km(toll)) if toll > 0 else "без платних ділянок")], 8)
 	B.add_child(Ui.margin(g, 0, 12, 0, 0))
+	if D.TANK.has(vt):   # how far a full tank goes at this load, and where on the way it can fill up
+		var rng: float = sim.tank(vt) / maxf(.001, sim.lpk(vt, load))
+		var ns := 0
+		for i in range(1, pts.size()):
+			var r: Variant = _seg(pts[i - 1], pts[i])
+			if r != null:
+				var seen := {}
+				for j in range(0, r.p.size(), 2):
+					var nv := sim.node_at(r.p[j], r.p[j + 1])
+					if sim.fst_at.has(nv):
+						seen[sim.fst_at[nv]] = true
+				ns += seen.size()
+		var col := Ui.WARN if total * D.KM > rng else Ui.FG2
+		B.add_child(Ui.margin(W._icl("fuel", "Бак %s л: вистачить на %s · заправок на шляху: %d" % [Ui.grp(sim.tank(vt)), Ui.km(rng / D.KM), ns], col, 12), 0, 8, 0, 0))
+		if total * D.KM > rng:
+			B.add_child(W._note("На одному баку не доїхати: у маршруті рейсу додайте зупинку на заправці.", Ui.WARN, 12))
 	if gap:
 		B.add_child(Ui.margin(W._note("Між деякими точками немає колії: ці ділянки не враховано." if m == "rail" else "Між деякими точками немає дороги: ці ділянки не враховано.", Ui.WARN, 12), 0, 6, 0, 0))
 	B.add_child(Ui.margin(W._btn("Очистити", "sm", "trash", func():

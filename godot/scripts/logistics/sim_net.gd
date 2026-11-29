@@ -956,6 +956,8 @@ func _run_leg(r: Dictionary) -> bool:
 			return false
 		v.idle0 = co_now()
 		kk._veh = [r.vid]   # the kept vehicle itself: the plan takes it
+		kk._fuel = lp_fuel_at(r.get("via", {}).get(i, []))
+		kk._fauto = true   # the network's drivers fill up on the way themselves (and at the stations chosen)
 		var rv: Variant = net_leg_route(r.m, a, b, r.get("via", {}).get(i, []), r.get("av", ""))
 		if rv == null:
 			r.why = "Маршрут перекрито"

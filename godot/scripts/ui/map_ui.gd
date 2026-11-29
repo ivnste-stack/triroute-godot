@@ -235,6 +235,12 @@ func _hover() -> void:
 	if best != null:
 		_show_tip("inc:%s:%d" % [best.kind, int(best.x * 7 + best.y)], func(): return _inc_tip(best), mp, 340)
 		return
+	var fi: int = map.fuel.at(mp) if map.fuel.on_map() else -1   # a filling station (in the planner too: it is a stop to choose)
+	if map.fuel.hot != fi:
+		map.fuel.hot = fi
+	if fi >= 0:
+		_show_tip("fuel:%d:%d" % [fi, int(sim.co_now() * 4)], func(): return _fuel_tip(fi), mp, 290)
+		return
 	if (planner != null and planner.on) or (netp != null and netp.on) or (ruler != null and ruler.on) or (course != null and course.on) or mv_v != null:
 		_show_tip("", null, mp)
 		return
@@ -349,6 +355,22 @@ func _place_tip(p: Dictionary) -> Control:
 
 ## the city couriers of a hub, or a group of vehicles on the streets
 ## the hover text of a road closure, a closed border or checkpoint, a closed port or airport
+func _fuel_tip(i: int) -> Control:
+	var f: Dictionary = sim.fst[i]
+	var b: Dictionary = D.FUEL_BRANDS[f.br]
+	var v := Ui.vbox(4)
+	v.add_child(W._icl("fuel", "АЗС «%s»" % b.n, Color(b.c), 13))
+	v.add_child(W._note(("біля %s · %s" % [f.nm, sim.cnm(f.cid)]) if f.cid >= 0 and f.cid < sim.states.size() else "біля %s" % f.nm, Ui.FG2, 12))
+	var p: float = sim.fst_price(i)
+	var avg: float = D.FUEL_PRICE.road * sim.CO.fuel * sim._fpk(f.cid)
+	var d := roundi((p / avg - 1) * 100)
+	v.add_child(_row_sp(Ui.label("Дизель", 12, Ui.FG2), Ui.num("%s / л" % ("$%.2f" % p), 13, Ui.FG)))
+	v.add_child(W._note(("на %d%% дешевше за середню ціну в країні" % -d) if d < 0 else (("на %d%% дорожче за середню ціну в країні" % d) if d > 0 else "середня ціна в країні"), Ui.GOOD if d < 0 else (Ui.WARN if d > 0 else Ui.FG2), 12))
+	if planner != null and planner.on or ruler != null and ruler.on:
+		v.add_child(W._note("Клікніть, щоб додати заправку в маршрут: вантажівка заллє тут повний бак.", Ui.MUTED, 12))
+	return v
+
+
 func _inc_tip(h: Dictionary) -> Control:
 	var v := Ui.vbox(4)
 	var T_ := sim.co_now()
@@ -824,6 +846,18 @@ func build_card_for(j: Dictionary) -> void:
 		else:
 			rows.append(["Етап", st.ph])
 		rows.append(["Термін", "запізнення %.1f дн." % late_by, Ui.BAD] if late_by > .05 else ["Термін", "встигаємо", Ui.GOOD])
+	if j.get("fuel") != null and not ret:   # the tank: the next stop at a station, or what is left at the end
+		var nf: Variant = null
+		for q in j.get("stops", []):
+			if q.has("fuel") and not q.get("fh"):
+				nf = q.fuel
+				break
+		if nf == null:
+			rows.append(["Пальне", "у кінці ≈ %s л з %s" % [Ui.grp(roundi(j.fuel.fl1)), Ui.grp(roundi(j.fuel.cap))]])
+		elif nf.kind == "fill":
+			rows.append(["Заправка", sim.fst_name(nf.st)])
+		else:
+			rows.append(["Пальне", "скінчиться в дорозі: сервіс дозаправки", Ui.BAD])
 	if j.get("dmg", 0) > .02:
 		rows.append(["Пошкодження", "%.0f%%" % (j.dmg * 100), Ui.WARN])
 	if j.get("lost"):

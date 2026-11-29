@@ -45,7 +45,10 @@ func test_saved_game_goes_on_like_the_original() -> String:
 	SaveSystem.remove("test")
 	if d == null or m.get("name") != CO.name:
 		return "the slot did not come back"
-	var b := _sim(gen, world, 303)
+	# a world generator of its own, as a loaded game has: the route finder keeps the closures of its game
+	# (closed borders, the weather), so one shared with the game that runs on would route by that game's
+	var gen2: Object = ClassDB.instantiate("TRWorldGen")
+	var b := _sim(gen2, gen2.generate(303), 303)
 	b.load_state(d.sim)
 	if var_to_bytes(b.save_state()) != var_to_bytes(a.save_state()):
 		return "the loaded game differs from the saved one"

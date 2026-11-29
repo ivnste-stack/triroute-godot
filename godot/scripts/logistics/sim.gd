@@ -26,6 +26,8 @@ func lp_name(q: Variant) -> String:
 	var c: int = gen.state_at(q.x, q.z)
 	if q.get("cp"):
 		return "КПП" + (" " + q.cn if q.get("cn") else "")
+	if fst_at.has(q.v):
+		return "АЗС %s" % fst_name(fst_at[q.v])
 	return "дорога" + (" (" + states[c].name + ")" if c >= 0 else "")
 
 
@@ -166,7 +168,7 @@ func lp_leg(LP: Dictionary, a: int, b: int, m: String, i: int, rr: Variant, via:
 		P = lp_with(m + str(a) + ":" + str(b), r if via.size() else null, func(): return co_plan(kk))
 	var risk := lp_risk(r, m)
 	if P != null and P.ok:
-		return {"a": a, "b": b, "m": m, "r": r, "own": true, "P": P, "time": P.tot - (D.HAND[m] * hand_k() if i > 0 else 0.0), "cost": k.pay - P.profit,
+		return {"a": a, "b": b, "m": m, "r": r, "own": true, "P": P, "fuel": fuel_plan(kk, P, lp_fuel_at(via), LP.get("byMgr", false), i == 0 and LP.get("fuel0", false)), "time": P.tot - (D.HAND[m] * hand_k() if i > 0 else 0.0), "cost": k.pay - P.profit,
 			"run": k.pay - P.profit - P.fuel, "risk": risk, "via": via, "veh": D.VT[P.t].n + (" ×%d" % P.n if P.n > 1 else "")}
 	var t := "truck"
 	for x in D.VT:
@@ -381,7 +383,9 @@ func lp_go(LP: Dictionary, by_mgr: bool = false) -> String:
 	var legs := []
 	for L in C.legs:
 		# a road leg routed around tolls or bans keeps its route (the leg would be routed afresh otherwise)
-		legs.append({"a": L.a, "b": L.b, "m": L.m, "r": L.r if L.via.size() or (L.m == "road" and String(LP.get("av", "")) != "") else null})
+		legs.append({"a": L.a, "b": L.b, "m": L.m, "r": L.r if L.via.size() or (L.m == "road" and String(LP.get("av", "")) != "") else null, "fuel": lp_fuel_at(L.via)})
+	if legs.size() and LP.get("fuel0", false):   # fill up where the vehicle stands before it leaves
+		legs[0].fuel0 = true
 	var plan := {"legs": legs, "ctry": PL[LP.pts[0]].cid}
 	var P0: Variant = C.legs[0].get("P") if C.legs.size() else null
 	plan.veh0 = LP.veh0 if LP.get("veh0") != null else (P0.vids[0] if P0 != null and P0.ok and P0.n == 1 else null)
@@ -810,7 +814,9 @@ func cons_go_plan(LP: Dictionary, C: Dictionary, by_mgr: bool = false) -> void:
 				o.done = 0
 				o.how = how
 				drops.append(o)
-		legs.append({"a": L.a, "b": L.b, "m": L.m, "r": L.r if L.via.size() else null, "tons": maxf(.1, L.tons), "vol": L.vol, "pay": 0, "drops": drops})
+		legs.append({"a": L.a, "b": L.b, "m": L.m, "r": L.r if L.via.size() else null, "tons": maxf(.1, L.tons), "vol": L.vol, "pay": 0, "drops": drops, "fuel": lp_fuel_at(L.via)})
+	if legs.size() and LP.get("fuel0", false):
+		legs[0].fuel0 = true
 	var plan := {"legs": legs, "cons": true, "veh": LP.consVeh}
 	for v in CO.veh:
 		if v.id == plan.veh:

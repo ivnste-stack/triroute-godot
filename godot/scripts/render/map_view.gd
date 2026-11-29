@@ -35,6 +35,7 @@ var towns: TownLayer
 var inc_base: IncidentLayer
 var inc_top: IncidentLayer
 var net: NetLayer               # the alternative balance: flows, warehouses, cargo waiting
+var fuel: FuelLayer             # the filling stations
 var vehicles: VehicleLayer
 
 
@@ -99,6 +100,9 @@ func _ready() -> void:
 	inc_top.camera = camera
 	inc_top.top = true
 	cl.add_child(inc_top)
+	fuel = FuelLayer.new()
+	fuel.camera = camera
+	cl.add_child(fuel)
 	net = NetLayer.new()
 	net.camera = camera
 	net.towns = towns
@@ -459,6 +463,7 @@ func attach_session(session: GameSession) -> void:
 		L.session = session
 	vehicles.session = session
 	net.session = session
+	fuel.session = session
 	_session = session
 	session.day_passed.connect(func(_d): company_colors())
 	company_colors()
@@ -477,6 +482,7 @@ func detach_session() -> void:
 		L.queue_redraw()
 	vehicles.session = null
 	net.session = null
+	fuel.session = null
 	net.queue_redraw()
 	vehicles.selected = null
 	vehicles.hits = []

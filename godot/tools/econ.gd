@@ -76,7 +76,7 @@ func _run(seed_value: int, scenario: String, days: int) -> void:
 			tot.part += part
 			tot.toll += toll
 			for key in m:
-				if not key in ["local", "contract", "tender", "fuel", "part", "toll", "wage", "mgmt", "upkeep"] and m[key] is float:
+				if not key in ["local", "contract", "tender", "fuel", "part", "toll", "wage", "mgmt", "upkeep"] and (m[key] is float or m[key] is int):
 					okeys[key] = okeys.get(key, 0.0) + m[key]
 			tot.wage += wage
 			tot.up += m.upkeep
@@ -155,6 +155,7 @@ func _policy(sim: Sim, scenario: String) -> void:
 					st.lead += c.lead
 					st.main += c.main.len
 					st.fill += k.tons / (D.VT[c.t].cap * c.n) / ch.size()
+			k._fauto = true   # a player who plans the stops at the filling stations
 			sim.co_dispatch(k, P, true)
 	var ks: Array = []
 	if scenario == "abroad" or scenario == "ocean":

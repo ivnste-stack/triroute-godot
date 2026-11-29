@@ -190,6 +190,11 @@ func _mark(n: Control, k: Dictionary) -> void:
 			n.draw_arc(c + Vector2(-6, 0), 6, 0, TAU, 20, Color(1, .54, .16, .25), 3, true)
 			n.draw_circle(c + Vector2(6, 0), 4.5, Color("#f0443c"), true, -1.0, true)
 			n.draw_arc(c + Vector2(6, 0), 6, 0, TAU, 20, Color(.94, .27, .24, .25), 3, true)
+		"fuel":   # a filling station: the signs of the networks side by side
+			for bi in 3:
+				var r := Rect2(c + Vector2(-16 + bi * 11, -5), Vector2(10, 10))
+				n.draw_rect(r, Color(GameData.FUEL_BRANDS[bi].c))
+				Icons.draw(n, "fuel", r.position.x + 1.5, c.y, 7, Color("#071420"), 2.2)
 		"ico":
 			var tex := Icons.tex(k.i, Color("#9fb4c6"), 14)
 			n.draw_texture_rect(tex, Rect2(c - Vector2(7, 7), Vector2(14, 14)), false)
@@ -219,7 +224,7 @@ func _inc() -> Array:
 func _ways() -> Array:
 	return [[{"t": "line", "c": Color("#c98a1f"), "h": 4.0, "b": Color(6 / 255.0, 12 / 255.0, 18 / 255.0, .6)}, "Платні швидкісні траси"],
 		[{"t": "line", "c": Color("#f0625f"), "h": 3.0}, "Заборона для важкого транспорту"],
-		[{"t": "line", "c": Color("#6b3b1a"), "h": 4.0}, "Залізниця"], [{"t": "cp"}, "Пропускний пункт на кордоні"],
+		[{"t": "line", "c": Color("#6b3b1a"), "h": 4.0}, "Залізниця"], [{"t": "cp"}, "Пропускний пункт на кордоні"], [{"t": "fuel"}, "Заправки (колір — мережа)"],
 		[{"t": "ico", "i": "anchor"}, "Морський порт"], [{"t": "ico", "i": "plane"}, "Аеропорт"], [{"t": "ico", "i": "train"}, "Залізнична станція"]]
 
 

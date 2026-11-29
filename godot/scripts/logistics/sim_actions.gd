@@ -258,6 +258,8 @@ func act_wage(level: float) -> void:
 
 
 func act_hire_mgr(id: String, i: int) -> Dictionary:
+	if not CO.cand.has(id) or i >= CO.cand[id].size():   # a button of a list already gone (someone hired)
+		return {}
 	var g: Dictionary = CO.cand[id][i]
 	if CO.cash < g.sal:
 		return _toast("warn", "Бракує грошей", "Підписний бонус — місячна зарплата")

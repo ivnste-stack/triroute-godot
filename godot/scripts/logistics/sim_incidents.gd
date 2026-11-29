@@ -299,8 +299,9 @@ func inc_detour(j: Dictionary, st: Dictionary, to_pid: int) -> bool:
 func inc_cross_names(j: Dictionary) -> String:
 	var s := {}
 	for q in j.get("stops", []):
-		s[q.a] = true
-		s[q.b] = true
+		if q.has("a"):
+			s[q.a] = true
+			s[q.b] = true
 	return ", ".join(s.keys().map(func(id): return cnm(id)))
 
 
@@ -644,6 +645,9 @@ func inc_cancel_end(j: Dictionary) -> void:
 
 # ---------- border checkpoint: queue, papers, inspection; a closed border → detour or back ----------
 func cp_arrive(j: Dictionary, q: Dictionary, st: Dictionary) -> void:
+	if q.has("fuel"):
+		fuel_settle(j, q.s)
+		return
 	var a: int = q.a
 	var b: int = q.b
 	var x: float = q.x if q.get("x") != null else co_pos_at(j, st.s)[0]
@@ -751,6 +755,8 @@ func _inc_trips(T: float) -> void:
 			continue
 		if st.get("inc") != null:
 			continue
+		if j.has("fuel") and not j.get("ret"):   # the stations it has passed (a frame may step over a short stop)
+			fuel_settle(j, st.s)
 		var wq: Variant = st.get("w")
 		if wq != null and not wq.get("h"):
 			wq.h = 1

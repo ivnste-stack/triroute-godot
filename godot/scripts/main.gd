@@ -752,6 +752,23 @@ func _on_world(w: Dictionary) -> void:
 						return false
 					var ri := sm.road_info(sm.co_route("road", x.from, x.to))
 					return ri.toll > 0 or ri.ban > 0)
+			if _args.plan == "fuel":   # test: a road order the tank does not last for (the longest road order otherwise)
+				var sm := session.sim
+				if _args.has("fuellow"):   # the truck stands in a town of no hub with little in its tank
+					for v in sm.CO.veh:
+						if GameData.TANK.has(v.t):
+							for p in sm.PL:
+								if p.cid == sm.PL[sm.CO.hq].cid and p.id != sm.CO.hq:
+									v.loc = p.id
+									break
+							v.idle0 = sm.co_now()
+							v.fl = sm.tank(v.t) * .2
+				var rk := ks.filter(func(x): return x.mode == "road" and not x.get("legs"))
+				var dry := rk.filter(func(x):
+					var fr: Variant = sm.fuel_plan(x, sm.co_plan(x))
+					return fr != null and fr.dry > 0)
+				rk.sort_custom(func(a, b): return a.len > b.len)
+				ks = dry if dry.size() else rk
 			if _args.plan == "mm":   # test: the multimodal mode, a road leg straight to the end, its vehicle list open
 				ks = session.sim.CO.board.filter(func(x): return not x.get("multi"))
 				var sm0 := session.sim
@@ -788,6 +805,31 @@ func _on_world(w: Dictionary) -> void:
 						for j in session.sim.CO.jobs:
 							if j.get("lp") and j.lp.plan.get("vehs") != null:
 								print("TEST mm: job %s → %s by %s, lead %.2f" % [session.sim.PL[j.k.from].name, session.sim.PL[j.k.to].name, j.vids, j.lead]))
+				elif _args.plan == "fuel":
+					var sm := session.sim
+					var k0: Dictionary = ks[0]
+					planner.LP.pts = [k0.from, k0.to]
+					planner.LP.modes = ["road"]
+					if _args.has("fuelstop"):   # a stop at the station of the way nearest its middle
+						var r: Dictionary = sm.co_route("road", k0.from, k0.to)
+						var on := []
+						for i in range(0, r.p.size(), 2):
+							var nv := sm.node_at(r.p[i], r.p[i + 1])
+							if sm.fst_at.has(nv) and nv != sm.PL[k0.from].node and nv != sm.PL[k0.to].node:
+								on.append(sm.fst_at[nv])
+						if on.size():
+							var f: Dictionary = sm.fst[on[on.size() / 2]]
+							planner.LP.pts = [k0.from, {"v": f.v, "x": f.x, "z": f.z}, k0.to]
+							planner.LP.modes = ["road", "road"]
+					if _args.has("fuel0"):   # and a full tank where the truck stands before it leaves
+						planner.LP.fuel0 = true
+					var A: Dictionary = sm.PL[k0.from]
+					var B: Dictionary = sm.PL[k0.to]
+					map.camera.look_at_point(Vector2((A.x + B.x) / 2, (A.z + B.z) / 2), clampf(Vector2(A.x - B.x, A.z - B.z).length() * .9, 3.5, 8.5))
+					map.camera.tx = map.camera.ttx
+					map.camera.tz = map.camera.ttz
+					map.camera.dist = map.camera.tdist
+					planner._panel_build()
 				elif _args.plan == "road":
 					planner.LP.pts = [ks[0].from, ks[0].to]
 					planner.LP.modes = ["road"]

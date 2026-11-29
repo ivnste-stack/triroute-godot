@@ -93,6 +93,7 @@ func close(reopen: String = "") -> void:
 	on = false
 	visible = false
 	_tags = []
+	map.fuel.marked = {}
 	session.lock_speed = ""
 	if _prev_speed:
 		session.set_speed(_prev_speed)
@@ -281,8 +282,23 @@ func pick_w(mp: Vector2, m: String) -> Variant:
 	return o
 
 
+## a filling station under the pointer, as a road point of the plan (the truck stops there to fill up), or null
+func fuel_pt(mp: Vector2) -> Variant:
+	var fi: int = map.fuel.at(mp) if map.fuel.on_map() else -1
+	if fi < 0:
+		return null
+	var f: Dictionary = sim.fst[fi]
+	return {"v": f.v, "x": f.x, "z": f.z}
+
+
 ## a click on the map while planning
 func click(mp: Vector2) -> void:
+	var lk0: Variant = _lock()
+	if (lk0 if lk0 != null else mode) == "road":
+		var fp: Variant = fuel_pt(mp)
+		if fp != null:
+			add(fp)
+			return
 	var pid := city_at(mp, 18)
 	if pid >= 0:
 		add(pid)
@@ -445,6 +461,11 @@ func _gap(h: int) -> Control:
 
 
 func _panel_build() -> void:
+	var mk := {}
+	for q in LP.get("pts", []):
+		if Sim.lp_is_w(q) and sim.fst_at.has(q.v):
+			mk[sim.fst_at[q.v]] = true
+	map.fuel.marked = mk
 	var vs := get_viewport_rect().size
 	_panel.position = Vector2(14, 84)
 	_panel.size = Vector2(minf(360, vs.x - 32), minf(vs.y - 84 - 86, maxf(_panel.size.y, 200)))   # fitted to the content after the build (_fit)
@@ -575,7 +596,7 @@ func _panel_build() -> void:
 	if C.done:
 		goal = "[color=#5bd492]✓ %s[/color]" % ("Маршрут охоплює всі замовлення" if k.get("cons") else ("Усі пункти охоплено" if k.get("multi") else "Маршрут доходить до " + dest.name))
 	else:
-		goal = "Клікніть місто, будь-яку ділянку дороги чи значок КПП — наступна точка. Ціль: [b]%s[/b]" % ("забрати й доставити всі замовлення — доставити можна лише те, що вже в кузові" if k.get("cons") else ("усі пункти збірного рейсу, останнім — пункт посадки" if k.get("multi") else dest.name))
+		goal = "Клікніть місто, будь-яку ділянку дороги, значок КПП чи заправки — наступна точка. Заправка в маршруті — зупинка, щоб залити повний бак. Ціль: [b]%s[/b]" % ("забрати й доставити всі замовлення — доставити можна лише те, що вже в кузові" if k.get("cons") else ("усі пункти збірного рейсу, останнім — пункт посадки" if k.get("multi") else dest.name))
 		if lock != null:
 			goal += "\nВи на дорозі: ділянка закінчується в місті, транспорт — %s." % LP_N[lock].to_lower()
 	B.add_child(Ui.margin(Ui.rich(goal, 13), 0, 6, 0, 0))
@@ -610,6 +631,18 @@ func _panel_build() -> void:
 		if Lg.risk.cl:
 			bits.append("[color=#f0625f]закритий кордон[/color]")
 		lg.add_child(_leg_row(Lg.m, "%s → %s" % [sim.PL[Lg.a].name, sim.PL[Lg.b].name], " · ".join(bits)))
+		if Lg.get("fuel") != null:   # the tank on this leg: what it has, what it needs, where it fills up
+			var fl := Ui.rich(W.fuel_text(sim, Lg.fuel), 12)
+			fl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			var ic := Ui.icon("fuel", 14, Ui.FG2)
+			ic.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+			lg.add_child(Ui.margin(Ui.hbox(6, [ic, fl]), 8, 0, 4, 2))
+			if Lg.fuel.get("st0", -1) >= 0 and Lg.get("gi", -1) == 0:   # not at a hub: it may fill up where it stands
+				var st0: int = Lg.fuel.st0
+				var sg := Ui.seg([["0", "Не заправлятися"], ["1", "Залити повний бак"]], "1" if LP.get("fuel0", false) else "0", func(x):
+					LP.fuel0 = x == "1"
+					_panel_build())
+				lg.add_child(Ui.margin(Ui.vbox(4, [W._note("Перед виїздом: АЗС %s · $%.2f / л" % [sim.fst_name(st0), sim.fst_price(st0)], Ui.FG2, 12), sg]), 28, 2, 4, 4))
 		if mm and Lg.has("gi"):   # a consolidated trip keeps its one pinned vehicle
 			lg.add_child(_leg_veh(Lg))
 	if C.legs.is_empty() and C.tail == null:

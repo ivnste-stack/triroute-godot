@@ -63,6 +63,7 @@ func setup(gen_: Object, seed_: int, states_: Array, board_: Dictionary, world: 
 		for i in n:
 			R.next()
 	_places()
+	_fuel_stations()
 
 
 # ---------- RNG helpers (rnd, rint, pick, chance of 03-core.js) ----------
@@ -1170,6 +1171,255 @@ func toll_cost(t: String, len_: float) -> float:
 	return len_ * D.KM * (D.TOLL_KM[0] + D.TOLL_KM[1] * minf(40.0, D.VT[t].cap)) * price_k(me)
 
 
+# ---------- filling stations and tanks (road vehicles; not in the HTML version) ----------
+## The road vehicles carry their fuel: a tank (D.TANK) filled at the company's hubs and at the stations of a few
+## networks along the roads, each at its own price. A road trip burns its way to the cargo empty and the rest at
+## its load; it stops at the stations the player put in its route (the dispatcher and the network's runs choose
+## them themselves); when the fuel runs out a service van brings some, dear and late.
+var fst: Array = []        # {v (lattice node), x, z, br (network), cid, k (its own price), nm (the town near)}
+var fst_at := {}           # lattice node → station index
+
+
+func _fuel_stations() -> void:
+	fst = []
+	fst_at = {}
+	if board.is_empty() or not board.has("roads"):
+		return
+	var rng := RandomNumberGenerator.new()   # its own: the game's RNG goes on as before
+	rng.seed = seed_value * 7919 + 4111
+	var B := board
+	var st: float = B.st
+	var nx: int = B.nx
+	var wsum := 0.0
+	for b in D.FUEL_BRANDS:
+		wsum += b.w
+	var towns: Array = B.towns
+	var near := func(x: float, z: float) -> String:
+		var bn := ""
+		var bd := 1e9
+		for t in towns:
+			var d: float = (t.x - x) * (t.x - x) + (t.z - z) * (t.z - z)
+			if d < bd:
+				bd = d
+				bn = t.name
+		return bn
+	var add := func(v: int, x: float, z: float, hw: bool, town: bool) -> void:
+		if fst_at.has(v):
+			return
+		if not town:   # not right next to another one
+			var i0 := v % nx
+			var j0 := v / nx
+			for j in range(j0 - 2, j0 + 3):
+				for i in range(i0 - 2, i0 + 3):
+					if fst_at.has(j * nx + i):
+						return
+		var br := 1
+		if not (hw and rng.randf() < .6):
+			var r := rng.randf() * wsum
+			for bi in D.FUEL_BRANDS.size():
+				r -= D.FUEL_BRANDS[bi].w
+				if r <= 0:
+					br = bi
+					break
+		var cid: int = gen.state_at(x, z)
+		fst_at[v] = fst.size()
+		fst.append({"v": v, "x": x, "z": z, "br": br, "cid": cid, "k": rng.randf_range(.97, 1.04), "nm": near.call(x, z)})
+	for t in towns:   # a station in every town a road reaches
+		if B.bits[int(t.node)] != 0:
+			add.call(int(t.node), t.x, t.z, false, true)
+	for r in B.roads:   # and along the roads, every so many kilometres
+		var p: Array = r.p
+		var gap := rng.randf_range(160, 320)
+		var acc := rng.randf_range(0, gap)
+		for i in range(2, p.size(), 2):
+			acc += JS.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]) * CO_DU * D.KM
+			if acc >= gap:
+				var v := int(round((p[i] + B.wx / 2) / st)) + int(round((p[i + 1] + B.wz / 2) / st)) * nx
+				add.call(v, p[i], p[i + 1], r.get("lv", 1) >= 3, false)
+				acc = 0.0
+				gap = rng.randf_range(160, 320)
+
+
+func _fpk(cid: int) -> float:
+	return pow(price_k(cid), .35) if cid >= 0 and cid < states.size() else 1.0
+
+
+## a litre of diesel at a station today
+func fst_price(i: int) -> float:
+	var f: Dictionary = fst[i]
+	return D.FUEL_PRICE.road * CO.fuel * D.FUEL_BRANDS[f.br].k * f.k * _fpk(f.cid)
+
+
+## a litre at a hub of the company (its own tank: a little under the country's average)
+func hub_fuel_price(pid: int) -> float:
+	return D.FUEL_PRICE.road * CO.fuel * _fpk(PL[pid].cid) * .97
+
+
+func fst_name(i: int) -> String:
+	return "%s · %s" % [D.FUEL_BRANDS[fst[i].br].n, fst[i].nm]
+
+
+func tank(t: String) -> float:
+	return float(D.TANK.get(t, 0))
+
+
+## litres a kilometre for a type at a load (0..1), with the company's upgrades
+func lpk(t: String, load: float) -> float:
+	var L: Array = D.FUEL_LKM.get(t, [.3, .4])
+	return lerpf(L[0], L[1], clampf(load, 0, 1)) * fuel_k(D.VT[t].mode)
+
+
+func v_fl(v: Dictionary) -> float:
+	return float(v.get("fl", tank(v.t)))
+
+
+func at_own_hub(v: Dictionary) -> bool:
+	return v.st == "idle" and (v.loc == CO.hq or hub_at(v.loc) != null)
+
+
+## what is in the tank now: full at a hub (filled before it leaves), what is left on the way home
+func v_fl_now(v: Dictionary) -> float:
+	if at_own_hub(v):
+		return tank(v.t)
+	var rj: Variant = _ret_job(v) if v.st == "trip" else null
+	if rj != null and rj.has("fl0"):
+		return lerpf(rj.fl0, rj.fl1, clampf((co_now() - rj.t0) / maxf(.001, rj.tm), 0, 1))
+	return v_fl(v)
+
+
+## the fuel along a road trip: path (the lead and the main way as one), lead and total in route units; the lead
+## goes empty, the rest at the load. From fl0 litres it stops at the stations chosen (indices) — or, auto, where
+## the driver must; when the fuel runs out the service van comes. Returns {ev: [{s, kind: "fill" | "dry", st, l,
+## c, w}], fl0, fl1, need (litres to the end), cost, dry (calls)}
+func fuel_run(t: String, p: PackedFloat32Array, lead: float, total: float, load: float, fl0: float, chosen: Array, auto: bool, st0: int = -1) -> Dictionary:
+	var cap := tank(t)
+	var wl := 0.0
+	for i in range(2, p.size(), 2):
+		wl += JS.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1])
+	var eco := total / wl if wl > 0 else CO_DU
+	var on := []   # the stations on the way, in order (the one where it stands first: it may fill up before it leaves)
+	var seen := {}
+	if st0 >= 0:
+		on.append({"s": 0.0, "i": st0})
+		seen[st0] = true
+	var acc := 0.0
+	for i in range(0, p.size(), 2):
+		if i > 0:
+			acc += JS.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]) * eco
+		var v := node_at(p[i], p[i + 1])
+		if fst_at.has(v) and not seen.has(fst_at[v]) and acc > .002 and acc < total - .002:
+			seen[fst_at[v]] = true
+			on.append({"s": acc, "i": fst_at[v]})
+	var le := lpk(t, 0) * D.KM
+	var ll := lpk(t, load) * D.KM
+	var use := func(s0: float, s1: float) -> float:
+		return maxf(0, minf(s1, lead) - s0) * le + maxf(0, s1 - maxf(s0, lead)) * ll
+	var reach := func(s0: float, l: float) -> float:   # where l litres from s0 run out
+		if s0 < lead:
+			var e: float = (lead - s0) * le
+			if l <= e:
+				return s0 + l / le
+			return lead + (l - e) / ll
+		return s0 + l / ll
+	var res := {"ev": [], "fl0": fl0, "fl1": 0.0, "need": use.call(0.0, total), "cost": 0.0, "dry": 0}
+	var fl := fl0
+	var pos := 0.0
+	var marks: Array = on + [{"s": total, "i": -1}]
+	for mi in marks.size():
+		var x: Dictionary = marks[mi]
+		var u: float = use.call(pos, x.s)
+		while fl < u - 1e-6:   # it runs dry before this mark: the service van, with enough for the mark and a quarter of the tank
+			var sd: float = reach.call(pos, fl)
+			var l: float = minf(cap, use.call(sd, x.s) + cap * .25)
+			var q: Vector2 = _path_at(p, sd / eco)
+			var cid: int = gen.state_at(q.x, q.y)
+			var c: float = JS.round_js(D.FUEL_SVC.fee * (price_k(cid) if cid >= 0 and cid < states.size() else 1.0) + l * D.FUEL_PRICE.road * CO.fuel * _fpk(cid) * D.FUEL_SVC.k)
+			res.ev.append({"s": sd, "kind": "dry", "st": -1, "l": l, "c": c, "w": D.FUEL_SVC.w, "x": q.x, "z": q.y})
+			res.cost += c
+			res.dry += 1
+			pos = sd
+			fl = l
+			u = use.call(pos, x.s)
+		fl -= u
+		pos = x.s
+		if x.i < 0:
+			break
+		var fill: bool = chosen.has(x.i)
+		if auto and not fill:   # the driver fills up where the tank would not last to the next station with a reserve
+			var nxt: float = marks[mi + 1].s
+			fill = fl - use.call(pos, nxt) < cap * .15
+		if fill and cap - fl > 1:
+			var l := cap - fl
+			var c := JS.round_js(l * fst_price(x.i))
+			res.ev.append({"s": x.s, "kind": "fill", "st": x.i, "l": l, "c": c, "w": .03})
+			res.cost += c
+			fl = cap
+	res.fl1 = maxf(0, fl)
+	return res
+
+
+## the point a part of the way along a path (in the path's own units)
+func _path_at(p: PackedFloat32Array, d: float) -> Vector2:
+	for i in range(2, p.size(), 2):
+		var l := JS.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1])
+		if d <= l:
+			var f := d / l if l > 0 else 0.0
+			return Vector2(lerpf(p[i - 2], p[i], f), lerpf(p[i - 1], p[i + 1], f))
+		d -= l
+	return Vector2(p[p.size() - 2], p[p.size() - 1]) if p.size() >= 2 else Vector2.ZERO
+
+
+## the filling stations among a leg's points: the trip stops there to fill up
+func lp_fuel_at(via: Array) -> Array:
+	var o := []
+	for q in via:
+		if q is Dictionary and fst_at.has(q.v):
+			o.append(fst_at[q.v])
+	return o
+
+
+## the station where a vehicle stands (its town's, or the nearest within two lattice steps), or -1
+func fst_near(x: float, z: float) -> int:
+	var v := node_at(x, z)
+	if fst_at.has(v):
+		return fst_at[v]
+	var nx: int = board.nx
+	var best := -1
+	var bd := 1e9
+	for j in range(-2, 3):
+		for i in range(-2, 3):
+			var w := v + j * nx + i
+			if fst_at.has(w) and i * i + j * j < bd:
+				bd = i * i + j * j
+				best = fst_at[w]
+	return best
+
+
+## the fuel of a planned road trip without doing it (what the panels show): P is a plan of co_plan1; fill0: fill
+## up at the station where the vehicle stands before it leaves
+func fuel_plan(k: Dictionary, P: Dictionary, chosen: Array = [], auto: bool = false, fill0: bool = false) -> Variant:
+	if k.mode != "road" or P.get("vids", []).is_empty() or P.get("chain") or not D.TANK.has(P.t):
+		return null
+	var fl0 := 1e9
+	var hub := true
+	for v in CO.veh:
+		if P.vids.has(v.id):
+			fl0 = minf(fl0, v_fl_now(v))
+			hub = hub and at_own_hub(v)
+	var path := PackedFloat32Array(P.leadR.p)
+	path.append_array(P.main.p.slice(2))
+	var st0 := -1 if hub or path.size() < 2 else fst_near(path[0], path[1])
+	var ch := chosen.duplicate()
+	if fill0 and st0 >= 0:
+		ch.append(st0)
+	var r := fuel_run(P.t, path, P.lead, P.lead + P.main.len, k.tons / maxf(.01, D.VT[P.t].cap * P.n), fl0, ch, auto, st0)
+	r.hub = hub
+	r.cap = tank(P.t)
+	r.st0 = st0
+	r.fill0 = fill0 and st0 >= 0
+	return r
+
+
 func fuel_k(mode: String) -> float:
 	var k := 1.0
 	for u in D.UPG:
@@ -1632,11 +1882,25 @@ func co_dispatch(k: Dictionary, P: Dictionary, _silent: bool = false) -> bool:
 		var plan := {"legs": k.legs.map(func(L): return {"a": L.a, "b": L.b, "m": L.m, "r": null})}
 		lp_run_leg(k, plan, 0, day + k.dlDays)
 		return true
-	CO.cash -= P.fuel
-	if P.vids.is_empty():   # a partner carries this leg: its fee, not fuel
-		CO.m.part = CO.m.get("part", 0) + P.fuel
+	# a road trip of own vehicles buys its fuel: the hub fills the tanks before they leave, the stations on the
+	# way and the service van are paid when the trip gets there
+	var fr: Variant = fuel_plan(k, P, k.get("_fuel", []), k.get("how") == "mgr" or k.get("_fauto", false), k.get("_fuel0", false))
+	if fr != null:
+		var hc := 0.0
+		for v in CO.veh:
+			if P.vids.has(v.id):
+				if at_own_hub(v):
+					hc += (tank(P.t) - v_fl(v)) * hub_fuel_price(v.loc)
+				v.fl = fr.fl1
+		hc = JS.round_js(hc)
+		CO.cash -= hc
+		CO.m.fuel += hc
 	else:
-		CO.m.fuel += P.fuel
+		CO.cash -= P.fuel
+		if P.vids.is_empty():   # a partner carries this leg: its fee, not fuel
+			CO.m.part = CO.m.get("part", 0) + P.fuel
+		else:
+			CO.m.fuel += P.fuel
 	if P.get("toll", 0) > 0:
 		CO.cash -= P.toll
 		CO.m.toll = CO.m.get("toll", 0) + P.toll
@@ -1661,6 +1925,13 @@ func co_dispatch(k: Dictionary, P: Dictionary, _silent: bool = false) -> bool:
 		var stops := []
 		for c in gen.crossings(path, eco):
 			stops.append({"s": c.s, "a": c.a, "b": c.b, "x": c.x, "z": c.z, "w": cp_wait(c.b, k.mode)})
+		if fr != null:   # the filling stations on the way and where the fuel runs out
+			for e in fr.ev:
+				stops.append({"s": e.s, "w": e.w, "fuel": e})
+			stops.sort_custom(func(a, b): return a.s < b.s)
+			j.fuel = {"fl0": fr.fl0, "fl1": fr.fl1, "need": fr.need, "cap": tank(P.t), "fills": fr.ev.filter(func(e): return e.kind == "fill").size(), "dry": fr.dry}
+			if fr.dry:
+				j.ev.append("Пального не вистачить до кінця маршруту: в дорозі доведеться викликати сервіс дозаправки")
 		j.stops = stops
 		if stops.size():
 			var W := 0.0
@@ -1725,6 +1996,8 @@ func lp_run_leg(k: Dictionary, plan: Dictionary, i: int, dl: float) -> void:
 	kk.id = k.id
 	kk.tons = L.tons if L.get("tons") else k.tons
 	kk.pay = L.pay if L.get("pay") != null else k.pay
+	kk._fuel = L.get("fuel", [])
+	kk._fuel0 = L.get("fuel0", false)
 	var P: Variant = null
 	if lp_unlocked(L.m):
 		P = lp_with(L.m + str(L.a) + ":" + str(L.b), L.get("r"), func(): return co_plan(kk))
@@ -2051,6 +2324,8 @@ func co_job_state(j: Dictionary, e: float) -> Dictionary:
 
 
 func _cp_ph(q: Dictionary) -> String:
+	if q.has("fuel"):
+		return ("Заправка: %s" % fst_name(q.fuel.st)) if q.fuel.kind == "fill" else "Пальне скінчилося: чекає на сервіс дозаправки"
 	return "Пропускний пункт %s → %s: очікування" % [states[q.a].name, states[q.b].name]
 
 
@@ -2107,7 +2382,30 @@ func _last(e: Dictionary) -> void:
 		CO.last.pop_back()
 
 
+# ---------- a filling station on the way, or the service van where the fuel ran out ----------
+func fuel_arrive(j: Dictionary, e: Dictionary) -> void:
+	var c: float = e.c * j.n
+	CO.cash -= c
+	if e.kind == "fill":
+		CO.m.fuel += c
+		j.ev.append("Заправка %s: %s л · %s" % [fst_name(e.st), Ui.grp(JS.round_js(e.l * j.n)), Ui.usd(c)])
+	else:
+		CO.m.other += c
+		j.ev.append("Пальне скінчилося: сервіс дозаправки привіз %s л · %s, простій %s" % [Ui.grp(JS.round_js(e.l * j.n)), Ui.usd(c), Ui.days(e.w)])
+		co_news("warn", "", "%s: у %s скінчилося пальне в дорозі — викликано сервіс дозаправки" % [CO.name, D.VT[j.t].n.to_lower()])
+
+
+## the stations and service calls up to a point of the way (route units), each once
+func fuel_settle(j: Dictionary, s: float) -> void:
+	for q in j.get("stops", []):
+		if q.has("fuel") and not q.get("fh") and q.s <= s + 1e-6:
+			q.fh = 1
+			fuel_arrive(j, q.fuel)
+
+
 func co_complete(j: Dictionary) -> void:
+	if j.has("fuel"):
+		fuel_settle(j, 1e9)
 	# a chain of the multimodal mode that ends here (delivered, or turned back): its vehicles kept for the
 	# legs that will not run are free again
 	if j.get("lp") and j.lp.plan.get("vehs") and (j.lp.i >= j.lp.plan.legs.size() - 1 or j.get("back") or j.get("cx0") or j.lost):
@@ -2249,12 +2547,21 @@ func co_complete(j: Dictionary) -> void:
 func _ret_trip(v: Dictionary, to: int, r: Dictionary) -> void:
 	var T: Dictionary = D.VT[v.t]
 	var fuel: float = fuel_cost(v.t, r.len, 0.0)   # back home empty
+	var fl := {}
+	if D.TANK.has(v.t):   # a truck fills up on the way where it must (the driver's choice), at those stations' prices
+		var f0: float = v_fl_now(v)
+		var hc: float = (tank(v.t) - v_fl(v)) * hub_fuel_price(v.loc) if at_own_hub(v) else 0.0
+		var fr := fuel_run(v.t, r.p, 0.0, r.len, 0.0, f0, [], true)
+		fuel = JS.round_js(fr.cost + hc)
+		v.fl = fr.fl1
+		fl = {"fl0": f0, "fl1": fr.fl1}
 	CO.cash -= fuel
 	CO.m.fuel += fuel
 	var tm: float = r.len / (T.spd * spd_k())
 	var j := {"id": CO.uid, "ret": true, "k": {"id": 0, "from": v.loc, "to": to, "cg": "parcel", "tons": 0, "pay": 0, "dlDays": 1e3, "mode": T.mode, "risk": 0},
 		"mode": T.mode, "t": v.t, "n": 1, "vids": [v.id], "p": r.p, "lead": 0.0, "len": r.len, "tl": 0.0, "tm": tm, "hs": 0.0, "cust": 0.0, "tot": tm,
 		"t0": co_now(), "dl": day + 1e3, "dmg": 0.0, "lost": false, "hold": 0.0, "ev": []}
+	j.merge(fl)
 	CO.uid += 1
 	v.st = "trip"
 	v.job = j.id

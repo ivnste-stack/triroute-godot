@@ -772,6 +772,30 @@ func _cons_panel() -> Control:
 	return _blk(v, Color(Ui.ACCENT, .55))
 
 
+## the fuel of a planned road trip (Sim.fuel_plan): what is in the tank, what the way needs, the stations it
+## stops at and whether the fuel runs out — as one line of BBCode; short: for the exchange's cards
+static func fuel_text(sim: Sim, fr: Dictionary, short: bool = false) -> String:
+	var a := [Ui.grp(roundi(fr.fl0)), Ui.grp(roundi(fr.cap)), Ui.grp(roundi(fr.need))]
+	var parts := ["бак %s / %s л (на хабі — повний) · до кінцевої %s л" % a if fr.get("hub") else "бак %s / %s л · до кінцевої %s л" % a]
+	var fills: Array = fr.ev.filter(func(e): return e.kind == "fill")
+	if fills.size() and not short:
+		parts.append("заправки: %s" % ", ".join(fills.map(func(e): return "%s +%s л (%s)" % [sim.fst_name(e.st), Ui.grp(roundi(e.l)), Ui.usd(e.c)])))
+	elif fills.size():
+		parts.append("заправок: %d" % fills.size())
+	if fr.dry:
+		var svc := 0.0
+		for e in fr.ev:
+			if e.kind == "dry":
+				svc += e.c
+		if short:
+			parts.append("[color=#f0625f]пального не вистачить: виклик сервісу дозаправки ≈ %s і простій[/color]" % Ui.usd(svc))
+		else:
+			parts.append("[color=#f0625f]пального не вистачить: виклик сервісу дозаправки ≈ %s і простій — додайте в маршрут заправку (клік по значку АЗС на мапі)[/color]" % Ui.usd(svc))
+	else:
+		parts.append("[color=#5bd492]вистачить, залишиться %s л[/color]" % Ui.grp(roundi(fr.fl1)))
+	return " · ".join(parts)
+
+
 # ====================================================================== coJobs
 func _plan_line(k: Dictionary, P: Dictionary) -> RichTextLabel:
 	var what: String
@@ -785,6 +809,9 @@ func _plan_line(k: Dictionary, P: Dictionary) -> RichTextLabel:
 	s += "доставка за " + Ui.days(P.tot) + " "
 	s += "[color=#f0625f]— запізнення![/color]" if P.late else "[color=#5bd492]— вчасно[/color]"
 	s += " · пальне " + Ui.usd(P.fuel) + " · прибуток ≈ [b][color=%s]%s[/color][/b]" % ["#5bd492" if P.profit > 0 else "#f0625f", Ui.usd(P.profit, true)]
+	var fr: Variant = sim.fuel_plan(k, P)
+	if fr != null:
+		s += "\n" + fuel_text(sim, fr, true)
 	return Ui.rich(s, 13)
 
 
@@ -1314,7 +1341,17 @@ func _fleet(body: VBoxContainer) -> void:
 			acts.add_child(_btn("Продати", "sm", "coins", func(): _do(sim.act_sell(t, loc)), true, _tip("Продати одну", "≈ " + Ui.usd(Ty.cost * (.25 + .35 * v.cond / 100)))))
 		var stv: Array = ST.get(v.st, ["—", ""])
 		var pc := Ui.hbox(0, [Ui.pill(stv[0], stv[1])])
-		trs.append([name_c, Ui.label("в дорозі" if v.st == "trip" else _pl(v.loc), 13, Ui.FG2), _meter(cond / 100, Ui.GOOD if cond > 65 else (Ui.WARN if cond > 40 else Ui.BAD)), pc, acts])
+		var cond_c: Control = _meter(cond / 100, Ui.GOOD if cond > 65 else (Ui.WARN if cond > 40 else Ui.BAD))
+		if D.TANK.has(v.t):   # the tank: what is left (on a trip: what will be left at its end)
+			var fl := 0.0
+			for x in g:
+				fl += sim.v_fl(x)
+			var fp: float = fl / g.size() / sim.tank(v.t)
+			var tl := Ui.label(("≈ бак %d%%" if v.st == "trip" else "бак %d%%") % roundi(fp * 100), 11, Ui.BAD if fp < .2 else Ui.MUTED)
+			tl.tooltip_text = "Пальне в баку наприкінці рейсу. На своєму хабі бак заправляють до повного перед рейсом." if v.st == "trip" else "Пальне в баку. На своєму хабі бак заправляють до повного перед рейсом."
+			tl.mouse_filter = Control.MOUSE_FILTER_PASS
+			cond_c = Ui.vbox(1, [cond_c, tl])
+		trs.append([name_c, Ui.label("в дорозі" if v.st == "trip" else _pl(v.loc), 13, Ui.FG2), cond_c, pc, acts])
 	body.add_child(_table([["Тип", 0, false], ["Де", 100, false], ["Стан", 100, false], ["Статус", 76, false], ["Дії", 180, true]], trs, "Техніки немає."))
 	if rows.size() > nmax:
 		body.add_child(_more(rows.size() - nmax, "fmore"))
@@ -1347,8 +1384,8 @@ func _buy_row(t: String) -> PanelContainer:
 	if T.get("vol"):
 		sub += " · %s м³" % Ui.grp(T.vol)
 	var mid := Ui.vbox(2, [_b(T.n, 14), Ui.label(sub, 12, Ui.FG2),
-		_note("%s Екіпаж: %d (%s). Утримання %s/міс. Пальне: %s–%s л на 100 км (порожня — повна)." % [T.d, T.get("crew", 1), D.ROLE[T.role].n.to_lower(), Ui.usd(T.up * 30),
-			Ui.grp(roundi(D.FUEL_LKM[t][0] * 100)), Ui.grp(roundi(D.FUEL_LKM[t][1] * 100))], Ui.MUTED, 12)])
+		_note(("%s Екіпаж: %d (%s). Утримання %s/міс. Пальне: %s–%s л на 100 км (порожня — повна), бак %s л." if D.TANK.has(t) else "%s Екіпаж: %d (%s). Утримання %s/міс. Пальне: %s–%s л на 100 км (порожня — повна).") % ([T.d, T.get("crew", 1), D.ROLE[T.role].n.to_lower(), Ui.usd(T.up * 30),
+			Ui.grp(roundi(D.FUEL_LKM[t][0] * 100)), Ui.grp(roundi(D.FUEL_LKM[t][1] * 100))] + ([D.TANK[t]] if D.TANK.has(t) else [])), Ui.MUTED, 12)])
 	mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var price := Ui.num(Ui.usd(T.cost), 15)
 	price.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
