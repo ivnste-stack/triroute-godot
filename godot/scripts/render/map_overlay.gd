@@ -250,3 +250,5 @@ func _process_t(_delta: float) -> void:
 		# the bans lie on ordinary roads (never on a motorway): as wide as the road and its outline
 		_layers.hban.set_width(rw * (1.1 if road_style == 3 else 1.0))
 		_layers.hban_case.set_width(rw + 2 * dpr)
+		# the outline fades out from afar as the roads' does (hidden from the legend: it stays hidden)
+		_layers.hban_case.set_alpha((a_case if road_style != 4 else 0.0) if _layers.hban.visible else 0.0)
