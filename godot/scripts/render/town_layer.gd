@@ -128,6 +128,9 @@ func setup(board: Dictionary, states_: Array, countries_: Array, mwh_: Vector2) 
 			cap_name[towns[i].cid] = towns[i].name
 			cap_pid[towns[i].cid] = i
 	_chips = []
+	_tsz = {}
+	_chip_a = {}
+	_g_was = false
 	for c in countries:
 		if c.idx >= states.size():
 			continue
@@ -158,12 +161,15 @@ func setup(board: Dictionary, states_: Array, countries_: Array, mwh_: Vector2) 
 		mp.append(150.0 if t.type == "vil" else (0.0 if t.type == "town" else -1.0))
 		caps.append(1 if t.type == "cap" else 0)
 	_lay.set_towns(xz, PackedInt32Array(_order), mp, caps, _i_mk, _i_lb)
+	_flat = {"xz": xz, "mp": mp, "caps": caps}
 	var cxz := PackedFloat32Array()
 	var ci := PackedInt32Array()
 	for i in cps.size():
 		cxz.append_array([cps[i].get("dx", cps[i].x), cps[i].get("dz", cps[i].z)])   # on the border line itself
 		ci.append(i)
 	_lay.set_points(cxz, ci)
+	_flat.cxz = cxz
+	_flat.ci = ci
 	_n_inst += _chips.size() * 2
 	_lay.set_instances(_n_inst)
 	_mm.multimesh.instance_count = _n_inst
@@ -199,9 +205,9 @@ func _process_t(_delta: float) -> void:
 
 func _P(x: float, z: float) -> Variant:
 	var w := Vector3(x, 0, z)
-	if camera.is_position_behind(w):
+	if camera.behind(w):
 		return null
-	return camera.unproject_position(w) * dpr
+	return camera.proj(w) * dpr
 
 
 func _hub(pid: int) -> Variant:
@@ -223,6 +229,7 @@ func _rebuild() -> void:
 	for pid in _order:
 		var I := _town_info(pid)
 		_lay.set_town_size(pid, I.s, I.w, I.h, I.mk)
+		_tsz[pid] = [I.s, I.w, I.h, I.mk]
 		if I.mk:
 			pics.append([_i_mk[pid], I.fn, I.mk_b, -1])
 		else:
@@ -230,6 +237,7 @@ func _rebuild() -> void:
 		if towns[pid].type != "cap":
 			pics.append([_i_lb[pid], I.lb.fn, I.lb_b, -1])
 	_lay.clear_chips()
+	_chip_a = {}
 	var base := cps.size() + towns.size() * 2
 	for k in _chips.size():
 		var ch: Dictionary = _chips[k]
@@ -238,6 +246,7 @@ func _rebuild() -> void:
 		pics.append([base + k * 2, nr.fn, nr.b, -1])
 		pics.append([base + k * 2 + 1, fr.fn, fr.b, -1])
 		_lay.set_chip(k, ch.x, ch.z, ch.pid, base + k * 2, base + k * 2 + 1, nr.lx, nr.w, nr.h, fr.w, fr.h)
+		_chip_a[k] = [k, ch.x, ch.z, ch.pid, base + k * 2, base + k * 2 + 1, nr.lx, nr.w, nr.h, fr.w, fr.h]
 	# whole-pixel rectangles: the anchor stays on a whole pixel, so lines keep their sharpness
 	for pc in pics:
 		var b0: Rect2 = pc[2]
@@ -300,12 +309,73 @@ func _layout() -> void:
 	var ppu: float = a.distance_to(b) / dpr if a != null and b != null else 40.0
 	var vp := camera.get_camera_projection() * Projection(camera.get_camera_transform().affine_inverse())
 	var vsize := camera.get_viewport().get_visible_rect().size
+	if Globe.on:
+		vp = _globe_points(vsize)
 	var cp_size: float = clampf(ppu / 40, 3.5, 7) if ppu > 45 else 0.0
 	# past 3/4 of the zoom out the small towns go (a "pixels per unit" under their threshold of 0)
 	var zo := (camera.dist - camera.min_dist) / maxf(.01, camera.world_size.x * 1.25 - camera.min_dist)
 	_lbl_r = _lay.layout(vp, vsize, dpr, ppu if zo <= .75 else -.5, cp_size, camera.dist > 11)
 	_mm.multimesh.buffer = _lay.buffer()
 
+
+
+## the ball (Globe): the layout (TRLabelLayout) projects points of a flat board; on the ball the points are
+## given to it already on the screen — as the screen's own coordinates (-1…1), with a projection that passes
+## them through — and those round the far side of the ball far off it. Back on the flat map: the board again.
+var _flat := {}
+var _tsz := {}       # pid → its marker and label sizes (set_towns forgets them)
+var _chip_a := {}    # k → set_chip's arguments
+var _g_was := false
+
+
+func _globe_points(vsize: Vector2) -> Projection:
+	var ndc := func(x: float, z: float) -> Vector2:
+		var w := Vector3(x, 0, z)
+		if camera.behind(w):
+			return Vector2(1e4, 1e4)
+		var q := camera.proj(w)
+		return Vector2(q.x / vsize.x * 2 - 1, 1 - q.y / vsize.y * 2)
+	var xz := PackedFloat32Array()
+	xz.resize(towns.size() * 2)
+	for i in towns.size():
+		var q: Vector2 = ndc.call(towns[i].x, towns[i].z)
+		xz[i * 2] = q.x
+		xz[i * 2 + 1] = q.y
+	_set_all(xz, _proj_pts(ndc), func(a: Array): return ndc.call(a[1], a[2]))
+	_g_was = true
+	return Projection(Vector4(1, 0, 0, 0), Vector4(0, 0, 0, 0), Vector4(0, 1, 0, 0), Vector4(0, 0, 0, 1))
+
+
+func _proj_pts(ndc: Callable) -> PackedFloat32Array:
+	var c: PackedFloat32Array = _flat.cxz
+	var o := PackedFloat32Array()
+	o.resize(c.size())
+	for i in range(0, c.size(), 2):
+		var q: Vector2 = ndc.call(c[i], c[i + 1])
+		o[i] = q.x
+		o[i + 1] = q.y
+	return o
+
+
+## the towns, the checkpoints and the chips at these places (and their sizes again)
+func _set_all(xz: PackedFloat32Array, cxz: PackedFloat32Array, chip_at: Callable) -> void:
+	_lay.set_towns(xz, PackedInt32Array(_order), _flat.mp, _flat.caps, _i_mk, _i_lb)
+	for pid in _tsz:
+		var a: Array = _tsz[pid]
+		_lay.set_town_size(pid, a[0], a[1], a[2], a[3])
+	_lay.set_points(cxz, _flat.ci)
+	for k in _chip_a:
+		var a: Array = _chip_a[k]
+		var q: Vector2 = chip_at.call(a)
+		_lay.set_chip(a[0], q.x, q.y, a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10])
+
+
+## back on the flat map: the board's own places
+func globe_off() -> void:
+	if _g_was and _lay != null and not _flat.is_empty():
+		_g_was = false
+		_set_all(_flat.xz, _flat.cxz, func(a: Array): return Vector2(a[1], a[2]))
+	_key = ""
 
 
 ## the settlement under a point of the screen (coPlaceAt): a country chip, a label

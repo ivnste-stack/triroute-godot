@@ -14,6 +14,7 @@ const DEFAULTS := {
 	"fps": 0,             # the frame limit: 0 none, else 30…240
 	"glint": true,        # slow glints on the water
 	"daynight": false,    # the test day and night (MapView._day_night)
+	"globe": false,       # the map as a ball (Globe, MapView.set_globe)
 	"blur": 2,            # the glass of the panels blurs the map behind: 0 off, 1 light (4 taps), 2 full (9 taps)
 	"trails": true,       # the fading trails behind moving vehicles
 	"preset": "high",     # the graphics preset last chosen ("custom" once a setting is changed by hand)

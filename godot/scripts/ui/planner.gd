@@ -893,11 +893,11 @@ func _process(_delta: float) -> void:
 
 
 func _scr(x: float, y: float, z: float) -> Variant:
-	var cam: Camera3D = map.camera
+	var cam: MapCamera = map.camera
 	var p := Vector3(x, y, z)
-	if cam.is_position_behind(p):
+	if cam.behind(p):
 		return null
-	return cam.unproject_position(p)
+	return cam.proj(p)
 
 
 func _path(r: Dictionary, m: String) -> Array:

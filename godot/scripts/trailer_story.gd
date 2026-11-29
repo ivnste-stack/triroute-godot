@@ -376,7 +376,7 @@ func _run() -> void:
 		await _wait(.8)
 		if order != null:
 			var B: Dictionary = sim.PL[order.to]
-			await _cursor_to(cam.unproject_position(Vector3(B.x, 0, B.z)), .9)
+			await _cursor_to(cam.proj(Vector3(B.x, 0, B.z)), .9)
 			_ring = .35
 			await _wait(.12)
 			main.planner.add(order.to)

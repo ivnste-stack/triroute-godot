@@ -324,9 +324,9 @@ func _world(mp: Vector2) -> Variant:
 
 func _scr(x: float, z: float) -> Variant:
 	var w := Vector3(x, 0, z)
-	if map.camera.is_position_behind(w):
+	if map.camera.behind(w):
 		return null
-	return map.camera.unproject_position(w)
+	return map.camera.proj(w)
 
 
 # ---------------------------------------------------------------- the world after an edit

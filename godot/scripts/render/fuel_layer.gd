@@ -38,9 +38,9 @@ func _process(_delta: float) -> void:
 
 func _P(x: float, z: float) -> Variant:
 	var w := Vector3(x, 0, z)
-	if camera.is_position_behind(w):
+	if camera.behind(w):
 		return null
-	return camera.unproject_position(w)
+	return camera.proj(w)
 
 
 func on_map() -> bool:

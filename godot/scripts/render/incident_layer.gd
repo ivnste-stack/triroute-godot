@@ -81,9 +81,9 @@ func _process_t(_delta: float) -> void:
 
 func _P(x: float, z: float) -> Variant:
 	var w := Vector3(x, 0, z)
-	if camera.is_position_behind(w):
+	if camera.behind(w):
 		return null
-	return camera.unproject_position(w)
+	return camera.proj(w)
 
 
 func _c(s: String, a: float = 1.0) -> Color:
@@ -243,7 +243,7 @@ func _closed_lines() -> void:
 			move_child(_cl_layer, 0)   # under the pulsing road closures
 	if _cl_layer != null:
 		var vp := camera.get_camera_projection() * Projection(camera.get_camera_transform().affine_inverse())
-		_cl_layer.set_camera(vp, size)
+		_cl_layer.set_camera(vp, size, camera.global_position)
 		_cl_layer.set_width(1.25 * clampf(13 / camera.dist, 1, 3.2) * dpr)
 
 

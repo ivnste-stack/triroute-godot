@@ -91,11 +91,14 @@ func set_alpha(a: float) -> void:
 	visible = a > 0.0
 
 
-func set_camera(view_proj: Projection, screen: Vector2) -> void:
+func set_camera(view_proj: Projection, screen: Vector2, cam_pos: Vector3 = Vector3.ZERO) -> void:
 	for m in [_mat, _mat_d]:
 		if m != null:
 			m.set_shader_parameter("view_proj", view_proj)
 			m.set_shader_parameter("screen", screen)
+			m.set_shader_parameter("globe", Globe.on)
+			m.set_shader_parameter("g_k", Vector3(Globe.ax, Globe.az, Globe.R))
+			m.set_shader_parameter("cam_pos", cam_pos)
 
 
 ## polylines: Array of PackedFloat32Array (x, z pairs) or PackedVector2Array → {seg, disc} instance data

@@ -85,9 +85,9 @@ func build(lines: Array, own: PackedByteArray, mwh: Vector2i) -> void:
 ## returned so the map shader lowers the water's depth by the same amount
 func update(camera: MapCamera) -> float:
 	var h0 := .125 / 2
-	var a := camera.unproject_position(Vector3(camera.tx, 0, camera.tz))
-	var b := camera.unproject_position(Vector3(camera.tx, -h0, camera.tz))
-	var c := camera.unproject_position(Vector3(camera.tx, 0, camera.tz + h0))
+	var a := camera.proj(Vector3(camera.tx, 0, camera.tz))
+	var b := camera.proj(Vector3(camera.tx, -h0, camera.tz))
+	var c := camera.proj(Vector3(camera.tx, 0, camera.tz + h0))
 	var vl := a.distance_to(b)
 	var dl := a.distance_to(c)
 	var H := h0 * clampf(dl / maxf(vl, 1e-3), 1, 6)

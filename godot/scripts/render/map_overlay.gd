@@ -123,8 +123,8 @@ func road_colors() -> void:
 func ppu() -> float:
 	if camera == null:
 		return 40.0
-	var a := camera.unproject_position(Vector3(camera.tx, 0, camera.tz))
-	var b := camera.unproject_position(Vector3(camera.tx + 1, 0, camera.tz))
+	var a := camera.proj(Vector3(camera.tx, 0, camera.tz))
+	var b := camera.proj(Vector3(camera.tx + 1, 0, camera.tz))
 	return a.distance_to(b)
 
 
@@ -175,7 +175,7 @@ func _process_t(_delta: float) -> void:
 	if host != null:
 		host.render_target_update_mode = SubViewport.UPDATE_ONCE
 	for L in _layers.values():
-		L.set_camera(vp, scr)
+		L.set_camera(vp, scr, camera.global_position)
 	var d := camera.dist
 	var zw := clampf(13.0 / d, 1.0, 3.2)          # drawBorders
 	_layers.coast_glow.set_width(3.2 * zw * dpr)

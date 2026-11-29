@@ -49,9 +49,9 @@ func _draw() -> void:
 	var zoom := clampf(10.0 / camera.dist, .45, 2.2)
 	for p in sim.PL:
 		var w := Vector3(p.x, 0, p.z)
-		if camera.is_position_behind(w):
+		if camera.behind(w):
 			continue
-		var c := camera.unproject_position(w)
+		var c := camera.proj(w)
 		var r: float = R.get(p.type, 8.0) * zoom * 1.4
 		if c.x < -r or c.y < -r or c.x > vs.x + r or c.y > vs.y + r:
 			continue

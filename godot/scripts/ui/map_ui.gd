@@ -492,7 +492,7 @@ func _on_click(mp: Vector2) -> void:
 			var st := sim.co_job_state(j, minf(e, j.tl + j.hs + j.tm * .5) if j.get("hold", 0) > 0 else e)
 			var pos := sim.co_pos_at(j, st.s)
 			var w := Vector3(pos[0], sim.co_alt(j, st), pos[1])
-			var sp := Vector2(h.x, h.y) if map.camera.is_position_behind(w) else map.camera.unproject_position(w)
+			var sp := Vector2(h.x, h.y) if map.camera.behind(w) else map.camera.proj(w)
 			var d := minf(sp.distance_to(mp), Vector2(h.x, h.y).distance_to(mp))
 			if d < bd:
 				bd = d
@@ -533,11 +533,11 @@ func _on_drag() -> void:
 
 
 func _screen(x: float, z: float) -> Variant:
-	var cam: Camera3D = map.camera
+	var cam: MapCamera = map.camera
 	var p := Vector3(x, 0, z)
-	if cam.is_position_behind(p):
+	if cam.behind(p):
 		return null
-	return cam.unproject_position(p)
+	return cam.proj(p)
 
 
 # ====================================================================== an order on the map (coShow, CO_PREV)

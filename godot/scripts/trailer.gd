@@ -497,13 +497,13 @@ func _tick_overlay(dt: float) -> void:
 		var n: Control = c[0]
 		var age: float = _t - c[2]
 		var p: Vector3 = Vector3(c[1].x, 0, c[1].y)
-		if cam.is_position_behind(p) or age > 3.2:
+		if cam.behind(p) or age > 3.2:
 			n.visible = false
 			if age > 3.2:
 				n.queue_free()
 				_calls.erase(c)
 			continue
-		var s := cam.unproject_position(p)
+		var s := cam.proj(p)
 		var k := clampf(age / .18, 0, 1)
 		n.visible = true
 		n.modulate.a = minf(k, clampf((3.2 - age) / .4, 0, 1))

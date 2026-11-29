@@ -30,10 +30,22 @@ uniform bool ed_deep = false;   // the editor's sea all deep (an empty ocean bef
 uniform sampler2D tE : filter_nearest, repeat_disable;
 uniform vec2 SQWH = vec2(180.0, 120.0);
 
+// the map as a ball (Globe.gd, MapView.set_globe): the board's mesh is bent onto a sphere about the origin;
+// the textures are read at the board's own point (wp), the picture is drawn where it lies on the ball (gp)
+uniform bool globe = false;
+uniform vec3 g_k = vec3(.19, .19, 5.3);   // radians of longitude, of latitude a world unit; the radius
+
 varying vec3 wp;
+varying vec3 gp;
 
 void vertex() {
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	gp = wp;
+	if (globe) {
+		float lon = wp.x * g_k.x, lat = -wp.z * g_k.y;
+		gp = g_k.z * vec3(cos(lat) * sin(lon), sin(lat), cos(lat) * cos(lon));
+		VERTEX = gp;
+	}
 }
 
 float gridl(vec2 p, float s, float w) {
@@ -146,6 +158,9 @@ void fragment() {
 		// a falloff ends (smoothstep over 0.9 left a visible band around the board)
 		cf *= 1. - .6 * exp(-dd * 2.4);
 		cf += vec3(.03, .085, .14) * exp(-dd * 3.2) * .55;
+		if (globe) {
+			cf = vec3(.03, .13, .24) * .92;   // on the ball the board's edge meets the open sea (globe_sea.gdshader)
+		}
 	}
 	c = cf;
 	float is_land = 0.;
@@ -202,13 +217,18 @@ void fragment() {
 		c = mix(cf, c, mask);
 	}
 	// the distance haze: the farther from the camera, the more the background (zoomed out the board darkens)
-	float fd = length(wp - CAMERA_POSITION_WORLD);
-	c = mix(c, bg, smoothstep(14., 34., fd) * haze);
+	if (globe) {   // a ball: darker towards its edge
+		float ndv = dot(normalize(gp), normalize(CAMERA_POSITION_WORLD - gp));
+		c *= mix(.42, 1., smoothstep(0., .55, ndv));
+	} else {
+		float fd = length(wp - CAMERA_POSITION_WORLD);
+		c = mix(c, bg, smoothstep(14., 34., fd) * haze);
+	}
 	c = mix(c, c * vec3(.26, .33, .52) + vec3(.004, .01, .03), night);
 	ALBEDO = srgb_to_linear(pow(c, vec3(.95)));
 	// the depth: land where it is, water far below (3 world units, the tallest wall is ~.4): a wall shows
 	// wherever the ray to it meets water first, as drawWalls did, and land in front hides it
 	float yy = is_land > .5 || wall_h <= 0. ? wp.y : wp.y - 3.0;
-	vec4 cp = PROJECTION_MATRIX * (VIEW_MATRIX * vec4(wp.x, yy, wp.z, 1.0));
+	vec4 cp = PROJECTION_MATRIX * (VIEW_MATRIX * vec4(globe ? gp : vec3(wp.x, yy, wp.z), 1.0));
 	DEPTH = cp.z / cp.w;
 }

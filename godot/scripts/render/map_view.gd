@@ -37,6 +37,11 @@ var inc_top: IncidentLayer
 var net: NetLayer               # the alternative balance: flows, warehouses, cargo waiting
 var fuel: FuelLayer             # the filling stations
 var vehicles: VehicleLayer
+## the map as a ball (Globe): the board bent onto a sphere, the open sea round it, the air at its edge
+var _gboard: MeshInstance3D
+var _gsea: MeshInstance3D
+var _gair: MeshInstance3D
+var _shown := false
 
 
 func _ready() -> void:
@@ -58,6 +63,20 @@ func _ready() -> void:
 	_plane.material_override = _mat
 	_plane.visible = false
 	add_child(_plane)
+	_gboard = MeshInstance3D.new()
+	_gboard.material_override = _mat
+	_gboard.visible = false
+	add_child(_gboard)
+	_gsea = MeshInstance3D.new()
+	_gsea.material_override = ShaderMaterial.new()
+	_gsea.material_override.shader = load("res://shaders/globe_sea.gdshader")
+	_gsea.visible = false
+	add_child(_gsea)
+	_gair = MeshInstance3D.new()
+	_gair.material_override = ShaderMaterial.new()
+	_gair.material_override.shader = load("res://shaders/globe_air.gdshader")
+	_gair.visible = false
+	add_child(_gair)
 	camera = MapCamera.new()
 	add_child(camera)
 	camera.current = true
@@ -282,6 +301,9 @@ func _day_night() -> void:
 	if walls != null and walls._mat != null:
 		walls._mat.set_shader_parameter("night", n)
 	_ov_rect.modulate = Color.WHITE.lerp(Color(.6, .64, .78), n)
+	if Globe.on:
+		_gsea.material_override.set_shader_parameter("night", n)
+		_gair.material_override.set_shader_parameter("night", n)
 	night_lights.sim = _session.sim if _session != null else null
 	night_lights.night = n
 
@@ -290,6 +312,8 @@ func _process_t(_delta: float) -> void:
 	_day_night()
 	if _plane.visible:
 		_mat.set_shader_parameter("wall_h", walls.update(camera))
+	elif Globe.on:
+		_mat.set_shader_parameter("wall_h", 0.0)
 
 	# the overlay buffer: the size of the screen in real pixels
 	# the line and town buffers at the map's resolution: the lines smooth their own edges in their shader
@@ -346,9 +370,49 @@ func _show(w: Dictionary, keep_cam: bool = false) -> void:
 	set_colors(w.states.map(func(st): return Color(st.color)))
 	if not keep_cam:
 		camera.set_world(size)
-	_plane.visible = true
+	_shown = true
+	_globe_build(size)
+	_plane.visible = not Globe.on
 	show_layers(w.lines, w.board, w.states, w.countries, w.own, Vector2i(mw, mh))
 	world_ready.emit(w)
+
+
+## the ball for a world of this size: the board's mesh fine enough to bend smoothly, the sea and the air
+func _globe_build(size: Vector2) -> void:
+	Globe.setup(size)
+	var pm := PlaneMesh.new()
+	pm.size = size
+	pm.subdivide_width = 288
+	pm.subdivide_depth = int(288 * size.y / size.x)
+	_gboard.mesh = pm
+	var sm := SphereMesh.new()
+	sm.radius = Globe.R * .997
+	sm.height = Globe.R * .997 * 2
+	sm.radial_segments = 128
+	sm.rings = 64
+	_gsea.mesh = sm
+	var am := SphereMesh.new()
+	am.radius = Globe.R * 1.1
+	am.height = Globe.R * 1.1 * 2
+	_gair.mesh = am
+	_gair.material_override.set_shader_parameter("R", Globe.R)
+	_mat.set_shader_parameter("g_k", Vector3(Globe.ax, Globe.az, Globe.R))
+	set_globe(Globe.on)
+
+
+## the map as a ball, or flat
+func set_globe(on: bool) -> void:
+	camera.set_globe(on)
+	_mat.set_shader_parameter("globe", on)
+	_plane.visible = _shown and not on
+	_gboard.visible = _shown and on
+	_gsea.visible = _shown and on
+	_gair.visible = _shown and on
+	walls.visible = not on
+	overlay.dirty()
+	if not on:
+		towns.globe_off()
+	towns._key = ""
 
 
 ## the map shader's textures (TRWorldGen.build_textures)

@@ -220,6 +220,18 @@ func _ready() -> void:
 	cmp.offset_top = -84 - 44
 	cmp.offset_bottom = -84
 	hud.add_child(cmp)
+	var gb := GlobeButton.new()   # the ball or the flat map, over the compass
+	gb.anchor_left = 1
+	gb.anchor_right = 1
+	gb.anchor_top = 1
+	gb.anchor_bottom = 1
+	gb.offset_left = -14 - 44
+	gb.offset_right = -14
+	gb.offset_top = -84 - 44 - 52
+	gb.offset_bottom = -84 - 52
+	gb.pressed.connect(toggle_globe)
+	hud.add_child(gb)
+	Globe.on = bool(Settings.get_value("globe")) or _args.has("globe")   # --globe: the test of the ball
 	win = WindowPanel.new()
 	win.visible = false
 	win.theme = Ui.theme()
@@ -1012,6 +1024,10 @@ func _on_world(w: Dictionary) -> void:
 			map.camera.dist = map.camera.tdist
 			for i in 6:
 				await get_tree().process_frame
+	if _args.has("globeflip"):   # test: the ball turned on or off in the game, as the button does
+		map.set_globe(not Globe.on)
+		for i in 4:
+			await get_tree().process_frame
 	if _args.has("roadstyle"):   # test: the look of the roads (MapOverlay.road_style)
 		MapOverlay.road_style = int(_args.roadstyle)
 		map.overlay.road_colors()
@@ -1764,6 +1780,12 @@ func _reroute(j: Dictionary) -> void:
 
 
 ## «Виміряти відстань» on or off (the rail's button, the key M); the windows and the route planners step aside
+## the map as a ball or flat (the button over the compass, G); kept in the settings
+func toggle_globe() -> void:
+	Settings.set_value("globe", not Globe.on)
+	map.set_globe(not Globe.on)
+
+
 func toggle_ruler() -> void:
 	if ruler.on:
 		ruler.close("")
@@ -2030,6 +2052,8 @@ func _key_action(act: String) -> void:
 			_screenshot()
 		"ruler":
 			toggle_ruler()
+		"globe":
+			toggle_globe()
 		"hide_ui":   # the whole interface away (and the windows closed) for a clean picture; the key again brings it back
 			if _ui.visible:
 				if win.visible:

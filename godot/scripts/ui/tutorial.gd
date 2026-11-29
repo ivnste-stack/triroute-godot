@@ -227,11 +227,11 @@ func _find(n: Node, text: String) -> Variant:
 
 
 func _map_rect(x: float, z: float, r: float = 34) -> Variant:
-	var cam: Camera3D = main.map.camera
+	var cam: MapCamera = main.map.camera
 	var p := Vector3(x, 0, z)
-	if cam.is_position_behind(p):
+	if cam.behind(p):
 		return null
-	var q := cam.unproject_position(p)
+	var q := cam.proj(p)
 	return Rect2(q - Vector2(r, r), Vector2(r, r) * 2)
 
 

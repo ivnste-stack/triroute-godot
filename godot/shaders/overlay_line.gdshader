@@ -15,8 +15,19 @@ uniform bool discs = false;
 varying vec2 v_d;       // the offset from the line (segments: x only) in pixels
 varying float v_w;
 
+// the map as a ball (Globe.gd): the board's point on the sphere; one round the far side is not drawn
+uniform bool globe = false;
+uniform vec3 g_k = vec3(.19, .19, 5.3);   // radians of longitude, of latitude a world unit; the radius
+uniform vec3 cam_pos;
+
 vec4 clip_of(vec2 p) {
-	return view_proj * vec4(p.x, 0.0, p.y, 1.0);
+	if (!globe)
+		return view_proj * vec4(p.x, 0.0, p.y, 1.0);
+	float lon = p.x * g_k.x, lat = -p.y * g_k.y;
+	vec3 q = g_k.z * vec3(cos(lat) * sin(lon), sin(lat), cos(lat) * cos(lon));
+	if (dot(q, cam_pos - q) < 0.0)
+		return vec4(0.0, 0.0, 0.0, -1.0);
+	return view_proj * vec4(q, 1.0);
 }
 
 // the unit quad: segments VERTEX = (t: 0 at a, 1 at b; side ±1); discs VERTEX = corner (±1, ±1)
@@ -30,13 +41,15 @@ void vertex() {
 	v_d = vec2(0.0);
 	if (discs) {
 		vec4 pa = clip_of(INSTANCE_CUSTOM.xy);
-		if (pa.w >= EPS) {
+		if (pa.w >= EPS) {   // (on the ball a point round its far side has w < 0)
 			s = pa.xy / pa.w * hs + VERTEX * ext;
 			v_d = VERTEX * ext;
 		}
 	} else {
 		vec4 pa = clip_of(INSTANCE_CUSTOM.xy), pb = clip_of(INSTANCE_CUSTOM.zw);
-		if (pa.w >= EPS || pb.w >= EPS) {
+		// on the ball a segment with an end round its far side is left out whole (cut at the edge it would
+		// stretch towards the camera plane)
+		if ((pa.w >= EPS || pb.w >= EPS) && !(globe && (pa.w < EPS || pb.w < EPS))) {
 			// a segment crossing the camera plane is cut where it leaves the view (clipPath)
 			if (pa.w < EPS) pa = mix(pa, pb, (EPS - pa.w) / (pb.w - pa.w));
 			if (pb.w < EPS) pb = mix(pb, pa, (EPS - pb.w) / (pa.w - pb.w));

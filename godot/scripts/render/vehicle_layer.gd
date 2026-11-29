@@ -67,9 +67,9 @@ var _anim := false   # the last picture has blinking or pulsing markers: they ne
 
 func _P(x: float, y: float, z: float) -> Variant:
 	var w := Vector3(x, y, z)
-	if camera.is_position_behind(w):
+	if camera.behind(w):
 		return null
-	return camera.unproject_position(w)
+	return camera.proj(w)
 
 
 func _ms() -> float:

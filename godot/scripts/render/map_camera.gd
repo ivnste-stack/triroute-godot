@@ -53,7 +53,23 @@ func look_at_point(p: Vector2, d: float = -1.0) -> void:
 	ttx = p.x
 	ttz = p.y
 	if d > 0:
-		tdist = clampf(d, min_dist, world_size.x * 1.25)
+		tdist = clampf(d, min_dist, max_dist())
+
+
+## the farthest the camera goes: the whole board, or the whole ball with room round it
+func max_dist() -> float:
+	return Globe.R * 4.2 if Globe.on else world_size.x * 1.25
+
+
+## the ball on or off (MapView.set_globe): the view goes on over the same point of the board
+func set_globe(on: bool) -> void:
+	Globe.on = on
+	tdist = clampf(tdist, min_dist, max_dist())
+	dist = clampf(dist, min_dist, max_dist())
+	if not on:
+		ttx = clampf(ttx, -world_size.x / 2, world_size.x / 2)
+		tx = ttx
+	_applied = Vector4(INF, INF, INF, INF)
 
 
 func pitch() -> float:
@@ -132,13 +148,16 @@ func _keys(dt: float) -> void:
 		return
 	tyaw += rot * 1.4 * dt * key_k
 	if zm != 0:
-		tdist = clampf(tdist * exp(zm * .9 * dt * key_k), min_dist, world_size.x * 1.25)
+		tdist = clampf(tdist * exp(zm * .9 * dt * key_k), min_dist, max_dist())
 	if mv != Vector2.ZERO:
 		# along the screen: "up" goes away from the camera whatever its turn
 		var s := dist * 1.5 * dt * key_k
 		var fwd := Vector2(-sin(yaw), -cos(yaw))
 		var right := Vector2(cos(yaw), -sin(yaw))
 		var d := (right * mv.x - fwd * mv.y).normalized() * s
+		if Globe.on:
+			_globe_move(d.x, d.y, true)
+			return
 		var mxx := minf(world_size.x / 2 - .5, dist * .28)
 		var mzz := minf(world_size.y / 2 - .4, dist * .2)
 		ttx = clampf(ttx + d.x, -world_size.x / 2 + mxx, world_size.x / 2 - mxx)
@@ -158,15 +177,75 @@ var _applied := Vector4(INF, INF, INF, INF)
 
 
 func _apply() -> void:
+	if Globe.on:
+		# over the ball: straight down from afar, tilted towards the horizon close to the ground; Q / E turn
+		# the view about the point looked at
+		var n := Globe.p3(tx, tz).normalized()
+		var p0 := n * Globe.R
+		var up := Globe.north(tx, tz).rotated(n, -yaw)
+		var t := (PI / 2 - pitch()) * clampf(1.0 - (dist - 1.5) / 6.0, 0, 1)
+		global_position = p0 + (n * cos(t) - up * sin(t)) * dist
+		look_at(p0, up)
+		return
 	var e := eye()
 	global_position = e
 	look_at(Vector3(tx, 0, tz), Vector3.UP)
+
+
+## a point of the board (y: up from it) on the screen; on the ball a point on its far side is hidden
+func proj(w: Vector3) -> Vector2:
+	if Globe.on:
+		return unproject_position(Globe.p3(w.x, w.z, w.y))
+	return unproject_position(w)
+
+
+## true when a point of the board is not to be drawn: behind the camera, or round the far side of the ball
+func behind(w: Vector3) -> bool:
+	if Globe.on:
+		var p := Globe.p3(w.x, w.z, w.y)
+		if is_position_behind(p):
+			return true
+		return p.normalized().dot(global_position - p) < 0.0
+	return is_position_behind(w)
+
+
+## a point of the board seen from the camera at once (null: hidden)
+func scr(x: float, z: float) -> Variant:
+	var w := Vector3(x, 0, z)
+	return null if behind(w) else proj(w)
+
+
+## the move of the point looked at over the ball: x round it (wrapping), z towards the poles
+func _globe_move(dx: float, dz: float, glide_: bool) -> void:
+	var sp := Globe.span_x()
+	var lim := world_size.y / 2 * .98
+	if glide_:
+		ttx = wrapf(ttx + dx, -sp / 2, sp / 2)
+		ttz = clampf(ttz + dz, -lim, lim)
+		if absf(ttx - tx) > sp / 2:   # the glide goes the short way round
+			tx += sp * signf(ttx - tx)
+	else:
+		tx = wrapf(tx + dx, -sp / 2, sp / 2)
+		tz = clampf(tz + dz, -lim, lim)
+		ttx = tx
+		ttz = tz
 
 
 ## The point on the board plane (y = 0) under a screen position, or null.
 func pick_plane(screen: Vector2) -> Variant:
 	var o := project_ray_origin(screen)
 	var d := project_ray_normal(screen)
+	if Globe.on:   # where the ray meets the ball, as the point of the board there
+		var b := o.dot(d)
+		var c := o.dot(o) - Globe.R * Globe.R
+		var disc := b * b - c
+		if disc < 0:
+			return null
+		var t0 := -b - sqrt(disc)
+		if t0 < 0:
+			return null
+		var f := Globe.flat(o + d * t0)
+		return Vector3(f.x, 0, f.y)
 	if absf(d.y) < 1e-6:
 		return null
 	var t := -o.y / d.y
@@ -180,7 +259,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 		var mb := ev as InputEventMouseButton
 		if mb.pressed and (mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN) and get_viewport().gui_get_hovered_control() == null:
 			var f := 1.12 if mb.button_index == MOUSE_BUTTON_WHEEL_DOWN else .89
-			tdist = clampf(tdist * f, min_dist, world_size.x * 1.25)
+			tdist = clampf(tdist * f, min_dist, max_dist())
 		elif (mb.button_index == MOUSE_BUTTON_LEFT and not left_locked) or mb.button_index == MOUSE_BUTTON_RIGHT or mb.button_index == MOUSE_BUTTON_MIDDLE:
 			if mb.button_index != MOUSE_BUTTON_LEFT and not mb.pressed and not _down:
 				return
@@ -197,7 +276,21 @@ func _unhandled_input(ev: InputEvent) -> void:
 				if not _moved:
 					dragged.emit()
 				_moved = true
-			if _moved:
+			if _moved and Globe.on:   # the ball turns under the pointer (off the ball: by the pointer's move)
+				var q0: Variant = pick_plane(_last_pos)
+				var q1: Variant = pick_plane(mm.position)
+				var rel: Vector2 = mm.position - _last_pos
+				_last_pos = mm.position
+				var g := Vector2.ZERO
+				if q0 != null and q1 != null:
+					g = Vector2(wrapf(q0.x - q1.x, -Globe.span_x() / 2, Globe.span_x() / 2), q0.z - q1.z)
+				else:
+					var k := (Globe.R + dist) * .0022 / Globe.R / Globe.az
+					g = Vector2(-rel.x, -rel.y).rotated(-yaw) * k
+				if g.length() > dist * .25 + .5:
+					g = g.normalized() * (dist * .25 + .5)
+				_globe_move(g.x, g.y, false)
+			elif _moved:
 				var p0: Variant = pick_plane(_last_pos)
 				var p1: Variant = pick_plane(mm.position)
 				_last_pos = mm.position
