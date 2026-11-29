@@ -149,6 +149,11 @@ func set_marks(segs: Array) -> void:
 		_layer("toll", 54, LineLayer.build_geometry(toll), TOLL_COL, 1)
 	if ban.size():
 		_layer("hban", 55, LineLayer.build_geometry(ban), Color("#f0625f"), 2)
+	# hidden from the legend as MapView.apply_vis would (the marks come once the game starts)
+	if _layers.has("toll"):
+		_layers.toll.visible = MapVis.vis("toll") and MapVis.vis("r3")
+	if _layers.has("hban"):
+		_layers.hban.visible = MapVis.vis("hban") and (MapVis.vis("r2") or MapVis.vis("r3"))
 	dirty()
 
 
