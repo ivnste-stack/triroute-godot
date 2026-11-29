@@ -40,8 +40,66 @@ var news: Array = []            # coNews: [tone, icon, text], newest last
 
 
 ## A new game on the world made by gen.generate(seed) (states, board and textures already built there).
+## roads that reach no town lead nowhere (a strip of road on an island with no town, villages at most): the
+## board keeps only the road nets a town or a city stands on. Called once the board is made (MapView, setup); a second call finds
+## nothing to do
+static func prune_roads(B: Dictionary) -> void:
+	if not B.has("roads") or B.get("pruned", false):
+		return
+	B.pruned = true
+	var st: float = B.st
+	var nx: int = B.nx
+	var node := func(x: float, z: float) -> int:
+		return int(round((x + B.wx / 2) / st)) + int(round((z + B.wz / 2) / st)) * nx
+	# the road nets: nodes joined along every road (union-find)
+	var up := {}
+	var find := func(a: int) -> int:
+		var r := a
+		while up.get(r, r) != r:
+			r = up[r]
+		while up.get(a, a) != r:   # flattened on the way
+			var n: int = up[a]
+			up[a] = r
+			a = n
+		return r
+	var nodes := []   # the nodes of each road
+	for r in B.roads:
+		var p: PackedFloat32Array = r.p
+		var ns := PackedInt32Array()
+		for i in range(0, p.size(), 2):
+			ns.append(node.call(p[i], p[i + 1]))
+		nodes.append(ns)
+		for i in range(1, ns.size()):
+			var a: int = find.call(ns[i - 1])
+			var b: int = find.call(ns[i])
+			if a != b:
+				up[a] = b
+	var lived := {}
+	for t in B.towns:   # a village alone does not keep a road net (an island of villages: no roads)
+		if t.type != "vil":
+			lived[find.call(int(t.node))] = true
+	var keep := []
+	var gone := {}
+	for k in B.roads.size():
+		var ns: PackedInt32Array = nodes[k]
+		if ns.is_empty() or lived.has(find.call(ns[0])):
+			keep.append(B.roads[k])
+		else:
+			for v in ns:
+				gone[v] = true
+	if keep.size() == B.roads.size():
+		return
+	B.roads = keep
+	var bits: PackedByteArray = B.bits
+	for v in gone:   # no road left on those nodes either (picking, stations)
+		if v >= 0 and v < bits.size() and not lived.has(find.call(v)):
+			bits[v] = 0
+	B.bits = bits
+
+
 func setup(gen_: Object, seed_: int, states_: Array, board_: Dictionary, world: Dictionary = {}) -> void:
 	gen = gen_
+	prune_roads(board_)
 	neighbors = []
 	for c in world.get("countries", []):
 		neighbors.append(c.neighbors)

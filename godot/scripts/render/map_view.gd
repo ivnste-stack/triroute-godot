@@ -371,6 +371,7 @@ func _show(w: Dictionary, keep_cam: bool = false) -> void:
 	if not keep_cam:
 		camera.set_world(size)
 	_shown = true
+	SimCore.prune_roads(w.board)   # no roads on an island with no town
 	_globe_build(size)
 	_plane.visible = not Globe.on
 	show_layers(w.lines, w.board, w.states, w.countries, w.own, Vector2i(mw, mh))
