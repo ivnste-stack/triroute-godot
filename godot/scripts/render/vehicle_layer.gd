@@ -19,6 +19,11 @@ var session: GameSession
 var selected: Variant = null      # the selected trip (CO_SEL)
 var dpr := 1.0
 var hits: Array = []              # {j | ids, x, y, r}: what is under the pointer (CO_HITS / CO_CL)
+var hover: Variant = null:        # the trip under the pointer (MapUi): ringed, so it shows it can be clicked
+	set(v):
+		hover = v
+		if _fx != null:
+			_fx.queue_redraw()
 
 
 ## what moves on its own between two pictures of the map (the pulse of the selected trip, incident waves and
@@ -172,7 +177,7 @@ func _draw_t() -> void:
 				_ellipse(sh, 3 * dpr * zf, 1.6 * dpr * zf, Color(0, 0, 0, .35 * gv))
 		if fx == null or not fx.live:
 			_marker(self, j, sp, 4.2 * dpr * zf, rgb, null, false, false, 1.0)
-		var hit := {"j": j, "x": sp.x, "y": sp.y, "r": 14, "wx": pos[0], "wz": pos[1]}
+		var hit := {"j": j, "x": sp.x, "y": sp.y, "r": 14, "wx": pos[0], "wz": pos[1], "dr": 4.2 * dpr * zf, "rgb": rgb}
 		if is_same(selected, j) and st.seg >= 0:   # where it heads on the screen: its card stays clear of the route ahead
 			var ds: float = .04 * sim.CO_DU
 			var pa := sim.co_pos_at(j, maxf(0.0, st.s - ds))
@@ -273,6 +278,14 @@ func _draw_fx() -> void:
 			_fx.draw_arc(it.sp, it.r + 3 * dpr + f * 10 * dpr, 0, TAU, 32, Color(it.rgb, (.9 - f * .9) * gv), 1.5 * dpr, true)
 		if it.live:
 			_marker(_fx, j, it.sp, it.r, it.rgb, it.inc, it.red, it.amb, gv)
+	if hover != null:   # the trip under the pointer: a ring round its dot
+		for h in hits:
+			if h.has("j") and is_same(h.j, hover):
+				var c := Vector2(h.x, h.y)
+				var R: float = h.dr + 4.5 * dpr
+				_fx.draw_arc(c, R + 1.5 * dpr, 0, TAU, 32, Color(0.02, 0.05, 0.08, .55), 3.5 * dpr, true)
+				_fx.draw_arc(c, R, 0, TAU, 32, Color(1, 1, 1, .92), 1.8 * dpr, true)
+				break
 	_marks()
 
 

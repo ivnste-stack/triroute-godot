@@ -220,6 +220,19 @@ var no_hover := false   # the scripted trailer: no hover card wherever the point
 
 func _hover() -> void:
 	var mp := get_viewport().get_mouse_position()
+	# a vehicle under the pointer: a ring round it and the hand cursor — it can be clicked
+	var vh: Variant = null
+	if not (no_hover or _over_ui() or not visible or (planner != null and planner.on) or (ruler != null and ruler.on) or (course != null and course.on) or mv_v != null):
+		var bd := 14.0
+		for h in map.vehicles.hits:
+			if h.has("j"):
+				var d := Vector2(h.x, h.y).distance_to(mp)
+				if d < bd:
+					bd = d
+					vh = h.j
+	if not is_same(vh, map.vehicles.hover):
+		map.vehicles.hover = vh
+		Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if vh != null else Input.CURSOR_ARROW)
 	if no_hover or _over_ui() or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or not visible:
 		_show_tip("", null, mp)
 		return
@@ -234,6 +247,10 @@ func _hover() -> void:
 				best = h
 	if best != null:
 		_show_tip("inc:%s:%d" % [best.kind, int(best.x * 7 + best.y)], func(): return _inc_tip(best), mp, 340)
+		return
+	if vh != null:   # the vehicle under the pointer comes first (a station under it waits)
+		map.fuel.hot = -1
+		_show_tip("", null, mp)
 		return
 	var fi: int = map.fuel.at(mp) if map.fuel.on_map() else -1   # a filling station (in the planner too: it is a stop to choose)
 	if map.fuel.hot != fi:

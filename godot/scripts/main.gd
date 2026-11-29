@@ -1024,6 +1024,16 @@ func _on_world(w: Dictionary) -> void:
 			map.camera.dist = map.camera.tdist
 			for i in 6:
 				await get_tree().process_frame
+	if _args.has("vhover") and session != null:   # test: the pointer on the first vehicle on the map
+		for i in 6:
+			await get_tree().process_frame
+		for h in map.vehicles.hits:
+			if h.has("j"):
+				get_viewport().warp_mouse(Vector2(h.x, h.y))
+				print("TEST vehicle hover at %d,%d" % [h.x, h.y])
+				break
+		for i in 4:
+			await get_tree().process_frame
 	if _args.has("globeflip"):   # test: the ball turned on or off in the game, as the button does
 		map.set_globe(not Globe.on)
 		for i in 4:
