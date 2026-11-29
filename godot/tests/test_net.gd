@@ -559,3 +559,32 @@ func test_no_border_without_licence() -> String:
 		return "no start found whose home roads cross a foreign state (%d tried)" % tried
 	print("       %d starts: %d pairs at home whose shortest road crosses a border, %d of them go round at home" % [tried, crossing, round_])
 	return ""
+
+
+## the way a board card advises: never a road (or a railway) between two towns with no road between them, even
+## when they count as one land (islands close together)
+func test_way_by_road_only_where_a_road_goes() -> String:
+	if not ClassDB.class_exists("TRWorldGen"):
+		return "no native module"
+	var checked := 0
+	for seed_value in [777, 4242, 99]:
+		var sim := _game(seed_value)
+		var pairs := []
+		for A in sim.PL:
+			for B in sim.PL:
+				if A.id < B.id and A.land == B.land and sim.co_route("road", A.id, B.id) == null:
+					pairs.append([A, B])
+			if pairs.size() >= 12:
+				break
+		for pr in pairs:
+			var P: Variant = sim.net_path(pr[0].id, pr[1].id, 2.0, 20.0, 20000.0)
+			if P == null:
+				continue
+			checked += 1
+			for L in P.legs:
+				if (L.m == "road" or L.m == "rail") and sim.co_route(L.m, L.a, L.b) == null:
+					return "%s → %s advised by %s, no %s between %s and %s" % [pr[0].name, pr[1].name, L.m, L.m, sim.PL[L.a].name, sim.PL[L.b].name]
+	if checked == 0:
+		return "no pair of one land without a road between them found"
+	print("       %d ways between towns of one land with no road between them: none by road" % checked)
+	return ""

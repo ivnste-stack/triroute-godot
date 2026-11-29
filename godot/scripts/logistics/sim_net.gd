@@ -504,8 +504,8 @@ func _net_path(from: int, to: int, tons: float, left: float, pay: float) -> Vari
 			for m in ["road", "rail", "sea", "air"]:
 				if not node_ok(m, U) or not node_ok(m, V):
 					continue
-				if (m == "road" or m == "rail") and U.land != V.land:
-					continue
+				if (m == "road" or m == "rail") and (U.land != V.land or co_route(m, u, v) == null):
+					continue   # no road (railway) between them: another island of the same land, a closed border…
 				var e := _edge(m, U, V, tons, own)
 				if e.is_empty():
 					continue
