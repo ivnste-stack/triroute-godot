@@ -580,7 +580,7 @@ func sr_calc(j: Dictionary, pts: Array, avoid: bool) -> Dictionary:
 				sw += q.get("w", 0)
 		lead_tail = j.tm + sw
 	var eta: float = len_ / sp + unl + wait + (j.get("cust", 0) if m == "air" else 0.0) + lead_tail
-	var extra := maxf(0, (len_ - old_len) * T.fuel * CO.fuel * fuel_k(m) * j.n)
+	var extra := maxf(0, fuel_cost(j.t, len_ - old_len, j.k.tons / maxf(.01, T.cap * j.n)) * j.n)
 	return {"N": N, "np": np, "len": len_, "eta": eta, "extra": extra, "risk": lp_risk({"p": np}, m), "oldLen": old_len, "oldRisk": old_risk,
 		"curEta": cur_eta, "unl": unl, "cps": cps, "wait": wait, "dl": j.dl - co_now(), "bad": false}
 

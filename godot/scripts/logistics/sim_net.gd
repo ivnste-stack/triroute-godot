@@ -557,7 +557,7 @@ func _edge(m: String, U: Dictionary, V: Dictionary, tons: float, owns: Dictionar
 	if own != "":
 		var T: Dictionary = D.VT[own]
 		t = ln / (T.spd * spd_k())
-		var run: float = ln * T.fuel * CO.fuel * fuel_k(m) + (T.up + D.ROLE[T.role].w * wage_k(me) / 30 * T.get("crew", 1)) * t
+		var run: float = fuel_cost(own, ln, minf(1.0, tons / T.cap)) + (T.up + D.ROLE[T.role].w * wage_k(me) / 30 * T.get("crew", 1)) * t
 		c = run * minf(1.0, tons / (T.cap * .6))
 	else:
 		t = ln / (D.CH_SPD[m] * spd_k()) + NET_PERIOD[m] * .5
@@ -791,7 +791,7 @@ func net_calc(spec: Dictionary) -> Dictionary:
 			var lc: float
 			if own:
 				tm = r.len / (T.spd * spd_k())
-				lc = r.len * T.fuel * CO.fuel * fuel_k(m) + (T.up * rep_k() + D.ROLE[T.role].w * wage_k(me) * CO.wageLv / 30 * T.get("crew", 1)) * tm
+				lc = fuel_cost(v.t, r.len, loads[i - 1] / T.cap) + (T.up * rep_k() + D.ROLE[T.role].w * wage_k(me) * CO.wageLv / 30 * T.get("crew", 1)) * tm
 			else:
 				var dep := _part_dep(t, a, b, m)
 				tm = dep - t + r.len / (D.CH_SPD[m] * spd_k())
@@ -1633,7 +1633,7 @@ func co_rev(m: Variant) -> float:
 func co_cost(m: Variant) -> float:
 	if m == null:
 		return 0.0
-	return super.co_cost(m) + m.get("store", 0.0) + m.get("hand", 0.0) + m.get("part", 0.0)
+	return super.co_cost(m) + m.get("store", 0.0) + m.get("hand", 0.0)
 
 
 func net_day() -> void:

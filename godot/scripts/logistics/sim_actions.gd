@@ -593,7 +593,7 @@ func act_move(v: Dictionary, pid: int) -> Dictionary:
 		var r: Variant = co_route(T.mode, v.loc, pid)
 		if r == null:
 			return {}
-		var fuel: float = r.len * T.fuel * CO.fuel * fuel_k(T.mode)
+		var fuel: float = fuel_cost(v.t, r.len, 0.0)
 		CO.cash -= fuel
 		CO.m.fuel += fuel
 		var tm: float = r.len / (T.spd * spd_k())

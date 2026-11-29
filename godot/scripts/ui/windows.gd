@@ -1347,7 +1347,8 @@ func _buy_row(t: String) -> PanelContainer:
 	if T.get("vol"):
 		sub += " · %s м³" % Ui.grp(T.vol)
 	var mid := Ui.vbox(2, [_b(T.n, 14), Ui.label(sub, 12, Ui.FG2),
-		_note("%s Екіпаж: %d (%s). Утримання %s/міс." % [T.d, T.get("crew", 1), D.ROLE[T.role].n.to_lower(), Ui.usd(T.up * 30)], Ui.MUTED, 12)])
+		_note("%s Екіпаж: %d (%s). Утримання %s/міс. Пальне: %s–%s л на 100 км (порожня — повна)." % [T.d, T.get("crew", 1), D.ROLE[T.role].n.to_lower(), Ui.usd(T.up * 30),
+			Ui.grp(roundi(D.FUEL_LKM[t][0] * 100)), Ui.grp(roundi(D.FUEL_LKM[t][1] * 100))], Ui.MUTED, 12)])
 	mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var price := Ui.num(Ui.usd(T.cost), 15)
 	price.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -1712,7 +1713,7 @@ func _fin(body: VBoxContainer) -> void:
 	var l: Variant = CO.lm
 	var PLN := month_plan()
 	var rows := [["Доставки по країні", "local", 1], ["Офіс, бухгалтерія, диспетчери", "office", -1], ["Міжнародні перевезення", "contract", 1], ["Тендери", "tender", 1],
-		["Зарплати і найм", "wage", -1], ["Менеджмент", "mgmt", -1], ["Пальне", "fuel", -1], ["Платні дороги", "toll", -1], ["Утримання і ремонт", "upkeep", -1], ["Оренда хабів", "rent", -1],
+		["Зарплати і найм", "wage", -1], ["Менеджмент", "mgmt", -1], ["Пальне", "fuel", -1], ["Партнери (субпідряд)", "part", -1], ["Платні дороги", "toll", -1], ["Утримання і ремонт", "upkeep", -1], ["Оренда хабів", "rent", -1],
 		["Податок за чужі хаби", "hubtax", -1], ["Страхування", "ins", -1], ["Відсотки", "interest", -1], ["Претензії й збитки", "claims", -1],
 		["Інше (штрафи, втрати)", "other", -1]]
 	var debt := sim.loans_left()

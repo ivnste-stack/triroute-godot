@@ -221,7 +221,6 @@ func lp_with(key: String, r: Variant, f: Callable) -> Variant:
 
 # ---------- road rules: toll motorways and heavy-vehicle bans (not in the HTML version) ----------
 const TOLL_FAST := .3     # on a toll motorway the trip takes this much less time
-const TOLL_K := 1.0       # the toll: as much as the fuel burnt on the toll stretch, per vehicle
 const HEAVY_CAP := 18.0   # tonnes: vehicles this heavy are banned from some stretches
 const _EK := 1048576
 ## the parity tests against the HTML version switch the rules off
@@ -1106,7 +1105,7 @@ func co_rev(m: Variant) -> float:
 func co_cost(m: Variant) -> float:
 	if m == null:
 		return 0.0
-	return m.get("office", 0) + m.wage + m.mgmt + m.fuel + m.upkeep + m.rent + m.ins + m.interest + m.claims + m.other + m.mk + m.get("hubtax", 0)
+	return m.get("office", 0) + m.wage + m.mgmt + m.fuel + m.upkeep + m.rent + m.ins + m.interest + m.claims + m.other + m.mk + m.get("hubtax", 0) + m.get("toll", 0) + m.get("part", 0)
 
 
 func co_value() -> float:
@@ -1154,6 +1153,21 @@ func co_crew_free() -> Dictionary:
 
 func has_u(id: String) -> bool:
 	return CO.has("upg") and CO.upg.has(id)
+
+
+## what a vehicle of a type burns along a route (length in route units): litres a kilometre from empty to full by
+## its load (0..1: the tonnes on board against what it carries), at today's price of its fuel, with the company's
+## upgrades
+func fuel_cost(t: String, len_: float, load: float = 0.0) -> float:
+	var T: Dictionary = D.VT[t]
+	var L: Array = D.FUEL_LKM.get(t, [T.fuel / 600.0, T.fuel / 400.0])
+	var lpk: float = lerpf(L[0], L[1], clampf(load, 0, 1))
+	return len_ * D.KM * lpk * D.FUEL_PRICE[T.mode] * CO.fuel * fuel_k(T.mode)
+
+
+## a toll motorway's charge for one vehicle of a type along so much of it (route units)
+func toll_cost(t: String, len_: float) -> float:
+	return len_ * D.KM * (D.TOLL_KM[0] + D.TOLL_KM[1] * minf(40.0, D.VT[t].cap)) * price_k(me)
 
 
 func fuel_k(mode: String) -> float:
@@ -1513,13 +1527,15 @@ func co_plan1(k: Dictionary) -> Dictionary:
 		var tl: float = (lead - rl.toll * TOLL_FAST) / (T.spd * spd_k())
 		var tm: float = (main.len - ri.toll * TOLL_FAST) / (T.spd * spd_k())
 		var toll_l: float = ri.toll + rl.toll
-		var toll := JS.round_js(toll_l * T.fuel * CO.fuel * fuel_k(mode) * TOLL_K * n) if toll_l > 0 else 0.0
+		var toll := JS.round_js(toll_cost(t, toll_l) * n) if toll_l > 0 else 0.0
 		var ban_l: float = (ri.ban + rl.ban) if T.cap >= HEAVY_CAP else 0.0
 		var ban_p := 1.0 - exp(-ban_l * D.KM / 250.0) if ban_l > 0 else 0.0
 		var ban_f := JS.round_js((700 + ban_l * D.KM * 4) * price_k(A.cid)) * n if ban_l > 0 else 0.0
 		var hs: float = D.HAND[mode] * hand_k() * (hand_f(k.from) + hand_f(k.to)) / 2
 		var tot: float = tl + hs + tm + cust + hs
-		var fuel: float = (lead + main.len) * T.fuel * CO.fuel * fuel_k(mode) * n * (1 - .06 * msk("cto")) * 1
+		# the way to the cargo empty, the way with it at its load (shared by the vehicles of a convoy)
+		var load: float = k.tons / maxf(.01, T.cap * n)
+		var fuel: float = (fuel_cost(t, lead, 0.0) + fuel_cost(t, main.len, load)) * n * (1 - .06 * msk("cto"))
 		var runc: float = (T.up * rep_k() * [.8, 1.0, 1.35][CO.maint] + D.ROLE[T.role].w * wage_k(me) * CO.wageLv / 30 * crew) * tot * n
 		var pk_ := 1.2 if T.has("fit") and T.fit.has(k.cg) else 1.0
 		var c := {"ok": true, "t": t, "n": n, "vids": sel.map(func(v): return v.id), "lead": lead, "leadR": lead_r, "main": main, "tl": tl, "tm": tm,
@@ -1617,7 +1633,10 @@ func co_dispatch(k: Dictionary, P: Dictionary, _silent: bool = false) -> bool:
 		lp_run_leg(k, plan, 0, day + k.dlDays)
 		return true
 	CO.cash -= P.fuel
-	CO.m.fuel += P.fuel
+	if P.vids.is_empty():   # a partner carries this leg: its fee, not fuel
+		CO.m.part = CO.m.get("part", 0) + P.fuel
+	else:
+		CO.m.fuel += P.fuel
 	if P.get("toll", 0) > 0:
 		CO.cash -= P.toll
 		CO.m.toll = CO.m.get("toll", 0) + P.toll
@@ -2229,7 +2248,7 @@ func co_complete(j: Dictionary) -> void:
 # ---------- returns to a hub (coReturns + the home-hub wrapper of 08w) ----------
 func _ret_trip(v: Dictionary, to: int, r: Dictionary) -> void:
 	var T: Dictionary = D.VT[v.t]
-	var fuel: float = r.len * T.fuel * CO.fuel * fuel_k(T.mode)
+	var fuel: float = fuel_cost(v.t, r.len, 0.0)   # back home empty
 	CO.cash -= fuel
 	CO.m.fuel += fuel
 	var tm: float = r.len / (T.spd * spd_k())

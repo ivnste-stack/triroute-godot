@@ -10,6 +10,7 @@ const KM_TIP := "По дорогах — той шлях, яким поїхал�
 var pts: Array = []        # pid (int) or a road / rail point {v, x, z}
 var vt := "ltruck"         # the vehicle the costs are counted for
 var av := ""               # the roads: "" | "toll" | "ban" | "toll,ban"
+var load := 1.0            # how full it goes (0..1): a loaded vehicle burns more
 
 
 func open_ruler() -> void:
@@ -87,6 +88,10 @@ func _panel_build() -> void:
 		_panel_build())
 	dd.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	B.add_child(Ui.hbox(8, [Ui.lbl("Техніка"), dd]))
+	var lg := Ui.seg([["0", "Порожня"], ["0.5", "Половина"], ["1", "Повна"]], str(snappedf(load, .5)).trim_suffix(".0"), func(x):
+		load = float(x)
+		_panel_build())
+	B.add_child(Ui.margin(Ui.hbox(8, [Ui.lbl("Завантаження"), lg]), 0, 8, 0, 0))
 	if _mode() == "road" and sim.road_rules:
 		var sg := Ui.seg([["", "Найкоротші"], ["toll", "Без платних"], ["ban", "Без заборон"], ["toll,ban", "Без обох"]], av, func(x):
 			av = x
@@ -124,15 +129,14 @@ func _panel_build() -> void:
 		_fit()
 		return
 	# the sums
-	var fk: float = T.fuel * sim.CO.fuel * sim.fuel_k(m)
-	var fuel := total * fk
-	var toll_c: float = toll * fk * sim.TOLL_K
+	var fuel: float = sim.fuel_cost(vt, total, load)
+	var toll_c: float = sim.toll_cost(vt, toll)
 	var days: float = (total - toll * sim.TOLL_FAST) / (T.spd * sim.spd_k())
 	var straight: float = _xz(pts[0]).distance_to(_xz(pts.back())) * sim.CO_DU
 	var g := W._grid(2, [
 		W._stat("По дорогах", Ui.km(total), "напряму %s" % Ui.km(straight), W._tip("Відстань", KM_TIP)),
 		W._stat("У дорозі", Ui.days(days), "без завантаження й кордонів"),
-		W._stat("Пальне", Ui.usd(fuel), "%s за ціною зараз" % T.n.to_lower(), W._tip("Пальне", "Витрата цієї техніки на цю відстань за нинішньою ціною пального (з модернізаціями компанії).")),
+		W._stat("Пальне", Ui.usd(fuel), "%s л · %s" % [Ui.grp(roundi(_litres(total))), _load_name()], W._tip("Пальне", "Скільки спалить ця техніка на цю відстань за нинішньою ціною пального (з модернізаціями компанії). Завантажена техніка витрачає більше, ніж порожня.")),
 		W._stat("Платні траси", Ui.usd(toll_c) if toll > 0 else "—", ("%s платних" % Ui.km(toll)) if toll > 0 else "без платних ділянок")], 8)
 	B.add_child(Ui.margin(g, 0, 12, 0, 0))
 	if gap:
@@ -141,6 +145,15 @@ func _panel_build() -> void:
 		pts = []
 		_panel_build()), 0, 12, 0, 0))
 	_fit()
+
+
+func _litres(len_: float) -> float:
+	var L: Array = D.FUEL_LKM.get(vt, [0.0, 0.0])
+	return len_ * D.KM * lerpf(L[0], L[1], load)
+
+
+func _load_name() -> String:
+	return "порожня" if load < .25 else ("наполовину завантажена" if load < .75 else "повністю завантажена")
 
 
 func _fit() -> void:
