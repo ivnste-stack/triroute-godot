@@ -57,6 +57,8 @@ func _draw() -> void:
 	var ink := Color("#071420")
 	for i in sim.fst.size():
 		var f: Dictionary = sim.fst[i]
+		if f.get("town", false):   # a town's station is on its name plate (TownLayer)
+			continue
 		var q: Variant = _P(f.x, f.z)
 		if q == null or not R.has_point(q):
 			continue
@@ -69,7 +71,6 @@ func _draw() -> void:
 		if marked.has(i):
 			draw_circle(o, s * .95, Color(Ui.ACCENT, .35), true, -1.0, true)
 			draw_arc(o, s * .95, 0, TAU, 24, Ui.ACCENT, 1.6, true)
-		draw_rect(rect.grow(1.2), ink)
 		draw_rect(rect, col)
 		Icons.draw(self, "fuel", rect.position.x + s * .14, o.y, s * .72, ink, 2.2)
 		hits.append({"x": o.x, "y": o.y, "r": s * .9, "i": i})

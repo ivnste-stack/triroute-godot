@@ -95,7 +95,7 @@ func _build_top() -> void:
 	_kpis = Ui.hbox(0)
 	kp.add_child(_kpis)
 	top.add_child(kp)
-	for k in ["Гроші", "Прибуток / міс", "Рейтинг", "Доставлено", "Техніка", "Персонал", "Ліцензія"]:
+	for k in ["Гроші", "Прибуток / міс", "Рейтинг", "Доставлено", "Техніка", "Хаби", "Персонал", "Ліцензія"]:
 		var cell := PanelContainer.new()
 		cell.add_theme_stylebox_override("panel", _cell_box(k != "Ліцензія"))
 		cell.custom_minimum_size.x = 84
@@ -315,9 +315,9 @@ func _build_bar() -> void:
 	mc.add_child(Ui.vbox(4, [Ui.lbl("Шар мапи"), mode_dd]))
 	row.add_child(mc)
 	for c in [["date", "Дата", "1 день = 1 крок симуляції. Рейси рухаються щохвилини, економіка рахується щодня й щомісяця."],
-			["trips", "Рейси в дорозі", "Техніка в рейсах і замовлення на біржі."],
+			["trips", "Рейси в дорозі", "Скільки рейсів вашої техніки зараз у дорозі."],
 			["fuel", "Пальне, барель", "Світова ціна барелю нафти. Від неї залежить вартість кожного рейсу. Стрибає при нафтових шоках, війнах і санкціях і поступово повертається до норми ≈ $80."],
-			["parts", "ТО вантажівки", "Середня вартість планового техобслуговування вантажівки (норма ≈ $1 200). Так само дорожчають ремонт, евакуатори, утримання техніки й модернізація."],
+			["parts", "Запчастини", "Світовий індекс цін на запчастини й електронні компоненти для техніки — автомобілів, потягів, суден і літаків (100% — норма). За ним дорожчають утримання, ремонт, евакуація й модернізація всієї техніки."],
 			["rev", "Виручка за місяць", "Виручка з початку місяця і зміна проти того самого дня минулого місяця."]]:
 		var cell := PanelContainer.new()
 		cell.add_theme_stylebox_override("panel", _cell_box(true, Vector4(16, 9, 16, 9)))
@@ -417,10 +417,6 @@ func _process_t(delta: float) -> void:
 
 	var lm: Variant = CO.lm
 	var pr: float = sim.co_rev(lm) - sim.co_cost(lm) if lm != null else 0.0
-	var busy := 0
-	for v in CO.veh:
-		if v.st != "idle":
-			busy += 1
 	var staff := 0
 	for r in CO.staff:
 		staff += CO.staff[r]
@@ -430,22 +426,23 @@ func _process_t(delta: float) -> void:
 	_put(_kpi_vals[1], [[Ui.usd(pr, true) if lm != null else "—", (Ui.GOOD if pr >= 0 else Ui.BAD) if lm != null else Ui.FG]])
 	_put(_kpi_vals[2], [["%.2f ★" % float(studio.get("rating", CO.rating))]])
 	_put(_kpi_vals[3], [[Ui.grp(int(studio.get("del", CO.get("cdel", 0))))]])
-	_put(_kpi_vals[4], [[str(CO.veh.size())], ["%d у рейсі" % busy, Ui.MUTED, 11]])
-	_put(_kpi_vals[5], [[str(staff)]])
-	_put(_kpi_vals[6], [["%d/%d" % [int(studio.get("lic", CO.tier)), GameData.LIC.size() - 1]]])
+	_put(_kpi_vals[4], [[str(CO.veh.size())]])
+	_put(_kpi_vals[5], [[str(CO.hubs.size())]])
+	_put(_kpi_vals[6], [[str(staff)]])
+	_put(_kpi_vals[7], [["%d/%d" % [int(studio.get("lic", CO.tier)), GameData.LIC.size() - 1]]])
 	# the bottom bar
 	_speed_state()
 	var fr := session.fraction()
 	var h := int(fr * 24)
 	var mm := int((fr * 24 - h) * 6) * 10
 	_put(_cells.date, [[Ui.date_str(sim.date), Ui.FG, 16], ["%02d:%02d" % [h, mm], Ui.MUTED, 12]])
-	_put(_cells.trips, [[str(CO.jobs.size() + sim.net_loading().size()), Ui.FG, 16], [("%d на біржі" % (sim.net_board_n() if sim.alt() else CO.board.size())) if CO.tier >= 1 else "з ліцензією 2", Ui.MUTED, 11]])
+	_put(_cells.trips, [[str(CO.jobs.size() + sim.net_loading().size()), Ui.FG, 16]])
 	_put(_cells.fuel, [[Ui.usd(CO.fuel * 80), Ui.BAD if CO.fuel > 1.15 else (Ui.GOOD if CO.fuel < .9 else Ui.FG), 16]])
 	var pk: float = CO.get("parts", 1.0)
 	var rk := sim.rep_k()
-	var parts := [[Ui.usd(1200 * pk * sim.price_k(sim.me)), Ui.BAD if pk > 1.12 else (Ui.GOOD if pk < .92 else Ui.FG), 16]]
-	if absf(rk - pk) > .005:
-		parts.append(["з СТО " + Ui.usd(1200 * rk * sim.price_k(sim.me)), Ui.MUTED, 11])
+	var parts := [["%d%%" % roundi(pk * 100), Ui.BAD if pk > 1.12 else (Ui.GOOD if pk < .92 else Ui.FG), 16]]
+	if absf(rk - pk) > .005:   # the company's own price (its workshops, the upgrades)
+		parts.append(["для вас %d%%" % roundi(rk * 100), Ui.MUTED, 11])
 	_put(_cells.parts, parts)
 	var rv := sim.co_rev(CO.m)
 	var dm: int = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][sim.date.m]

@@ -1627,13 +1627,12 @@ func _win_tick(force: bool = false) -> void:
 	else:
 		# every build goes over as many frames as it needs (a few ms each): the content shown stays until the new
 		# one is ready; of builds that overlap, the latest is the one shown
-		if opened:   # a window just opened shows when its content is ready, not filling up before the eyes
+		if opened:
 			win.clear_body()
-			win.modulate.a = 0.0
 		_build_gen += 1
 		var bg := _build_gen
 		_win_building = smooth
-		await wins.build(id, off, true)
+		await wins.build(id, off, not opened)   # a window just opened: built whole in one frame, shown complete
 		if bg == _build_gen:
 			_win_building = false
 		if bg != _build_gen or hud.open_window != id:   # a newer build, or the window closed or switched meanwhile
@@ -1659,8 +1658,6 @@ func _win_tick(force: bool = false) -> void:
 		if not force:
 			_restore_scroll(keep)
 	off.free()
-	if win.modulate.a < 1.0:
-		create_tween().tween_property(win, "modulate:a", 1.0, .12)
 	get_viewport().update_mouse_cursor_state()   # the button under the pointer lights up again
 	if _args.has("perf"):
 		print("PERF window %s %s: build %.1f ms%s (plans %.1f) · until shown %.1f ms" % [id, "swapped" if smooth else "built", t_build / 1000.0,

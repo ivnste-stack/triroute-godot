@@ -1261,16 +1261,16 @@ func _fuel_stations() -> void:
 				bd = d
 				bn = t.name
 		return bn
-	var add := func(v: int, x: float, z: float, hw: bool, town: bool) -> void:
+	var add := func(v: int, x: float, z: float, hw: bool, town: bool) -> bool:
 		if fst_at.has(v):
-			return
+			return false
 		if not town:   # not near another one (about 170 km)
 			var i0 := v % nx
 			var j0 := v / nx
 			for j in range(j0 - 4, j0 + 5):
 				for i in range(i0 - 4, i0 + 5):
 					if fst_at.has(j * nx + i):
-						return
+						return false
 		var br := 1
 		if not (hw and rng.randf() < .6):
 			var r := rng.randf() * wsum
@@ -1281,10 +1281,11 @@ func _fuel_stations() -> void:
 					break
 		var cid: int = gen.state_at(x, z)
 		fst_at[v] = fst.size()
-		fst.append({"v": v, "x": x, "z": z, "br": br, "cid": cid, "k": rng.randf_range(.97, 1.04), "nm": near.call(x, z)})
-	for t in towns:   # a station in every city a road reaches, in a third of the small towns, none in villages
-		if B.bits[int(t.node)] != 0 and t.type != "vil" and (t.type != "town" or rng.randf() < .35):
-			add.call(int(t.node), t.x, t.z, false, t.type != "town")
+		fst.append({"v": v, "x": x, "z": z, "br": br, "cid": cid, "k": rng.randf_range(.97, 1.04), "nm": near.call(x, z), "town": town})
+		return true
+	for t in towns:   # a station in every town a road reaches (shown on its name plate, not as a sign)
+		if B.bits[int(t.node)] != 0:
+			add.call(int(t.node), t.x, t.z, false, true)
 	for r in B.roads:   # and along the roads, every so many kilometres
 		var p: Array = r.p
 		var gap := rng.randf_range(280, 480)

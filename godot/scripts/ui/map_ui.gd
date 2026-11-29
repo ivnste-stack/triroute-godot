@@ -337,6 +337,9 @@ func _place_tip(p: Dictionary) -> Control:
 	if h != null:
 		pop += " · [color=#f1c453]%s%s[/color]" % [sim.hub_lv(h.lvl), " · штаб" if p.id == sim.CO.hq else ""]
 	v.add_child(Ui.rich(pop, 12))
+	if sim.fst_at.has(p.node):   # the town's filling station
+		var fi: int = sim.fst_at[p.node]
+		v.add_child(W._icl("fuel", "АЗС «%s» · дизель $%.2f / л" % [GameData.FUEL_BRANDS[sim.fst[fi].br].n, sim.fst_price(fi)], Ui.FG2, 12))
 	if p.get("rail") or p.get("port") != null or p.get("air"):
 		var iv := Ui.vbox(3)
 		if p.get("rail"):
@@ -1002,10 +1005,13 @@ func build_card_for(j: Dictionary) -> void:
 	# the button stays for the whole way (only greyed while the course cannot change — at a stop, on a pause):
 	# a button coming and going with the trip's state made the card jump
 	if j.mode in ["sea", "road", "air"] and not ret and not back and not j.lost and not j.get("cons") and st.s < j.lead + j.len * .97:
-		var can := sim.sr_ok(j)
-		var hz: Variant = sim.sr_hit(j) if can else null
-		var rb := W._btn("Змінити курс" + (" — небезпека на шляху" if hz != null else ""), "pri sm" if hz != null else "sm", Planner.LP_T[j.mode], func(): reroute.emit(j), can,
-			"" if can else "Зараз курс не змінити: техніка стоїть (завантаження, кордон, затримка). Спробуйте за мить.")
+		# always pressable (a button greyed and back with every stop of the trip flickered as the card renewed)
+		var hz: Variant = sim.sr_hit(j) if sim.sr_ok(j) else null
+		var rb := W._btn("Змінити курс" + (" — небезпека на шляху" if hz != null else ""), "pri sm" if hz != null else "sm", Planner.LP_T[j.mode], func():
+			if sim.sr_ok(j):
+				reroute.emit(j)
+			else:
+				acted.emit({"tone": "warn", "t": "Зараз курс не змінити", "d": "Техніка стоїть: завантаження, кордон чи затримка. Спробуйте за мить."}))
 		rb.size_flags_horizontal = Control.SIZE_FILL
 		body.add_child(rb)
 	# cancel the trip (08v-cons.js coCancel): a dialog first

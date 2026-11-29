@@ -434,6 +434,8 @@ func _town_info(pid: int) -> Dictionary:
 		icl.append("plane")
 	if rail_nodes.has(p.node) and MapVis.vis("rails"):
 		icl.append("train")
+	if sim != null and sim.fst_at.has(p.node) and MapVis.vis("fuel"):   # a filling station in the town
+		icl.append("fuel")
 	var isz := 11 * d
 	var nm: String = I18n.t(p.name)   # the English game: the name in Latin letters
 	var name_w := _tw(font, nm, int(round(fs)))
@@ -496,7 +498,10 @@ func _chip_info(ch: Dictionary, far: bool) -> Dictionary:
 		tag = I18n.t((("★ Штаб · " if hq else "") + ("Оренда · " if hb.get("rent") else "") + (sim.hub_lv(hb.lvl) if sim != null else String(GameData.HUB_LV[hb.lvl]))).to_upper())
 	var f1 := 11.0 * d
 	var tw := _spaced_w(_onest_600, title, int(round(f1)), .08 * f1)
-	var sw := 0.0 if far else 11 * d + 4 * d + _tw(_onest_500, sub, int(round(11 * d)))
+	# the capital's filling station: its sign after the town's name
+	var fuel: bool = sim != null and ch.pid >= 0 and sim.fst_at.has(towns[ch.pid].node) and MapVis.vis("fuel")
+	var sub_w := _tw(_onest_500, sub, int(round(11 * d)))
+	var sw := 0.0 if far else 11 * d + 4 * d + sub_w + (15 * d if fuel else 0.0)
 	var tgw := 0.0 if tag == "" else _tw(F_MONO_B, tag, int(round(10 * d)))
 	var w := maxf(tw, maxf(sw, tgw)) + 15 * d
 	var rows := 1 + (0 if far else 1) + (1 if tag else 0)
@@ -535,6 +540,8 @@ func _chip_info(ch: Dictionary, far: bool) -> Dictionary:
 			y += 15 * d
 			Icons.draw(n, "crown", lx + 7 * d, y, 11 * d, Color("#5cc8f2"), 1.7)
 			_text(n, self_._onest_500, sub, Vector2(lx + 7 * d + 15 * d, y), int(round(11 * d)), FG2)
+			if fuel:
+				Icons.draw(n, "fuel", lx + 7 * d + 15 * d + sub_w + 4 * d, y, 11 * d, Color("#9fb4c6"), 1.7)
 		if tag:
 			y += 15 * d
 			_text(n, F_MONO_B, tag, Vector2(lx + 7 * d, y), int(round(10 * d)), Color("#b8c2cc") if rent else Color("#ffb347"))

@@ -168,7 +168,7 @@ func lp_leg(LP: Dictionary, a: int, b: int, m: String, i: int, rr: Variant, via:
 		P = lp_with(m + str(a) + ":" + str(b), r if via.size() else null, func(): return co_plan(kk))
 	var risk := lp_risk(r, m)
 	if P != null and P.ok:
-		return {"a": a, "b": b, "m": m, "r": r, "own": true, "P": P, "fuel": fuel_plan(kk, P, lp_fuel_at(via), LP.get("byMgr", false), i == 0 and LP.get("fuel0", false)), "time": P.tot - (D.HAND[m] * hand_k() if i > 0 else 0.0), "cost": k.pay - P.profit,
+		return {"a": a, "b": b, "m": m, "r": r, "own": true, "P": P, "fuel": fuel_plan(kk, P, lp_fuel_at(via), LP.get("byMgr", false), (i == 0 and LP.get("fuel0", false)) or (i > 0 and fst_at.has(PL[a].node))), "time": P.tot - (D.HAND[m] * hand_k() if i > 0 else 0.0), "cost": k.pay - P.profit,
 			"run": k.pay - P.profit - P.fuel, "risk": risk, "via": via, "veh": D.VT[P.t].n + (" ×%d" % P.n if P.n > 1 else "")}
 	var t := "truck"
 	for x in D.VT:
@@ -386,6 +386,8 @@ func lp_go(LP: Dictionary, by_mgr: bool = false) -> String:
 		legs.append({"a": L.a, "b": L.b, "m": L.m, "r": L.r if L.via.size() or (L.m == "road" and String(LP.get("av", "")) != "") else null, "fuel": lp_fuel_at(L.via)})
 	if legs.size() and LP.get("fuel0", false):   # fill up where the vehicle stands before it leaves
 		legs[0].fuel0 = true
+	for i in range(1, legs.size()):   # a town on the way where the route stops: the truck fills up at its station
+		legs[i].fuel0 = fst_at.has(PL[legs[i].a].node)
 	var plan := {"legs": legs, "ctry": PL[LP.pts[0]].cid}
 	var P0: Variant = C.legs[0].get("P") if C.legs.size() else null
 	plan.veh0 = LP.veh0 if LP.get("veh0") != null else (P0.vids[0] if P0 != null and P0.ok and P0.n == 1 else null)

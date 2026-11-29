@@ -89,8 +89,15 @@ func test_consolidated_trip_from_the_board() -> String:
 	for vt in ["truck", "truck"]:
 		sim.CO.veh.append({"id": sim.CO.uid, "t": vt, "loc": sim.CO.hq, "st": "idle", "cond": 100.0, "km": 0.0})
 		sim.CO.uid += 1
-	for i in 6:
+	# the board fills over a few days; a mix of mostly rail orders waits a few more for two light road ones
+	var light := func() -> int:
+		return sim.CO.board.filter(func(k): return sim.cons_ok(k) and k.mode == "road" and k.tons <= 10 and sim.co_plan(k).ok).size()
+	for i in 30:
+		if i == 6:   # a board full of rail orders no one can carry makes room for new ones
+			sim.CO.board = sim.CO.board.filter(func(k): return k.mode == "road")
 		sim.co_board_day()
+		if i >= 5 and light.call() >= 2:
+			break
 	for v in sim.CO.veh:
 		if v.st == "idle":
 			v.cond = 100.0
