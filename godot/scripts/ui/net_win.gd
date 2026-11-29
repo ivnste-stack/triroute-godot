@@ -569,7 +569,7 @@ func way_editor(st: Dictionary, redraw: Callable) -> Control:
 	var v := Ui.vbox(6)
 	var way: Array = st.way
 	var cnt: Dictionary = st.get("cnt", {})   # stop index (0 — the start) → [loaded, unloaded] on this run
-	# a stop: ↓ where cargo is loaded, ↑ where it is unloaded (a count when several), the town's name
+	# a stop: ↑ where cargo is sent from (loaded), ↓ where it is delivered (unloaded), a count when several; the town's name
 	var planned: bool = st.get("planned", false)   # the route panel: what the plan does, no guesses
 	var marks_all := []   # the squares of the timeline, joined by a line from the first stop to the last
 	var row := func(i: int, pid: int, note: String) -> Control:
@@ -586,15 +586,16 @@ func way_editor(st: Dictionary, redraw: Callable) -> Control:
 						off += 1
 					if c.at == pid:
 						on += 1
-		# ↓ loading, ↑ unloading, ← the start of an empty run, in a square on the timeline; a tooltip on each
+		# ↑ loading (sent from here), ↓ unloading (delivered here), ← the start of an empty run, in a square on the
+		# timeline; a tooltip on each
 		var tl := TLMark.new()
 		marks_all.append(tl)
 		if i == 0 and on == 0 and way.size():
 			tl.add("left", "Перегін: машина їде з %s порожньою до першої зупинки" % _pl(pid))
 		if on > 0:
-			tl.add("down", "Завантаження" + ((" · %d" % on) if on > 1 else ""))
+			tl.add("up", "Завантаження" + ((" · %d" % on) if on > 1 else ""))
 		if off > 0:
-			tl.add("up", "Вивантаження" + ((" · %d" % off) if off > 1 else ""))
+			tl.add("down", "Вивантаження" + ((" · %d" % off) if off > 1 else ""))
 		if tl.marks.is_empty():
 			tl.add(MODE_IC[st.m] if i > 0 else ("building" if sim.hub_at(pid) != null else "pin"), "", Ui.MUTED)
 		h.add_child(tl)
@@ -846,7 +847,7 @@ func _dialog_fill(box: VBoxContainer, st: Dictionary, done: Callable, redraw: Ca
 	box.add_child(bs)
 
 
-## a stop on the route's timeline: its marks (↓ loading, ↑ unloading, ← an empty run, or an icon) in a square and
+## a stop on the route's timeline: its marks (↑ loading, ↓ unloading, ← an empty run, or an icon) in a square and
 ## a vertical line to the stops before and after it, across the gap between the rows. All drawn from one centre,
 ## on whole pixels: a font's arrows sit off the middle of their box.
 class TLMark extends Control:

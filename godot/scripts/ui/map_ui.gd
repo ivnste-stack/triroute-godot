@@ -884,13 +884,16 @@ func build_card_for(j: Dictionary) -> void:
 	# the route
 	var rt := PanelContainer.new()
 	rt.add_theme_stylebox_override("panel", Ui.box(Ui.GLASS_LO, Ui.LINE, 1, Vector4(10, 10, 10, 10)))
-	if run != null:   # every stop of the run: ↓ loading, ↑ unloading, the leg under way bright
+	if run != null:   # every stop of the run: ↑ sent from (loading), ↓ delivered to (unloading), ← the start of an
+		# empty run, the leg under way bright
 		var sv := Ui.vbox(3)
 		for i in run.stops.size():
 			var pid: int = run.stops[i]
 			var on: int = run.picks.get(i, []).size()
 			var off: int = run.offn.get(i, 0)
-			var mk := ("↓" if on else "") + ("↑" if off else "")
+			var mk := ("↑" if on else "") + ("↓" if off else "")
+			if mk == "" and i == 0:
+				mk = "←"   # it leaves from here empty
 			var now_leg: bool = i == run.i or (live and i == run.i + 1)
 			var ar := Ui.label(mk if mk != "" else "·", 14)   # the glyph of the board's arrows
 			ar.custom_minimum_size.x = 26
@@ -898,8 +901,12 @@ func build_card_for(j: Dictionary) -> void:
 			sv.add_child(Ui.hbox(6, [ar, _flag(sim.PL[pid].cid, 24, 16), nm]))
 		rt.add_child(sv)
 	else:
-		var ar := Ui.label("↓", 14)   # the glyph of the board's arrows
-		rt.add_child(Ui.vbox(2, [Ui.hbox(8, [_flag(A.cid, 24, 16), Ui.label(A.name, 14)]), _left(Ui.margin(ar, 6, 0, 0, 0)), Ui.hbox(8, [_flag(B.cid, 24, 16), Ui.label(B.name, 14)])]))
+		# ↑ where it is sent from, ↓ where it is delivered (as on the run's card above)
+		var a1 := Ui.label("↑", 14)
+		a1.custom_minimum_size.x = 26
+		var a2 := Ui.label("↓", 14)
+		a2.custom_minimum_size.x = 26
+		rt.add_child(Ui.vbox(3, [Ui.hbox(6, [a1, _flag(A.cid, 24, 16), Ui.label(A.name, 14)]), Ui.hbox(6, [a2, _flag(B.cid, 24, 16), Ui.label(B.name, 14)])]))
 	body.add_child(rt)
 	# the vehicle and its hold: empty on the way to the cargo, filling while it loads, full on the road,
 	# emptying while it unloads
