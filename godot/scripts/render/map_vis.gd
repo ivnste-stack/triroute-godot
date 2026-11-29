@@ -6,6 +6,13 @@ extends RefCounted
 
 static var hid := {}
 static var ver := 0
+## the grid level the legend lights up (UI.lf of the HTML version): "sector", "quarter", "cell" or ""
+static var lf := ""
+
+
+static func set_lf(k: String) -> void:
+	lf = "" if lf == k else k
+	ver += 1
 
 
 static func vis(k: String) -> bool:
@@ -35,7 +42,7 @@ const LV_MAP := [["Хаби", "hub"], ["Кордони держав", "pol_b"], 
 	["Перекриті дороги", "jam"], ["Закриті кордони", "clb"], ["Негода", "wx"], ["Закриті порти", "clp"], ["Закрите небо", "sky"],
 	["Зона бандитів", "band"], ["Платні швидкісні", "toll"], ["Заборона для важкого", "hban"], ["Напад", "mark"], ["Автомагістралі й", "roads"], ["Автомагістралі", "r3"], ["Дороги", "r2"],
 	["Залізнична станція", "rails"], ["Залізниця", "rail"], ["Пропускний", "cp"], ["Заправки", "fuel"], ["Морський порт", "port"], ["Аеропорт", "air"],
-	["Суходіл", "land"], ["Столиці", "s_city"], ["Малі міста", "s_town"]]
+	["Суходіл", "land"], ["Сектор", "lf:sector"], ["Квартал", "lf:quarter"], ["Клітинка", "lf:cell"], ["Столиці", "s_city"], ["Малі міста", "s_town"]]
 
 
 static func key_of(text: String) -> String:

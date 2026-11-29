@@ -120,6 +120,26 @@ func _row(mark: Dictionary, text: String) -> Control:
 	if key == "":
 		return h
 	var p := PanelContainer.new()
+	if key.begins_with("lf:"):   # a grid level: a click lights it up on the map (again: off)
+		var k := key.substr(3)
+		var lit := MapVis.lf == k
+		var base := Ui.box(Color(Ui.ACCENT, .16) if lit else Color.TRANSPARENT, Color.TRANSPARENT, 0, Vector4(0, 1, 6, 1))
+		var hv := Ui.box(Color(Ui.ACCENT, .22) if lit else Color(1, 1, 1, .05), Color.TRANSPARENT, 0, Vector4(0, 1, 6, 1))
+		p.add_theme_stylebox_override("panel", base)
+		p.mouse_filter = Control.MOUSE_FILTER_STOP
+		p.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		p.tooltip_text = "Прибрати підсвічування" if lit else "Підсвітити на мапі"
+		if lit:
+			l.add_theme_color_override("font_color", Color(120 / 255.0, 214 / 255.0, 250 / 255.0))
+		p.add_child(h)
+		p.mouse_entered.connect(func(): p.add_theme_stylebox_override("panel", hv))
+		p.mouse_exited.connect(func(): p.add_theme_stylebox_override("panel", base))
+		p.gui_input.connect(func(e):
+			if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+				Sfx.play("click", -4.0)
+				MapVis.set_lf(k)
+				toggled.emit())
+		return p
 	var idle := Ui.box(Color.TRANSPARENT, Color.TRANSPARENT, 0, Vector4(0, 1, 6, 1))
 	var hov := Ui.box(Color(1, 1, 1, .05), Color.TRANSPARENT, 0, Vector4(0, 1, 6, 1))
 	p.add_theme_stylebox_override("panel", idle)
@@ -190,11 +210,11 @@ func _mark(n: Control, k: Dictionary) -> void:
 			n.draw_arc(c + Vector2(-6, 0), 6, 0, TAU, 20, Color(1, .54, .16, .25), 3, true)
 			n.draw_circle(c + Vector2(6, 0), 4.5, Color("#f0443c"), true, -1.0, true)
 			n.draw_arc(c + Vector2(6, 0), 6, 0, TAU, 20, Color(.94, .27, .24, .25), 3, true)
-		"fuel":   # a filling station: the signs of the networks side by side
-			for bi in 3:
-				var r := Rect2(c + Vector2(-16 + bi * 11, -5), Vector2(10, 10))
-				n.draw_rect(r, Color(GameData.FUEL_BRANDS[bi].c))
-				Icons.draw(n, "fuel", r.position.x + 1.5, c.y, 7, Color("#071420"), 2.2)
+		"fuel":   # a filling station: its sign
+			var r := Rect2(c - Vector2(5.5, 5.5), Vector2(11, 11))
+			n.draw_rect(r.grow(1), Color("#071420"))
+			n.draw_rect(r, Color(GameData.FUEL_BRANDS[0].c))
+			Icons.draw(n, "fuel", r.position.x + 1.5, c.y, 8, Color("#071420"), 2.2)
 		"ico":
 			var tex := Icons.tex(k.i, Color("#9fb4c6"), 14)
 			n.draw_texture_rect(tex, Rect2(c - Vector2(7, 7), Vector2(14, 14)), false)

@@ -68,8 +68,8 @@ func _xz(q: Variant) -> Vector2:
 
 func _panel_build() -> void:
 	var vs := get_viewport_rect().size
-	_panel.position = Vector2(14, 84)
-	_panel.size.x = minf(380, vs.x - 32)
+	_panel.position = Vector2(78, 84)   # to the right of the rail of windows, as the windows stand
+	_panel.size.x = minf(380, vs.x - 96)
 	for c in _body.get_children():
 		_body.remove_child(c)
 		c.queue_free()
@@ -176,7 +176,7 @@ func _load_name() -> String:
 
 func _fit() -> void:
 	var vs := get_viewport_rect().size
-	var w := minf(380, vs.x - 32)
+	var w := minf(380, vs.x - 96)
 	var h := minf(vs.y - 84 - 86, _body.get_combined_minimum_size().y + 28)
 	_scroll.custom_minimum_size = Vector2(w, h)
 	_panel.custom_minimum_size = Vector2(w, h)

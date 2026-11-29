@@ -10,6 +10,8 @@ const SECTOR := 7.5
 const GRID := [[SECTOR, 3.2, Color(28 / 255.0, 40 / 255.0, 52 / 255.0, .95)], [SECTOR / 3, 1.7, Color(40 / 255.0, 54 / 255.0, 68 / 255.0, .8)],
 	[.5, 1.0, Color(60 / 255.0, 74 / 255.0, 88 / 255.0, .55)], [.125, .7, Color(80 / 255.0, 94 / 255.0, 108 / 255.0, .4)]]
 
+const HI_COL := Color(120 / 255.0, 214 / 255.0, 250 / 255.0, .95)   # a grid level picked in the legend
+
 var camera: MapCamera
 var _layers := {}       # name → LineLayer
 var _grid: Array = []   # LineLayer per grid level
@@ -182,15 +184,24 @@ func _process_t(_delta: float) -> void:
 	_layers.coast.set_width(1.3 * zw * dpr)
 	_layers.borders.set_width(1.25 * zw * dpr)
 	var p := ppu()
+	# a level picked in the legend (MapVis.lf, UI.lf of the HTML version) is lit; its lines that a coarser
+	# level holds (the geometry draws a line once) are lit with it
+	var hk: int = {"sector": 0, "quarter": 1, "cell": 3}.get(MapVis.lf, -1)
+	var hpx: float = GRID[hk][0] * p if hk >= 0 else 0.0
 	for e in _grid:
 		var k: int = e[0]
 		var L: LineLayer = e[1]
 		var px: float = GRID[k][0] * p
+		var wk := clampf(.7 + p / 400, .7, 1.4)
+		if hk >= 0 and k <= hk and hpx >= 6:
+			L.set_style(HI_COL, (1.0 if hk == 3 else 1.8) * dpr * (1.0 if hk == 0 else wk))
+			L.set_alpha(clampf((hpx - 6) / 8, 0, 1))
+			continue
 		if px < 7:
 			L.visible = false
 			continue
+		L.set_style(GRID[k][2], GRID[k][1] * dpr * (1.0 if k == 0 else wk))
 		L.set_alpha(clampf((px - 7) / 18, 0, 1))
-		L.set_width(GRID[k][1] * dpr * (1.0 if k == 0 else clampf(.7 + p / 400, .7, 1.4)))
 	var zl := clampf(pow(12.0 / d, .6), .8, 3.6) * dpr   # drawLogistics
 	var rw := 1.15 * zl
 	_layers.rail_case.set_width(rw * 2.6)

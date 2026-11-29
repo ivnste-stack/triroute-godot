@@ -1206,6 +1206,9 @@ func _on_world(w: Dictionary) -> void:
 			print("TEST studio take: panel %s, windows %s, hud cash %s" % [studio.panel.visible, map_ui.visible, str(hud.studio.get("cash"))])
 	if _args.has("noui"):   # test: the map alone (the main menu's backgrounds)
 		_ui.visible = false
+	if _args.has("lf"):   # test: a grid level lit from the legend
+		MapVis.set_lf(String(_args.lf))
+		map.apply_vis()
 	if _args.has("mode"):   # test: a map layer
 		hud.mode_dd.value = String(_args.mode)
 		hud.mode_dd._show_value()
