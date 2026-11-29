@@ -25,6 +25,7 @@ var perf_panel: PerfPanel
 var _bb: BackBufferCopy
 var planner: Planner
 var netp: NetPlanner
+var ruler: Ruler   # «Виміряти відстань»
 var studio: TrailerStudio   # «Студія трейлера» (the ` key, left of 1)
 var tutorial: Tutorial
 var course: Course
@@ -234,6 +235,10 @@ func _ready() -> void:
 	netp.acted.connect(_on_act)
 	netp.closed.connect(_planner_closed)
 	_ui.add_child(netp)
+	ruler = Ruler.new()
+	ruler.acted.connect(_on_act)
+	ruler.closed.connect(_planner_closed)
+	_ui.add_child(ruler)
 	course = Course.new()
 	course.acted.connect(_on_act)
 	course.closed.connect(func(): hud.set_planning(false))
@@ -940,6 +945,31 @@ func _on_world(w: Dictionary) -> void:
 		win.scroll.scroll_vertical = int(_args.winscroll)
 		for i in 4:
 			await get_tree().process_frame
+	if _args.has("ruler") and session != null:   # test: the ruler from the headquarters through a road point to a town
+		var sm := session.sim
+		toggle_ruler()
+		var H: Dictionary = sm.PL[sm.CO.hq]
+		var far: Array = sm.PL.filter(func(p): return p.id != H.id and p.land == H.land and sm.co_route("road", H.id, p.id) != null and Vector2(p.x - H.x, p.z - H.z).length() > 2.0)
+		if far.size():
+			var B: Dictionary = far[0]
+			var mx: float = (H.x + B.x) / 2 + .4
+			var mz: float = (H.z + B.z) / 2 + .3
+			var mid := -1
+			var bd := 1e9
+			for v in sm.board.bits.size():   # the road node nearest that point, as a click on the road takes it
+				if sm.board.bits[v] != 0:
+					var d := Vector2(-sm.board.wx / 2 + (v % sm.board.nx) * sm.board.st - mx, -sm.board.wz / 2 + (v / sm.board.nx) * sm.board.st - mz).length()
+					if d < bd:
+						bd = d
+						mid = v
+			ruler.pts = [H.id, {"v": mid, "x": -sm.board.wx / 2 + (mid % sm.board.nx) * sm.board.st, "z": -sm.board.wz / 2 + (mid / sm.board.nx) * sm.board.st}, B.id]
+			ruler._panel_build()
+			map.camera.look_at_point(Vector2((H.x + B.x) / 2, (H.z + B.z) / 2 + .3), 7.0)
+			map.camera.tx = map.camera.ttx
+			map.camera.tz = map.camera.ttz
+			map.camera.dist = map.camera.tdist
+			for i in 6:
+				await get_tree().process_frame
 	if _args.has("roadstyle"):   # test: the look of the roads (MapOverlay.road_style)
 		MapOverlay.road_style = int(_args.roadstyle)
 		map.overlay.road_colors()
@@ -1401,6 +1431,8 @@ func _play(hq: int, auto_decisions: bool, loaded: bool = false) -> void:
 	planner.attach(session, map)
 	netp.attach(session, map)
 	map_ui.netp = netp
+	ruler.attach(session, map)
+	map_ui.ruler = ruler
 	course.attach(session, map, planner)
 	map_ui.course = course
 	if not map_ui.reroute.is_connected(_reroute):
@@ -1456,6 +1488,9 @@ const WIN_HEAD := {"coHome": ["briefcase", "Компанія"], "coJobs": ["box"
 
 
 func _toggle_window(id: String) -> void:
+	if id == "ruler":   # not a window: the measuring tool on the map
+		toggle_ruler()
+		return
 	if hud.open_window == id or id == "":
 		hud.open_window = ""
 		win.visible = false
@@ -1686,7 +1721,23 @@ func _reroute(j: Dictionary) -> void:
 		hud.set_planning(true)
 
 
+## «Виміряти відстань» on or off (the rail's button, the key M); the windows and the route planners step aside
+func toggle_ruler() -> void:
+	if ruler.on:
+		ruler.close("")
+		return
+	if planner.on or netp.on or course.on:
+		return
+	if win.visible:
+		_toggle_window("")
+	map_ui.close_card()
+	map_ui.close_insp()
+	ruler.open_ruler()
+	hud.tool_on = "ruler"
+
+
 func _planner_closed(reopen: String) -> void:
+	hud.tool_on = ""
 	hud.set_planning(false)
 	if reopen != "" and hud.open_window != reopen:
 		_toggle_window(reopen)
@@ -1832,6 +1883,8 @@ func _end_game() -> void:
 		planner.close()
 	if netp.on:
 		netp.close()
+	if ruler.on:
+		ruler.close()
 	if course.on:
 		course.close()
 	if map_ui.sim != null:
@@ -1892,7 +1945,7 @@ func _unhandled_key_input(e: InputEvent) -> void:
 		KEY_F4:
 			perf_rec.toggle()
 		KEY_ESCAPE:
-			if planner.on or netp.on or course.on or map_ui.mv_v != null:
+			if planner.on or netp.on or ruler.on or course.on or map_ui.mv_v != null:
 				return
 			if win.visible:
 				_toggle_window("")
@@ -1933,6 +1986,8 @@ func _key_action(act: String) -> void:
 			session.set_speed(mini(3, session.speed + 1))
 		"shot":
 			_screenshot()
+		"ruler":
+			toggle_ruler()
 		"hide_ui":   # the whole interface away (and the windows closed) for a clean picture; the key again brings it back
 			if _ui.visible:
 				if win.visible:

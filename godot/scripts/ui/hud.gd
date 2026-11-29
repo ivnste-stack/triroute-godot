@@ -18,11 +18,13 @@ const RAIL := [["coHome", "briefcase", "Компанія", "Огляд, рейт
 	["coStaff", "users", "Персонал і менеджмент", "Водії, машиністи, моряки й пілоти з кандидатів, зарплати, моральний дух, менеджери."],
 	["coFin", "coins", "Фінанси", "Прибутки й витрати, кредити, рейтинг компаній світу."],
 	["|"],
+	["ruler", "ruler", "Виміряти відстань", "Точки на мапі (міста чи будь-яке місце на дорозі): відстань по дорогах, час і пальне для обраної техніки."],
 	["news", "news", "Стрічка новин", "Що відбувається у світі."]]
 const SPEED := [["pause", "Пауза (пробіл)"], ["play", "Звичайна швидкість"], ["ff", "Швидко"], ["fff", "Дуже швидко"]]
 
 var session: GameSession
 var open_window := ""
+var tool_on := ""   # a tool on the map shown as on in the rail (the ruler)
 
 var _name: Label
 var _sub: Label
@@ -572,7 +574,7 @@ func _speed_state() -> void:
 func _rail_state() -> void:
 	var alt: bool = session != null and session.sim != null and not session.sim.CO.is_empty() and session.sim.alt()
 	for id in _rail_btns:
-		var on: bool = id == open_window
+		var on: bool = id == open_window or id == tool_on
 		var b: Button = _rail_btns[id][0]
 		if _rail_btns[id][2]:
 			b.visible = alt

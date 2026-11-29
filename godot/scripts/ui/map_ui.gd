@@ -22,6 +22,7 @@ const LP_N := {"road": "авто", "rail": "залізниця", "sea": "мор�
 var map: MapView
 var planner: Planner   # while it is open, the clicks place the points of the route
 var netp: NetPlanner   # the alternative balance: «Створити маршрут», the clicks add its stops
+var ruler: Ruler       # «Виміряти відстань»: the clicks put its points
 var course: Course     # the same for a new course of a trip under way
 var session: GameSession
 var sim: Sim
@@ -234,7 +235,7 @@ func _hover() -> void:
 	if best != null:
 		_show_tip("inc:%s:%d" % [best.kind, int(best.x * 7 + best.y)], func(): return _inc_tip(best), mp, 340)
 		return
-	if (planner != null and planner.on) or (netp != null and netp.on) or (course != null and course.on) or mv_v != null:
+	if (planner != null and planner.on) or (netp != null and netp.on) or (ruler != null and ruler.on) or (course != null and course.on) or mv_v != null:
 		_show_tip("", null, mp)
 		return
 	var pid := map.towns.place_at(mp)
@@ -446,6 +447,9 @@ func _on_click(mp: Vector2) -> void:
 		return
 	if planner != null and planner.on:
 		planner.click(mp)
+		return
+	if ruler != null and ruler.on:
+		ruler.click(mp)
 		return
 	if netp != null and netp.on:
 		netp.click(mp)
