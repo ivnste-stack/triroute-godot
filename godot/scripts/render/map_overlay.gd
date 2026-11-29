@@ -133,7 +133,7 @@ func ppu() -> float:
 ## road rules (SimCore.road_mark_segs): toll motorways (dark yellow, the whole width of the motorway) and the stretches
 ## closed to heavy vehicles (red); segs: [x1, z1, x2, z2, flags]
 func set_marks(segs: Array) -> void:
-	for nm in ["toll", "hban"]:
+	for nm in ["toll", "hban_case", "hban"]:
 		if _layers.has(nm):
 			_layers[nm].queue_free()
 			_layers.erase(nm)
@@ -147,13 +147,16 @@ func set_marks(segs: Array) -> void:
 			ban.append(pl)
 	if toll.size():
 		_layer("toll", 54, LineLayer.build_geometry(toll), TOLL_COL, 1)
-	if ban.size():
-		_layer("hban", 55, LineLayer.build_geometry(ban), Color("#f0625f"), 2)
+	if ban.size():   # with a dark outline, as the roads have
+		var bg := LineLayer.build_geometry(ban)
+		_layer("hban_case", 55, bg, _c(6, 12, 18, .85), 4)
+		_layer("hban", 56, bg, Color("#f0625f"), 2)
 	# hidden from the legend as MapView.apply_vis would (the marks come once the game starts)
 	if _layers.has("toll"):
 		_layers.toll.visible = MapVis.vis("toll") and MapVis.vis("r3")
 	if _layers.has("hban"):
 		_layers.hban.visible = MapVis.vis("hban") and (MapVis.vis("r2") or MapVis.vis("r3"))
+		_layers.hban_case.visible = _layers.hban.visible
 	dirty()
 
 
@@ -245,3 +248,4 @@ func _process_t(_delta: float) -> void:
 		_layers.toll.set_width(mw)
 	if _layers.has("hban"):
 		_layers.hban.set_width(rw * 1.5)
+		_layers.hban_case.set_width(rw * 1.5 + 2 * dpr)

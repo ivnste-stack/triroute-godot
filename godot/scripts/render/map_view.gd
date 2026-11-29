@@ -577,6 +577,8 @@ func apply_vis() -> void:
 			L.toll.visible = MapVis.vis("toll") and MapVis.vis("r3")
 		if L.has("hban"):   # the bans lie on the roads: hidden with them
 			L.hban.visible = MapVis.vis("hban") and (MapVis.vis("r2") or MapVis.vis("r3"))
+			if L.has("hban_case"):
+				L.hban_case.visible = L.hban.visible
 		overlay.dirty()
 	company_colors()
 
