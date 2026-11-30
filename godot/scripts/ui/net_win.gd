@@ -565,6 +565,85 @@ func dialog(kind: String, args: Dictionary, done: Callable) -> Control:
 ## the stops of a haul: the start, then every stop with what it is for and ↑ ↓ ✕; «Додати зупинку» lists the
 ## places on the way (the cargo's towns and next steps, pick-ups nearby, hubs) with the detour each costs, and
 ## puts the chosen one where it lengthens the way the least; «Попутні» adds the ones worth it
+## the start of an empty run, said as the transport goes
+func empty_tip(m: String, pid: int) -> String:
+	match m:
+		"air":
+			return "Перегін: літак летить з %s порожнім до першої зупинки" % _pl(pid)
+		"sea":
+			return "Перегін: судно йде з %s порожнім до першої зупинки" % _pl(pid)
+		"rail":
+			return "Перегін: потяг іде з %s порожнім до першої зупинки" % _pl(pid)
+	return "Перегін: машина їде з %s порожньою до першої зупинки" % _pl(pid)
+
+
+## a route of several legs as one timeline: the start square at the top, the finish at the bottom, every stop
+## between, and before each leg's stops a row of its transport — a click opens that leg below, ✕ clears it.
+## legs: [{m, a, way, via, cnt, cost, ok}] (cnt: stop index of the leg → [loaded, unloaded]); sel: the leg open
+func legs_timeline(legs: Array, sel: int, on_sel: Callable, on_clear: Callable) -> Control:
+	var v := Ui.vbox(6)
+	var marks_all := []
+	var stop_row := func(pid: int, on: int, off: int, first_m: String, first: bool) -> Control:
+		var tl := TLMark.new()
+		marks_all.append(tl)
+		if first and on == 0:
+			tl.add("left", empty_tip(first_m, pid))
+		if on > 0:
+			tl.add("up", "Завантаження" + ((" · %d" % on) if on > 1 else ""))
+		if off > 0:
+			tl.add("down", "Вивантаження" + ((" · %d" % off) if off > 1 else ""))
+		if tl.marks.is_empty():
+			tl.add("building" if sim.hub_at(pid) != null else "pin", "", Ui.MUTED)
+		var h := Ui.hbox(6, [tl, Windows._b(_pl(pid), 13)])
+		for e in [on, off]:
+			if e > 1:
+				h.add_child(Ui.pill("×%d" % e))
+		return h
+	var via_rows := func(pts: Array) -> void:
+		for q in pts:
+			var tm := TLMark.new()
+			tm.small = true
+			marks_all.append(tm)
+			v.add_child(Ui.hbox(6, [tm, Ui.label("через: " + sim.lp_name(q), 12, Ui.MUTED)]))
+	var carry := 0   # what the leg before unloads at the town the next one starts from
+	for k in legs.size():
+		var L: Dictionary = legs[k]
+		var cnt: Dictionary = L.get("cnt", {})
+		var c0: Array = cnt.get(0, [0, 0])
+		v.add_child(stop_row.call(L.a, c0[0], carry + c0[1], L.m, k == 0))
+		# the leg: its transport in the line's square, what it costs; a click opens it, ✕ clears it
+		var tm := TLMark.new()
+		tm.add(MODE_IC[L.m], "", Ui.ACCENT if k == sel else Ui.FG2)
+		marks_all.append(tm)
+		var kk: int = k
+		var b := Windows._btn("%s · %s" % [MODE_N[L.m], Ui.usd(L.get("cost", 0)) if L.way.size() else "—"], "pri sm" if k == sel else "sm", "", func(): on_sel.call(kk), true,
+			"Відкрити ділянку: техніка, дороги, вантажі")
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if not L.get("ok", true) and L.way.size():
+			b.add_theme_color_override("font_color", Ui.WARN)
+		var x := Windows._btn("", "sm", "close", func(): on_clear.call(kk), true, "Очистити цю ділянку")
+		v.add_child(Ui.hbox(6, [tm, b, x]))
+		via_rows.call(L.get("via", {}).get(0, []))
+		var way: Array = L.way
+		for i in way.size():
+			var c: Array = cnt.get(i + 1, [0, 0])
+			if i == way.size() - 1 and k < legs.size() - 1:   # the town the next leg starts from: its row comes with that leg
+				carry = c[1]
+				break
+			v.add_child(stop_row.call(way[i], c[0], c[1], L.m, false))
+			via_rows.call(L.get("via", {}).get(i + 1, []))
+		if L.get("auto_end", -1) >= 0 and k == legs.size() - 1:
+			var ae: Array = cnt.get(way.size() + 1, [0, 0])
+			var r: Control = stop_row.call(L.auto_end, ae[0], ae[1], L.m, false)
+			r.modulate.a = .75
+			v.add_child(r)
+	for k in marks_all.size():
+		marks_all[k].up = k > 0
+		marks_all[k].down = k < marks_all.size() - 1
+	return v
+
+
 func way_editor(st: Dictionary, redraw: Callable) -> Control:
 	var v := Ui.vbox(6)
 	var way: Array = st.way
@@ -591,7 +670,7 @@ func way_editor(st: Dictionary, redraw: Callable) -> Control:
 		var tl := TLMark.new()
 		marks_all.append(tl)
 		if i == 0 and on == 0 and way.size():
-			tl.add("left", "Перегін: машина їде з %s порожньою до першої зупинки" % _pl(pid))
+			tl.add("left", empty_tip(st.m, pid))
 		if on > 0:
 			tl.add("up", "Завантаження" + ((" · %d" % on) if on > 1 else ""))
 		if off > 0:

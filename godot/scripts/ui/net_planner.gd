@@ -71,9 +71,10 @@ func _legs() -> Array:
 	for i in st.seq.size():
 		var m: String = st.mseq[i]
 		if cur == null or m != cur.m:
-			cur = {"m": m, "a": a, "seq": []}
+			cur = {"m": m, "a": a, "seq": [], "i0": i}
 			out.append(cur)
 		cur.seq.append(st.seq[i])
+		cur.i1 = i
 		if not Sim.lp_is_w(st.seq[i]):
 			a = st.seq[i]
 	return out
@@ -110,7 +111,16 @@ func _calc_legs() -> void:
 			C = C.duplicate()
 			C.ok = false
 			C.why = "%s — не хаб і не термінал: пересадка на інший транспорт можлива лише там" % sim.PL[st.way.back()].name
-		st.res.append({"spec": _spec, "C": C, "m": L.m, "k": k, "a": L.a, "way": st.way.duplicate(), "future": st.future.duplicate()})
+		var lc := {}   # what each stop of the leg loads and unloads (a vehicle driving there first: one stop more at its front)
+		var sh := 1 if _spec.has("stops") and _spec.stops.size() and _spec.stops[0] != L.a else 0
+		for row in C.get("rows", []):
+			for e in [[row.on - sh, 0], [row.off - sh, 1]]:
+				if e[0] >= 0:
+					if not lc.has(e[0]):
+						lc[e[0]] = [0, 0]
+					lc[e[0]][e[1]] += 1
+		st.res.append({"spec": _spec, "C": C, "m": L.m, "k": k, "a": L.a, "way": st.way.duplicate(), "future": st.future.duplicate(), "cnt": lc,
+			"via": st.via.duplicate(true), "auto_end": _spec.get("auto_end", -1), "i0": L.i0, "i1": L.i1})
 		left = []
 		end = -1
 		if _spec.has("stops") and _spec.stops.size() > 1:
@@ -150,6 +160,22 @@ func _calc_legs() -> void:
 			if not st.cnt.has(e[0]):
 				st.cnt[e[0]] = [0, 0]
 			st.cnt[e[0]][e[1]] += 1
+
+
+## «✕» on a leg: its points go (the legs after it then start from the town before it)
+func _clear_leg(k: int) -> void:
+	if k < 0 or k >= st.res.size():
+		return
+	var R: Dictionary = st.res[k]
+	for i in range(R.i1, R.i0 - 1, -1):
+		st.seq.remove_at(i)
+		if i < st.mseq.size():
+			st.mseq.remove_at(i)
+	if k < st.cfg.size():
+		st.cfg.remove_at(k)
+	st.sel = -1
+	_sync()
+	_panel_build()
 
 
 ## the legs that have a route laid
@@ -418,23 +444,6 @@ func _panel_build() -> void:
 	_calc_legs()
 	A = sim.PL[st.a]
 	var routed := _routed()
-	if st.res.size() > 1:
-		B.add_child(_sect("Ділянки маршруту"))
-		var lv := Ui.vbox(2)
-		for R in st.res:
-			var k: int = R.k
-			var sp: Array = R.spec.get("stops", [])
-			var nm2 := "%d · %s · %s" % [k + 1, MODE_N[R.m], " → ".join(([R.a] + R.way).map(func(pid): return sim.PL[pid].name))]
-			var sel: bool = k == st.sel
-			var b := W._btn(nm2, "pri sm" if sel else "sm", W.MODE_IC[R.m], func():
-				st.sel = k
-				_panel_build(), true, "Деталі ділянки")
-			b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			var cost := Ui.num(Ui.usd(R.C.get("c", 0)) if sp.size() > 1 else "—", 12, Ui.WARN if not R.C.get("ok", false) and sp.size() > 1 else Ui.FG2)
-			lv.add_child(Ui.hbox(8, [b, cost]))
-		B.add_child(lv)
-		B.add_child(Ui.margin(W._note("Усі ділянки відправляються разом: техніка наступної ділянки заздалегідь їде на її старт і чекає там вантаж попередньої. Нижче — ділянка %d." % (st.sel + 1), Ui.MUTED, 12), 0, 4, 0, 0))
 	if st.future.size():
 		B.add_child(Ui.margin(W._icl("box", "З попередньої ділянки прибуде вантажів: %d" % st.future.size(), Ui.FG2, 12), 0, 4, 0, 0))
 	# the kind of transport for the next point: a click with another kind starts a new leg there
@@ -457,6 +466,7 @@ func _panel_build() -> void:
 	if st.seq.size() and st.nm != st.mseq.back():
 		B.add_child(Ui.margin(W._note("Наступний клік почне нову ділянку (%s) з %s." % [MODE_N[st.nm].to_lower(), lt.name], Ui.ACCENT, 12), 0, 4, 0, 0))
 	# who drives the leg shown
+	var who0 := B.get_child_count()
 	B.add_child(_sect("Хто їде" if st.res.size() <= 1 else "Хто їде · ділянка %d (%s)" % [st.sel + 1, MODE_N[st.m].to_lower()]))
 	var cars := _cars()
 	if st.vid == -2 or not cars.any(func(x): return x[0] == st.vid):
@@ -470,10 +480,20 @@ func _panel_build() -> void:
 	if st.vid < 0:   # partners know the market: they keep most of the pay for their part of the way
 		B.add_child(Ui.margin(W._note(("Вільної власної техніки цього виду тут немає. " if cars.size() == 1 else "") + "Партнер забирає ≈85% оплати вантажів за свою ділянку і бере плату за бронювання: це вихід, щоб не зірвати дедлайн, а заробіток — на власній техніці.", Ui.WARN, 12), 0, 4, 0, 0))
 	st.planned = st.way.size() > 0
-	B.add_child(_sect("Маршрут" if st.res.size() <= 1 else "Маршрут ділянки %d" % (st.sel + 1)))
-	var wst := st.duplicate()   # the stops of the leg shown
-	wst.way = st.res[st.sel].way if st.res.size() else []
-	B.add_child(NetWin.new(_wins()).way_editor(wst, _panel_build))
+	var who1 := B.get_child_count()
+	B.add_child(_sect("Маршрут"))
+	if st.res.size() > 1:   # every leg in one timeline: start, the legs with their stops, finish
+		var tl := []
+		for R in st.res:
+			tl.append({"m": R.m, "a": R.a, "way": R.way, "via": R.via, "cnt": R.cnt, "cost": R.C.get("c", 0), "ok": R.C.get("ok", false), "auto_end": R.auto_end})
+		B.add_child(NetWin.new(_wins()).legs_timeline(tl, st.sel, func(k):
+			st.sel = k
+			_panel_build(), _clear_leg))
+		B.add_child(Ui.margin(W._note("Усі ділянки відправляються разом: техніка наступної ділянки заздалегідь їде на її старт і чекає там вантаж попередньої. Клік по ділянці — її техніка, дороги й вантажі нижче.", Ui.MUTED, 12), 0, 4, 0, 0))
+		for q in range(who1 - who0):   # the leg's own settings under the timeline
+			B.move_child(B.get_child(who0), B.get_child_count() - 1)
+	else:
+		B.add_child(NetWin.new(_wins()).way_editor(st, _panel_build))
 	if st.tail.size() and st.get("auto_end", -1) < 0:
 		B.add_child(Ui.margin(W._note("Останні точки на дорозі: доведіть маршрут до міста.", Ui.WARN, 12), 0, 4, 0, 0))
 	if st.m == "road" and sim.road_rules and st.seq.size():   # the roads: as in the route planner
