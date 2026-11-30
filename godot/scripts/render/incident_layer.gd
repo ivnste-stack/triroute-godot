@@ -61,8 +61,8 @@ func _process_t(_delta: float) -> void:
 	var sim := session.sim
 	var CO := sim.CO
 	# the situation changes with the camera and with the game (a few times a game day), not every frame
-	var k := "%d|%s|%s|%s|%.2f|%d|%d|%d|%d|%d|%d|%d|%s" % [MapVis.ver, mode, camera.global_transform, size, dpr, int(sim.co_now() * 8),
-		CO.get("clV", 0), CO.get("wx", []).size(), CO.get("pir", []).size(), CO.get("band", []).size(), sim.jam.size(), sim.sky.size(), camera.dist < 26]
+	var k := "%d|%s|%s|%s|%.2f|%d|%d|%d|%d|%d|%d|%d|%d|%s" % [MapVis.ver, mode, camera.global_transform, size, dpr, int(sim.co_now() * 8),
+		TownLayer.only_cids.size(), CO.get("clV", 0), CO.get("wx", []).size(), CO.get("pir", []).size(), CO.get("band", []).size(), sim.jam.size(), sim.sky.size(), camera.dist < 26]
 	if k != _key:
 		_key = k
 		queue_redraw()
@@ -150,6 +150,8 @@ func _draw_base() -> void:
 	# pirate and bandit zones
 	for e in [["pir", "240,98,95"], ["band", "255,140,60"]]:
 		for z in (CO.get(e[0], []) if MapVis.vis(e[0]) else []):
+			if not TownLayer.in_play_at(sim, z.x, z.z):   # out of the licence: dark
+				continue
 			var pts := _circle(z.x, z.z, z.r, 36)
 			if pts.size() < 8:
 				continue
@@ -160,6 +162,8 @@ func _draw_base() -> void:
 				_badge(c, "skull", _c(e[1]))
 	# weather zones: drawn like the bandit zones (a faint disc, a thin rim, the badge), in the colour of the weather
 	for w in (CO.get("wx", []) if MapVis.vis("wx") else []):
+		if not TownLayer.in_play_at(sim, w.x, w.z):
+			continue
 		var K: Dictionary = GameData.WXK[w.k]
 		var pts := _circle(w.x, w.z, w.r, 40)
 		if pts.size() < 8:
@@ -200,6 +204,8 @@ func _anim_base_t(n: Node2D) -> void:
 		var r := clampf(9 / sqrt(camera.dist), 2.2, 5) * dpr
 		var T_ := sim.co_now()
 		for J in sim.jam:
+			if not TownLayer.in_play_at(sim, J.x, J.z):
+				continue
 			var q: Variant = _P(J.x, J.z)
 			if q == null or q.x < -20 or q.y < -20 or q.x > W + 20 or q.y > H + 20:
 				continue
@@ -272,6 +278,8 @@ func _draw_top() -> void:
 	# a closed sky: a running dashed line along the borders of the states at war, a badge at the capital
 	if sim.sky.size() and MapVis.vis("sky"):
 		for cid in sim.sky:
+			if not TownLayer.in_play(cid):
+				continue
 			var cap: Variant = null
 			for p in sim.PL:
 				if p.cid == cid and (cap == null or p.type == "cap"):
@@ -303,6 +311,8 @@ func _draw_top() -> void:
 		var pts: Array = _closed_state().cps
 		var seen := []
 		for o in pts:
+			if not (TownLayer.in_play(int(o[0].a)) and TownLayer.in_play(int(o[0].b))):
+				continue
 			var q: Variant = _P(o[0].get("dx", o[0].x), o[0].get("dz", o[0].z))   # on the border line, like the icon
 			if q == null or q.x < -20 or q.y < -20 or q.x > W + 20 or q.y > H + 20:
 				continue
@@ -318,6 +328,8 @@ func _draw_top() -> void:
 	# closed ports and airports
 	for e in (_closed_state().ports if MapVis.vis("clp") else []):
 		var p: Dictionary = e[0]
+		if not TownLayer.in_play(p.cid):
+			continue
 		var ks: Array = e[1]
 		var q0: Variant = _P(p.x, p.z)
 		if q0 == null:

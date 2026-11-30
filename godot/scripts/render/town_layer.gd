@@ -37,6 +37,16 @@ var cps: Array = []            # border checkpoints
 var mwh := Vector2(1800, 1200)
 var sim: Sim = null            # the company (hubs on the labels), optional
 static var only_cids := {}     # the countries in play (the licence, «Аркада»): only their towns (empty: all)
+
+
+## a country in play (shown on the map)
+static func in_play(cid: int) -> bool:
+	return only_cids.is_empty() or only_cids.has(cid)
+
+
+## a point of the world in play: on the land of a country in play
+static func in_play_at(sim: Variant, x: float, z: float) -> bool:
+	return only_cids.is_empty() or (sim != null and only_cids.has(sim.gen.state_at(x, z)))
 var dpr := 1.0
 var host: SubViewport          # the buffer this is drawn into, refreshed only when it changes
 var _key := ""
@@ -403,7 +413,10 @@ func place_at(pos: Vector2) -> int:
 	var p := pos * dpr
 	for i in range(_lbl_r.size() - 5, -1, -5):
 		if Rect2(_lbl_r[i + 1] - 4, _lbl_r[i + 2], _lbl_r[i + 3] + 4, _lbl_r[i + 4]).has_point(p):
-			return int(_lbl_r[i])
+			var pid := int(_lbl_r[i])
+			if pid >= 0 and pid < towns.size() and not in_play(towns[pid].cid):   # hidden: out of play
+				continue
+			return pid
 	return -1
 
 

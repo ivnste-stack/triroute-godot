@@ -515,6 +515,13 @@ func focus_set(cids: Dictionary) -> void:
 		return
 	focus_cids = cids.duplicate()
 	TownLayer.only_cids = focus_cids
+	var fa := PackedFloat32Array()
+	fa.resize(120)
+	for c in focus_cids:
+		if int(c) >= 0 and int(c) < 120:
+			fa[int(c)] = 1.0
+	_mat.set_shader_parameter("foc", fa)
+	_mat.set_shader_parameter("focus_on", focus_cids.size() > 0)
 	towns._content = ""
 	if _ovr_args.size():
 		var b: Dictionary = _ovr_args[1]
@@ -551,7 +558,7 @@ func _clip(p: Variant, cids: Dictionary) -> Array:
 	for i in pts.size():
 		var inside := cids.has(state_at(Vector3(pts[i].x, 0, pts[i].y)))
 		if i > 0 and inside != cids.has(state_at(Vector3(pts[i - 1].x, 0, pts[i - 1].y))):
-			var m := (pts[i - 1] + pts[i]) / 2   # a step over the border: up to its middle
+			var m := _edge(pts[i - 1], pts[i], cids)   # a step over the border: up to the border itself
 			cur.append_array([m.x, m.y])
 		if inside:
 			cur.append_array([pts[i].x, pts[i].y])
@@ -564,6 +571,20 @@ func _clip(p: Variant, cids: Dictionary) -> Array:
 	return out
 
 
+## where a step from a to b crosses the edge of the part in play (halved until it is within a hair)
+func _edge(a: Vector2, b: Vector2, cids: Dictionary) -> Vector2:
+	var ia := cids.has(state_at(Vector3(a.x, 0, a.y)))
+	var lo := a
+	var hi := b
+	for k in 10:
+		var m := (lo + hi) / 2
+		if cids.has(state_at(Vector3(m.x, 0, m.y))) == ia:
+			lo = m
+		else:
+			hi = m
+	return lo if ia else hi
+
+
 static func _v2(f: PackedFloat32Array) -> PackedVector2Array:
 	var o := PackedVector2Array()
 	for i in range(0, f.size() - 1, 2):
@@ -572,11 +593,6 @@ static func _v2(f: PackedFloat32Array) -> PackedVector2Array:
 
 
 func set_colors(cols: Array) -> void:
-	if focus_cids.size():   # out of play: dark, whatever the layer
-		cols = cols.duplicate()
-		for i in cols.size():
-			if not focus_cids.has(i):
-				cols[i] = Color(.07, .09, .12)
 	var arr := PackedVector3Array()
 	arr.resize(120)
 	for i in mini(cols.size(), 120):

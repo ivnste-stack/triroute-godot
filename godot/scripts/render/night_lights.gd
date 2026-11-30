@@ -48,6 +48,8 @@ func _draw() -> void:
 	var vs := get_viewport_rect().size
 	var zoom := clampf(10.0 / camera.dist, .45, 2.2)
 	for p in sim.PL:
+		if not TownLayer.in_play(p.cid):   # out of the licence: dark
+			continue
 		var w := Vector3(p.x, 0, p.z)
 		if camera.behind(w):
 			continue

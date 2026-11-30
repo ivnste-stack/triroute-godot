@@ -59,7 +59,7 @@ func _draw() -> void:
 		var f: Dictionary = sim.fst[i]
 		if f.get("town", false):   # a town's station is on its name plate (TownLayer)
 			continue
-		if TownLayer.only_cids.size() and not TownLayer.only_cids.has(f.cid):   # out of the licence: dark
+		if not TownLayer.in_play_at(sim, f.x, f.z):   # on the dark land: out of the licence
 			continue
 		var q: Variant = _P(f.x, f.z)
 		if q == null or not R.has_point(q):

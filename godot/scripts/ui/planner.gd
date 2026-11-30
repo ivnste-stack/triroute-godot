@@ -219,6 +219,8 @@ func city_at(mp: Vector2, R: float) -> int:
 	var best := -1
 	var bd := R
 	for p in sim.PL:
+		if not TownLayer.in_play(p.cid):   # dark: out of the licence
+			continue
 		var q: Variant = _scr(p.x, 0, p.z)
 		if q == null:
 			continue

@@ -451,9 +451,11 @@ static func _wx_cl(K: Dictionary) -> String:
 func _zone_tip(w: Vector3) -> Variant:
 	var CO := sim.CO
 	var T := sim.co_now()
+	if not TownLayer.in_play_at(sim, w.x, w.z):   # the dark part of the map tells nothing
+		return null
 	for i in CO.get("wx", []).size():
 		var z: Dictionary = CO.wx[i]
-		if Vector2(w.x - z.x, w.z - z.z).length() < z.r:
+		if Vector2(w.x - z.x, w.z - z.z).length() < z.r and TownLayer.in_play_at(sim, z.x, z.z):
 			var K: Dictionary = D.WXK[z.k]
 			var pl: bool = z.t0 > T
 			var c: Array = String(K.col).split(",")

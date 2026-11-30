@@ -15,6 +15,10 @@ uniform float triS = 10.0;
 uniform vec2 MWH = vec2(1800.0, 1200.0);    // texture size
 uniform vec2 WSZ = vec2(22.5, 15.0);        // world size
 uniform vec3 col[120];
+// the part of the world in play (MapView.focus_set): 1 for a state in play; out of play the land is dark, by
+// the state of the pixel itself (sharp along the border), not by the lattice triangle
+uniform bool focus_on = false;
+uniform float foc[120];
 uniform int hov = -1;
 uniform int sel = -1;
 uniform float glint = 1.0;
@@ -72,7 +76,10 @@ float diagAt(vec2 fl) {
 }
 // the colour of the lattice triangle that holds q (in lattice squares): sea by depth, land by state, glints;
 // bd (distance to a state border) and hatch are the pixel's own. land: 1 on land
-vec3 triCol(vec2 q, float bd, float hatch, out float land) {
+bool inPlay(uint id) {
+	return id > 0u && id < 121u && foc[int(id) - 1] > .5;
+}
+vec3 triCol(vec2 q, float bd, float hatch, vec2 puv, out float land) {
 	vec2 fl = floor(q), fr = q - fl;
 	float dg = diagAt(fl);
 	float tup;
@@ -122,6 +129,14 @@ vec3 triCol(vec2 q, float bd, float hatch, out float land) {
 	// ---- land: state colour
 	uint id = edit_on ? eid : idAt(tcuv);
 	vec3 L = cc(id);
+	if (focus_on && !edit_on) {   // out of play: dark by the pixel's own state; in play: its colour, whatever the triangle's
+		uint pid = idAt(puv);
+		if (!inPlay(pid)) {
+			L = vec3(.07, .09, .12);
+		} else if (!inPlay(id)) {
+			L = cc(pid);
+		}
+	}
 	uint su = uint(sel + 1), hu = uint(hov + 1);
 	float fs = sel < 0 ? 0. : float(id == su);
 	if (id == 121u) {
@@ -175,7 +190,7 @@ void fragment() {
 		// the lattice triangle of this pixel and its colour
 		vec2 q = uv * MWH / triS;
 		float land;
-		vec3 tri = triCol(q, bd, hatch, land);
+		vec3 tri = triCol(q, bd, hatch, uv, land);
 		// the edges of the triangles smoothed in the shader itself: the nearest edge (a side of the square or its
 		// drawn diagonal) in screen pixels, and within half a pixel of it the triangle across it mixed in — smooth
 		// at any zoom without rendering the map larger
@@ -199,7 +214,7 @@ void fragment() {
 				qn = vec2(q.x, sy > 0. ? fl.y + 1.01 : fl.y - .01);
 			}
 			float ln;
-			vec3 nb = triCol(qn, bd, hatch, ln);
+			vec3 nb = triCol(qn, bd, hatch, uv, ln);
 			float k = .5 - pm;
 			c = mix(tri, nb, k);
 			land = mix(land, ln, k);
