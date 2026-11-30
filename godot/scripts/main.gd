@@ -986,10 +986,11 @@ func _on_world(w: Dictionary) -> void:
 								if not row.dest and row.off == netp._spec.stops.size() - 1:
 									left.append(row.c.id)
 							var m2 := "rail" if sm.PL[T].rail else "air"
-							netp._switch_mode(m2)   # the next tab: its leg starts where the trucks leave the cargo
+							netp.st.nm = m2   # the next segment by another transport: a new leg from there
 							for q in sm.PL:   # on by rail (or air) to a station (an airport)
 								if sm.node_ok(m2, q) and q.id != T and sm.co_route(m2, T, q.id) != null:
-									netp.st.seq = [q.id]
+									netp.st.seq.append(q.id)
+									netp.st.mseq.append(m2)
 									netp._sync()
 									break
 							netp._panel_build()
