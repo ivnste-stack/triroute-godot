@@ -187,6 +187,19 @@ func _draw_t() -> void:
 			if qa != null and qb != null:
 				hit.dx = (qb - qa).normalized().x if qb != qa else 0.0
 		hits.append(hit)
+	# a network run between its legs (unloading, loading, waiting for the cargo of the leg before): no trip
+	# drives, but the vehicle stands there — its dot stays at the stop instead of vanishing for the while
+	if sim.alt():
+		for r in CO.net.runs:
+			if r.vid < 0 or not (r.st == "load" or r.st == "await") or not MapVis.vis("v_" + String(r.m)):
+				continue
+			if r.i == 0 and r.st == "load":   # not left yet: it stands in its town like any vehicle there
+				continue
+			var p: Dictionary = sim.PL[r.stops[r.i]]
+			var sp: Variant = _P(p.x, 0, p.z)
+			if sp == null or sp.x < -60 or sp.y < -60 or sp.x > vw.x + 60 or sp.y > vw.y + 60:
+				continue
+			_marker(self, {"n": 1}, sp, 4.2 * dpr * zf, MODE_RGB.get(r.m, HUB_RGB), null, false, false, 1.0)
 	_anim = anim or not session.sim.CO.get("imk", []).is_empty()
 	_fx.queue_redraw()
 

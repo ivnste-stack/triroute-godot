@@ -359,7 +359,8 @@ func _warm_flags(sim: Sim) -> void:
 
 
 ## the company's new name (the pencil in the Company window)
-func _rename_dialog() -> void:
+## the company's name and logo: once, right after the headquarters is chosen (a new game; done: then)
+func _company_dialog(done: Callable = Callable()) -> void:
 	var sim := session.sim
 	var pick := {"logo": int(sim.CO.get("logo", 0)), "col": String(sim.CO.get("col", "#ffb347"))}
 	var e := LineEdit.new()
@@ -418,22 +419,20 @@ func _rename_dialog() -> void:
 		if n == "":
 			return
 		modals.clear()
-		var changed: bool = n != sim.CO.name or pick.logo != int(sim.CO.get("logo", 0)) or pick.col != String(sim.CO.get("col", "#ffb347"))
 		sim.CO.name = n
 		sim.CO.logo = pick.logo
 		sim.CO.col = pick.col
-		if changed:
-			toasts.push("good", "Компанію оновлено", n)
 		_win_tick(true)
+		if done.is_valid():
+			done.call()
 	e.text_submitted.connect(func(_t): ok.call())
-	var save := Ui.btn("Зберегти", "pri", "check", ok)
-	var no := Ui.btn("Скасувати", "", "", func(): modals.clear())
+	var save := Ui.btn("Почати", "pri", "check", ok)
 	e.text_changed.connect(func(t):
 		save.disabled = t.strip_edges() == ""
 		redraw.call())
-	var c := Ui.vbox(14, [Ui.note("Назву й лого видно в шапці, у вікні компанії та в збереженнях."), Ui.hbox(12, [big, e]),
-		Ui.lbl("Лого"), tiles, Ui.lbl("Колір"), cols, Ui.hbox(10, [Ui.spacer(), no, save])])
-	modals.push({"icon": "edit", "eyebrow": "Компанія", "title": "Назва й лого", "content": c, "close": true, "width": 520})
+	var c := Ui.vbox(14, [Ui.note("Назву й лого бачитимуть у шапці, у вікні компанії та в збереженнях. Змінити їх потім не можна."), Ui.hbox(12, [big, e]),
+		Ui.lbl("Лого"), tiles, Ui.lbl("Колір"), cols, Ui.hbox(10, [Ui.spacer(), save])])
+	modals.push({"icon": "briefcase", "eyebrow": "Штаб: %s" % sim.PL[sim.CO.hq].name, "title": "Ваша компанія", "content": c, "width": 520})
 	e.call_deferred("grab_focus")
 	e.call_deferred("select_all")
 
@@ -1343,7 +1342,7 @@ func _on_world(w: Dictionary) -> void:
 			if lg.size() > 1:
 				session.sim.CO.col = lg[1]
 		if _args.has("rename"):   # test: the company's name dialog
-			_rename_dialog()
+			_company_dialog()
 			for i in 6:
 				await get_tree().process_frame
 		if _args.has("gmenu"):   # test: the game menu
@@ -1577,6 +1576,9 @@ func _pick_click(mp: Vector2) -> void:
 			{"t": "Обрати іншу країну", "d": "Повернутися до мапи", "f": func(): pass}]})
 
 
+var _tut_hold := false   # a new game: the tutorial waits for the company's name and logo
+
+
 func _pick_done(pid: int) -> void:
 	_picking = false
 	for n in [_pick_bar, _pick_tip]:
@@ -1584,7 +1586,13 @@ func _pick_done(pid: int) -> void:
 			n.queue_free()
 	_pick_bar = null
 	_pick_tip = null
+	_tut_hold = true   # the tutorial starts once the company has its name
 	_play(pid, false)
+	_tut_hold = false
+	_company_dialog(func():
+		var CO: Dictionary = session.sim.CO
+		if int(CO.get("tut", -1)) >= 0:
+			tutorial.start(int(CO.tut)))
 	var hp: Dictionary = session.sim.PL[pid]
 	# the company's first frames are heavy (its board, the layers): the camera sets off after them, so the
 	# glide to the headquarters starts smooth instead of with a jump
@@ -1618,7 +1626,6 @@ func _play(hq: int, auto_decisions: bool, loaded: bool = false) -> void:
 	if not map_ui.reroute.is_connected(_reroute):
 		map_ui.reroute.connect(_reroute)
 	wins.plan_order.connect(_plan)
-	wins.rename_requested.connect(_rename_dialog)
 	wins.net_dialog.connect(_net_dialog)
 	wins.country_hubs.connect(func(cid):   # «Відкрити хаб у країні»: its cities, to buy or rent a hub
 		var sm := session.sim
@@ -1637,7 +1644,7 @@ func _play(hq: int, auto_decisions: bool, loaded: bool = false) -> void:
 	var CO: Dictionary = session.sim.CO
 	if not loaded and session.sim.diff == 0 and not _args.has("notut"):
 		CO.tut = int(_args.get("tut", "0"))
-	if int(CO.get("tut", -1)) >= 0:
+	if int(CO.get("tut", -1)) >= 0 and not _tut_hold:
 		tutorial.start(int(CO.tut))
 	else:
 		tutorial.visible = false
