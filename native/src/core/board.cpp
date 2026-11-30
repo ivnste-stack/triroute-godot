@@ -114,17 +114,57 @@ void gen_towns(Ctx &C, uint32_t seed, const std::vector<double> &state_pop) {
 	Mulberry rr(seed ^ 0x51abu);
 	std::set<std::string> used;
 	auto &T = B.towns;
-	auto pk = [&](const std::vector<std::string> &a) -> const std::string & { return a[size_t(std::floor(rr() * a.size()))]; };
-	auto nm = [&](bool vil) -> std::string {
+	// the names come from a generator of their own (the towns, their sizes and everything after them stay as
+	// they were); every state names its towns from its own share of the syllables
+	Mulberry rn(seed ^ 0x6e616d65u);
+	auto pk = [&](const std::vector<std::string> &a) -> const std::string & { return a[size_t(std::floor(rn() * a.size()))]; };
+	struct Style { std::vector<std::string> a, m, b, v; };
+	std::map<int, Style> styles;
+	auto share = [&](Mulberry &r, const std::vector<std::string> &src, size_t n) {
+		std::vector<std::string> o(src);
+		for (size_t i = o.size(); i > 1; i--) std::swap(o[i - 1], o[size_t(std::floor(r() * i))]);
+		o.resize(std::min(n, o.size()));
+		return o;
+	};
+	auto style = [&](int cid) -> const Style & {
+		auto it = styles.find(cid);
+		if (it != styles.end()) return it->second;
+		Mulberry r(seed * 2654435761u + uint32_t(cid) * 7919u + 0x5eedu);
+		Style st{share(r, CITY_A, 22), share(r, CITY_M, 8), share(r, CITY_B, 12), share(r, VIL_B, 6)};
+		return styles.emplace(cid, std::move(st)).first->second;
+	};
+	// the first version's names, on the towns' own generator: drawn only so that it moves on as it did
+	std::set<std::string> used0;
+	auto pk0 = [&](const std::vector<std::string> &a) -> const std::string & { return a[size_t(std::floor(rr() * a.size()))]; };
+	auto nm0 = [&](bool vil) {
 		for (int k = 0; k < 400; k++) {
 			std::string n;
 			if (vil) {
-				if (k < 30) { n = pk(CITY_A); n += pk(VIL_B); }
-				else { n = pk(CITY_A); n += pk(CITY_M); n += pk(VIL_B); }
+				if (k < 30) { n = pk0(OLD_A); n += pk0(OLD_V); }
+				else { n = pk0(OLD_A); n += pk0(OLD_M); n += pk0(OLD_V); }
 			} else {
-				if (k < 40) { n = pk(CITY_A); n += pk(CITY_B); }
-				else { n = pk(CITY_A); n += pk(CITY_M); n += pk(CITY_B); }
+				if (k < 40) { n = pk0(OLD_A); n += pk0(OLD_B); }
+				else { n = pk0(OLD_A); n += pk0(OLD_M); n += pk0(OLD_B); }
 			}
+			if (!used0.count(n)) { used0.insert(n); return; }
+		}
+		static const std::vector<std::string> pre = {"Нове ", "Верхнє ", "Мале "};
+		pk0(pre);
+		pk0(OLD_A);
+		pk0(OLD_M);
+		pk0(OLD_V);
+	};
+	auto nm = [&](bool vil, int cid) -> std::string {
+		nm0(vil);
+		const Style &st = style(cid);
+		for (int k = 0; k < 400; k++) {
+			bool own = k < 200;   // the state's own syllables first, then any
+			const auto &A = own ? st.a : CITY_A;
+			const auto &M = own ? st.m : CITY_M;
+			const auto &Bs = vil ? (own ? st.v : VIL_B) : (own ? st.b : CITY_B);
+			std::string n = pk(A);
+			if (k % 3 == 2 || k >= 120) n += pk(M);   // two syllables mostly, three now and then
+			n += pk(Bs);
 			if (!used.count(n)) { used.insert(n); return n; }
 		}
 		static const std::vector<std::string> pre = {"Нове ", "Верхнє ", "Мале "};
@@ -132,6 +172,7 @@ void gen_towns(Ctx &C, uint32_t seed, const std::vector<double> &state_pop) {
 		n += pk(CITY_A);
 		n += pk(CITY_M);
 		n += pk(VIL_B);
+		used.insert(n);
 		return n;
 	};
 	auto near = [&](int i, int j, double &x, double &z) { C.bXY(C.bNode(i, j), x, z); };
@@ -145,7 +186,7 @@ void gen_towns(Ctx &C, uint32_t seed, const std::vector<double> &state_pop) {
 	auto add = [&](double x, double z, int i, int j, const std::string &type, int cid) {
 		double pop = type == "vil" ? .015 + rr() * .05 : type == "town" ? .12 + rr() * .4 : type == "cap" ? state_pop[cid] * (.08 + rr() * .06) : .5 + rr() * 2.2;
 		Town t;
-		t.name = nm(type == "vil");
+		t.name = nm(type == "vil", cid);
 		t.x = x;
 		t.z = z;
 		t.node = C.bNode(i, j);

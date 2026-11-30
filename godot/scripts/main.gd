@@ -445,6 +445,8 @@ func _company_dialog(done: Callable = Callable()) -> void:
 
 
 func _new_game_dialog() -> void:
+	if not _args.has("seed"):   # every new game a world of its own (the same one only when asked for by --seed)
+		_ng.seed = randi() % 1000000000
 	var c := Ui.vbox(12)
 	c.add_child(Ui.note("Ви — засновник логістичної компанії. Від однієї вантажної машини до потягів, кораблів і літаків на всіх континентах."))
 	var field := func(name: String, ctl: Control) -> Control:
