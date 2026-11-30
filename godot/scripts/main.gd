@@ -361,27 +361,79 @@ func _warm_flags(sim: Sim) -> void:
 ## the company's new name (the pencil in the Company window)
 func _rename_dialog() -> void:
 	var sim := session.sim
+	var pick := {"logo": int(sim.CO.get("logo", 0)), "col": String(sim.CO.get("col", "#ffb347"))}
 	var e := LineEdit.new()
 	e.text = sim.CO.name
 	e.max_length = 40
 	e.custom_minimum_size = Vector2(360, 38)
+	e.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	e.add_theme_font_size_override("font_size", 15)
 	e.select_all_on_focus = true
+	var big := Control.new()   # the logo as it will be
+	big.custom_minimum_size = Vector2(72, 48)
+	big.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	big.draw.connect(func(): Hud.paint_logo(big, sim, pick.logo, pick.col, e.text.strip_edges()))
+	# the signs: one tile each, in the chosen colour
+	var tiles := HFlowContainer.new()
+	tiles.add_theme_constant_override("h_separation", 8)
+	tiles.add_theme_constant_override("v_separation", 8)
+	var redraw := func() -> void:
+		big.queue_redraw()
+		for t in tiles.get_children():
+			t.queue_redraw()
+	for i in Hud.LOGO_N.size():
+		var t := Control.new()
+		t.custom_minimum_size = Vector2(60, 40)
+		t.tooltip_text = Hud.LOGO_N[i]
+		t.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		t.draw.connect(func():
+			Hud.paint_logo(t, sim, i, pick.col, e.text.strip_edges())
+			if pick.logo == i:
+				t.draw_rect(Rect2(Vector2(-3, -3), t.size + Vector2(6, 6)), Ui.ACCENT, false, 2))
+		t.gui_input.connect(func(ev): if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			pick.logo = i
+			redraw.call())
+		tiles.add_child(t)
+	var cols := HFlowContainer.new()
+	cols.add_theme_constant_override("h_separation", 8)
+	cols.add_theme_constant_override("v_separation", 8)
+	for ch in Hud.LOGO_COLS:
+		var sw := Control.new()
+		sw.custom_minimum_size = Vector2(28, 28)
+		sw.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		var hx: String = ch
+		sw.draw.connect(func():
+			sw.draw_rect(Rect2(Vector2.ZERO, sw.size), Color(hx))
+			sw.draw_rect(Rect2(Vector2.ZERO, sw.size), Ui.LINE_HI, false, 1)
+			if pick.col == hx:
+				sw.draw_rect(Rect2(Vector2(-3, -3), sw.size + Vector2(6, 6)), Ui.ACCENT, false, 2))
+		sw.gui_input.connect(func(ev): if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			pick.col = hx
+			redraw.call()
+			for x in cols.get_children():
+				x.queue_redraw())
+		cols.add_child(sw)
 	var ok := func() -> void:
 		var n := e.text.strip_edges()
 		if n == "":
 			return
 		modals.clear()
-		if n != sim.CO.name:
-			sim.CO.name = n
-			toasts.push("good", "Компанію перейменовано", n)
+		var changed: bool = n != sim.CO.name or pick.logo != int(sim.CO.get("logo", 0)) or pick.col != String(sim.CO.get("col", "#ffb347"))
+		sim.CO.name = n
+		sim.CO.logo = pick.logo
+		sim.CO.col = pick.col
+		if changed:
+			toasts.push("good", "Компанію оновлено", n)
 		_win_tick(true)
 	e.text_submitted.connect(func(_t): ok.call())
 	var save := Ui.btn("Зберегти", "pri", "check", ok)
 	var no := Ui.btn("Скасувати", "", "", func(): modals.clear())
-	e.text_changed.connect(func(t): save.disabled = t.strip_edges() == "")
-	var c := Ui.vbox(14, [Ui.note("Назву видно в шапці вікон, у збереженнях і новинах."), e, Ui.hbox(10, [Ui.spacer(), no, save])])
-	modals.push({"icon": "edit", "eyebrow": "Компанія", "title": "Назва компанії", "content": c, "close": true, "width": 460})
+	e.text_changed.connect(func(t):
+		save.disabled = t.strip_edges() == ""
+		redraw.call())
+	var c := Ui.vbox(14, [Ui.note("Назву й лого видно в шапці, у вікні компанії та в збереженнях."), Ui.hbox(12, [big, e]),
+		Ui.lbl("Лого"), tiles, Ui.lbl("Колір"), cols, Ui.hbox(10, [Ui.spacer(), no, save])])
+	modals.push({"icon": "edit", "eyebrow": "Компанія", "title": "Назва й лого", "content": c, "close": true, "width": 520})
 	e.call_deferred("grab_focus")
 	e.call_deferred("select_all")
 
@@ -1279,6 +1331,11 @@ func _on_world(w: Dictionary) -> void:
 			_settings()
 			for i in 6:
 				await get_tree().process_frame
+		if _args.has("logo"):   # test: a logo of the company (--logo=N[,#colour])
+			var lg: PackedStringArray = String(_args.logo).split(",")
+			session.sim.CO.logo = int(lg[0])
+			if lg.size() > 1:
+				session.sim.CO.col = lg[1]
 		if _args.has("rename"):   # test: the company's name dialog
 			_rename_dialog()
 			for i in 6:
@@ -1883,7 +1940,7 @@ func _save_data() -> Dictionary:
 	if not _edit.is_empty():   # a world of the map editor: made again from its edit
 		data["edit"] = _edit
 	return {"data": data,
-		"meta": {"name": sim.CO.name, "col": sim.CO.get("col", "#ffb347"), "date": Ui.date_str(sim.date), "mode": "Логістична компанія",
+		"meta": {"name": sim.CO.name, "col": sim.CO.get("col", "#ffb347"), "logo": sim.CO.get("logo", 0), "date": Ui.date_str(sim.date), "mode": "Логістична компанія",
 			"when": Time.get_datetime_string_from_system(false, true).substr(5, 11).replace("T", " ")}}
 
 
@@ -1903,10 +1960,14 @@ func _slots(save: bool) -> void:
 	var slots: Array = ["1", "2", "3"] if save else SaveSystem.SLOTS.filter(func(i): return i != "auto" or not SaveSystem.meta(i).is_empty())
 	for i in slots:
 		var m := SaveSystem.meta(i)
-		var sw := ColorRect.new()
-		sw.custom_minimum_size = Vector2(30, 20)
+		var sw := Control.new()   # the company's logo, or an empty tile
+		sw.custom_minimum_size = Vector2(36, 24)
 		sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		sw.color = Color(m.get("col", "#ffb347")) if m.size() else Color(1, 1, 1, .06)
+		sw.draw.connect(func():
+			if m.size():
+				Hud.paint_logo(sw, null, int(m.get("logo", 0)), String(m.get("col", "#ffb347")), String(m.name))
+			else:
+				sw.draw_rect(Rect2(Vector2.ZERO, sw.size), Color(1, 1, 1, .06)))
 		var t: String = ("Автозбереження · " if i == "auto" else "") + (m.name if m.size() else "Порожній слот " + i)
 		var info := Ui.vbox(2, [Ui.label(t, 14, Ui.FG, Ui.font("body", 600)), Ui.note(("%s · %s · збережено %s" % [m.get("mode", ""), m.get("date", ""), m.get("when", "")]) if m.size() else "Немає збереження")])
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL

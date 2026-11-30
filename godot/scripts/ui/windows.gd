@@ -527,7 +527,7 @@ func _home(body: VBoxContainer) -> void:
 	ed.focus_mode = Control.FOCUS_NONE
 	ed.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ed.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	ed.tooltip_text = "Редагувати\nЗмінити назву компанії."
+	ed.tooltip_text = "Редагувати\nЗмінити назву, лого й колір компанії."
 	ed.add_theme_stylebox_override("normal", Ui.box(Color.TRANSPARENT, Ui.LINE))
 	ed.add_theme_stylebox_override("hover", Ui.box(Ui.ACCENT_SOFT, Ui.LINE_HI))
 	ed.add_theme_stylebox_override("pressed", Ui.box(Ui.ACCENT_SOFT, Ui.ACCENT))

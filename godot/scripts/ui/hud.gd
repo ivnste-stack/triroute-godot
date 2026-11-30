@@ -197,25 +197,97 @@ func _grade_tip_ui() -> Control:
 	return v
 
 
-## coLogo: the company colour, a darker wedge, an arrow and the initials
+## coLogo: the company colour, a darker wedge, a sign and the initials
 func _draw_logo() -> void:
 	paint_logo(_logo, session.sim if session != null else null)
 
 
-static func paint_logo(c: Control, sim: Variant) -> void:
+## the company's colours to choose from (CO.col) and the signs of its logo (CO.logo)
+const LOGO_COLS := ["#ffb347", "#ffd84a", "#5fd08a", "#4fd1c5", "#5cc8f2", "#7d8cff", "#c08bff", "#ff6b6b", "#e8edf2"]
+const LOGO_N := ["Стрілка", "Шеврони", "Глобус", "Мережа", "Швидкість", "Монограма", "Крило"]
+
+
+## the first letters of the first two words of a name
+static func initials(nm: String) -> String:
+	var ini := ""
+	for part in nm.split(" ", false):
+		ini += part.left(1)
+	return ini.left(2).to_upper()
+
+
+## the logo on a control: the company's own, or (style, colour, name given) one to choose from
+static func paint_logo(c: Control, sim: Variant, style: int = -1, colh: String = "", nm: String = "") -> void:
 	var w := c.size.x
 	var h := c.size.y
-	var col := Color(sim.CO.get("col", "#ffb347")) if sim != null else Ui.WARM
+	var col := Color(colh) if colh != "" else (Color(sim.CO.get("col", "#ffb347")) if sim != null else Ui.WARM)
+	var st: int = style if style >= 0 else (int(sim.CO.get("logo", 0)) if sim != null else 0)
 	var k := Vector2(w / 96.0, h / 64.0)
+	var ink := Color("#0b1520")
+	var shade := Color(0, 0, 0, .18)
+	var ini := initials(nm if nm != "" else String(sim.CO.name)) if sim != null or nm != "" else ""
+	var f := Ui.font("body", 700)
+	var P := func(pts: Array) -> PackedVector2Array:
+		var out := PackedVector2Array()
+		for q in pts:
+			out.append(q * k)
+		return out
+	# the initials: at a point (left) or centred on x (cx); y is the baseline
+	var text := func(x: float, y: float, sz: float, centre: bool = false) -> void:
+		if ini == "":
+			return
+		var fs := maxi(1, int(sz * k.y))
+		var px := x * k.x
+		if centre:
+			px -= f.get_string_size(ini, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x / 2
+		c.draw_string(f, Vector2(px, y * k.y), ini, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, ink)
 	c.draw_rect(Rect2(0, 0, w, h), col)
-	c.draw_colored_polygon(PackedVector2Array([Vector2(0, 64) * k, Vector2(96, 14) * k, Vector2(96, 64) * k]), Color(0, 0, 0, .18))
-	c.draw_polyline(PackedVector2Array([Vector2(18, 44) * k, Vector2(46, 20) * k, Vector2(46, 32) * k, Vector2(78, 32) * k]), Color("#0b1520"), 5 * k.x, true)
-	if sim != null:
-		var ini := ""
-		for part in String(sim.CO.name).split(" ", false):
-			ini += part.left(1)
-		var f := Ui.font("body", 700)
-		c.draw_string(f, Vector2(58, 56) * k, ini.left(2).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, int(15 * k.y), Color("#0b1520"))
+	match st:
+		1:   # two chevrons, forward
+			c.draw_colored_polygon(P.call([Vector2(0, 64), Vector2(0, 40), Vector2(96, 40), Vector2(96, 64)]), shade)
+			c.draw_polyline(P.call([Vector2(14, 14), Vector2(30, 32), Vector2(14, 50)]), ink, 6 * k.x, true)
+			c.draw_polyline(P.call([Vector2(32, 14), Vector2(48, 32), Vector2(32, 50)]), ink, 6 * k.x, true)
+			text.call(56, 39, 18)
+		2:   # a globe: a ring, the equator and a meridian
+			c.draw_colored_polygon(P.call([Vector2(48, 0), Vector2(96, 0), Vector2(96, 64), Vector2(70, 64)]), shade)
+			var ring := []
+			var mer := []
+			for i in 33:
+				var a := TAU * i / 32.0
+				ring.append(Vector2(30 + 18 * cos(a), 32 + 18 * sin(a)))
+				mer.append(Vector2(30 + 7 * cos(a), 32 + 18 * sin(a)))
+			c.draw_polyline(P.call(ring), ink, 4 * k.x, true)
+			c.draw_polyline(P.call(mer), ink, 3 * k.x, true)
+			c.draw_line(Vector2(12, 32) * k, Vector2(48, 32) * k, ink, 3 * k.x, true)
+			text.call(56, 39, 18)
+		3:   # a network: three hubs and the lines between them
+			c.draw_colored_polygon(P.call([Vector2(0, 64), Vector2(96, 22), Vector2(96, 64)]), shade)
+			var n := [Vector2(16, 46), Vector2(32, 16), Vector2(50, 40)]
+			c.draw_polyline(P.call([n[0], n[1], n[2], n[0]]), ink, 3 * k.x, true)
+			for q in n:
+				c.draw_circle(q * k, 6 * k.x, ink, true, -1.0, true)
+				c.draw_circle(q * k, 2.6 * k.x, col, true, -1.0, true)
+			text.call(60, 56, 15)
+		4:   # speed lines and the initials large
+			c.draw_colored_polygon(P.call([Vector2(0, 64), Vector2(96, 30), Vector2(96, 64)]), shade)
+			for y in [[20, 8], [32, 14], [44, 8]]:
+				c.draw_line(Vector2(y[1], y[0]) * k, Vector2(y[1] + 22, y[0]) * k, ink, 5 * k.x, true)
+			text.call(66, 44, 26, true)
+		5:   # a monogram: the initials in the middle over a bar
+			c.draw_colored_polygon(P.call([Vector2(0, 0), Vector2(30, 0), Vector2(0, 30)]), shade)
+			c.draw_colored_polygon(P.call([Vector2(96, 64), Vector2(66, 64), Vector2(96, 34)]), shade)
+			text.call(48, 42, 28, true)
+			c.draw_rect(Rect2(Vector2(28, 48) * k, Vector2(40, 4) * k), ink)
+			if ini == "":
+				c.draw_rect(Rect2(Vector2(28, 20) * k, Vector2(40, 20) * k), ink)
+		6:   # a wing
+			c.draw_colored_polygon(P.call([Vector2(0, 64), Vector2(96, 14), Vector2(96, 64)]), shade)
+			c.draw_colored_polygon(P.call([Vector2(8, 40), Vector2(36, 12), Vector2(52, 12), Vector2(24, 40)]), ink)
+			c.draw_colored_polygon(P.call([Vector2(22, 52), Vector2(40, 34), Vector2(52, 34), Vector2(34, 52)]), ink)
+			text.call(58, 56, 15)
+		_:   # an arrow (the first logo)
+			c.draw_colored_polygon(P.call([Vector2(0, 64), Vector2(96, 14), Vector2(96, 64)]), shade)
+			c.draw_polyline(P.call([Vector2(18, 44), Vector2(46, 20), Vector2(46, 32), Vector2(78, 32)]), ink, 5 * k.x, true)
+			text.call(58, 56, 15)
 	c.draw_rect(Rect2(0, 0, w, h), Ui.LINE_HI, false, 1)
 
 
@@ -406,9 +478,11 @@ func _process_t(delta: float) -> void:
 	var sim := session.sim
 	var CO := sim.CO
 	var sub := "%s · штаб: %s" % [GameData.LIC[int(studio.get("lic", CO.tier))].n, sim.PL[CO.hq].name]   # the licence as the studio shows it
-	if _name.text != CO.name or _sub.text != sub:
+	var lk := "%s|%s" % [CO.get("logo", 0), CO.get("col", "")]
+	if _name.text != CO.name or _sub.text != sub or _logo.get_meta("k", "") != lk:
 		_name.text = CO.name
 		_sub.text = sub
+		_logo.set_meta("k", lk)
 		_logo.queue_redraw()
 	var gk := "%d:%d" % [sim.co_grade(), int(CO.get("xp", 0))]
 	if gk != _grade_key:
