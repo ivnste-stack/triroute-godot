@@ -37,6 +37,7 @@ var cps: Array = []            # border checkpoints
 var mwh := Vector2(1800, 1200)
 var sim: Sim = null            # the company (hubs on the labels), optional
 static var only_cids := {}     # the countries in play (the licence, «Аркада»): only their towns (empty: all)
+static var edge_cps := true    # the checkpoints on the edge of the part in play shown (the licence; not the arcade)
 
 
 ## a country in play (shown on the map)
@@ -197,7 +198,7 @@ func _process(_delta: float) -> void:
 func _process_t(_delta: float) -> void:
 	if camera == null or towns.is_empty() or _lay == null:
 		return
-	var ck := "%.2f|%d|%s|%s" % [dpr, MapVis.ver, I18n.lang(), only_cids.keys()]
+	var ck := "%.2f|%d|%s|%s|%s" % [dpr, MapVis.ver, I18n.lang(), only_cids.keys(), edge_cps]
 	if sim != null:
 		ck += "|%d|%d|%s" % [sim.CO.get("hq", -1), sim.me, sim.CO.get("hubs", []).map(func(h): return [h.pid, h.lvl, h.get("rent", false)])]
 	if ck != _content:
@@ -310,7 +311,9 @@ func _rebuild() -> void:
 	var cxz := PackedFloat32Array()
 	var ci := PackedInt32Array()
 	for i in cps.size():
-		if only_cids.is_empty() or (only_cids.has(int(cps[i].a)) and only_cids.has(int(cps[i].b))):
+		var na := only_cids.has(int(cps[i].a))
+		var nb := only_cids.has(int(cps[i].b))
+		if only_cids.is_empty() or (na and nb) or (edge_cps and (na or nb)):   # inside, or on the edge of what is open
 			cxz.append_array([cps[i].get("dx", cps[i].x), cps[i].get("dz", cps[i].z)])
 			ci.append(i)
 	_lay.set_points(cxz, ci)

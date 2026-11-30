@@ -507,12 +507,14 @@ var _ovr_args := []
 
 
 func focus(cid: int) -> void:
-	focus_set({cid: true} if cid >= 0 else {})
+	focus_set({cid: true} if cid >= 0 else {}, false)
 
 
-func focus_set(cids: Dictionary) -> void:
-	if cids.keys() == focus_cids.keys() and _ovr_args.size():
+## edge_cps: the checkpoints on the edge of the part in play shown (the licence's borders; the arcade has none)
+func focus_set(cids: Dictionary, edge_cps: bool = true) -> void:
+	if cids.keys() == focus_cids.keys() and edge_cps == TownLayer.edge_cps and _ovr_args.size():
 		return
+	TownLayer.edge_cps = edge_cps
 	focus_cids = cids.duplicate()
 	TownLayer.only_cids = focus_cids
 	var fa := PackedFloat32Array()

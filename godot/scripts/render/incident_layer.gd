@@ -311,7 +311,7 @@ func _draw_top() -> void:
 		var pts: Array = _closed_state().cps
 		var seen := []
 		for o in pts:
-			if not (TownLayer.in_play(int(o[0].a)) and TownLayer.in_play(int(o[0].b))):
+			if not (TownLayer.in_play(int(o[0].a)) or TownLayer.in_play(int(o[0].b))):
 				continue
 			var q: Variant = _P(o[0].get("dx", o[0].x), o[0].get("dz", o[0].z))   # on the border line, like the icon
 			if q == null or q.x < -20 or q.y < -20 or q.x > W + 20 or q.y > H + 20:
