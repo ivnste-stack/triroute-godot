@@ -617,7 +617,7 @@ func legs_timeline(legs: Array, sel: int, on_sel: Callable, on_clear: Callable) 
 		marks_all.append(tm)
 		var kk: int = k
 		var b := Windows._btn("%s · %s" % [MODE_N[L.m], Ui.usd(L.get("cost", 0)) if L.way.size() else "—"], "pri sm" if k == sel else "sm", "", func(): on_sel.call(kk), true,
-			"Відкрити ділянку: техніка, дороги, вантажі")
+			"Відкрити ділянку: техніка й вантажі (ще раз — увесь маршрут)")
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		if not L.get("ok", true) and L.way.size():

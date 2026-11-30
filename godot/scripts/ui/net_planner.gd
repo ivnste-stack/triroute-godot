@@ -214,8 +214,7 @@ func _compute() -> void:
 ## from), and partners
 func _cars() -> Array:
 	var cars := []
-	var later: bool = st.sel > 0 or not st.future.is_empty()
-	for v in (_leg_cars() if later else sim.net_idle_at(st.a, st.m)):
+	for v in _leg_cars():   # standing at the start first, then the ones that drive there
 		var T: Dictionary = D.VT[v.t]
 		var from := (" · під'їде з %s" % sim.PL[v.loc].name) if v.loc != st.a else ""
 		cars.append([v.id, "%s #%d · %s т%s%s" % [T.n, v.id, Ui.loc(T.cap), (" · стан %.0f%%" % v.cond) if v.cond < 60 else "", from], T.ic])
@@ -239,14 +238,13 @@ func _leg_cars() -> Array:
 ## the spec of a later leg: the cargo the leg before brings counts at the start; a vehicle standing elsewhere
 ## drives to the start first (one more stop at its front: every index moves one on)
 func _leg_spec(spec: Dictionary) -> Dictionary:
-	if st.future.is_empty():
-		return spec
-	if not spec.picks.has(0):
-		spec.picks[0] = []
-	for id in st.future:
-		if not spec.picks[0].has(id):
-			spec.picks[0].append(id)
-	spec.await = {0: st.future.duplicate()}
+	if not st.future.is_empty():   # the cargo the leg before brings counts at the start
+		if not spec.picks.has(0):
+			spec.picks[0] = []
+		for id in st.future:
+			if not spec.picks[0].has(id):
+				spec.picks[0].append(id)
+		spec.await = {0: st.future.duplicate()}
 	var v: Variant = sim._veh(st.vid) if st.vid >= 0 else null
 	if v != null and v.loc != st.a:
 		var sh := func(d: Dictionary) -> Dictionary:
@@ -256,7 +254,7 @@ func _leg_spec(spec: Dictionary) -> Dictionary:
 			return o
 		spec.stops = [v.loc] + spec.stops
 		spec.picks = sh.call(spec.picks)
-		spec.await = sh.call(spec.await)
+		spec.await = sh.call(spec.get("await", {}))
 		spec.via = sh.call(spec.get("via", {}))
 		var offs := {}
 		for id in spec.get("offs", {}):
@@ -405,6 +403,7 @@ func click(mp: Vector2) -> void:
 	st.seq.append(q)
 	st.mseq.append(m)
 	st.sel = -1   # the panel follows the leg being laid
+	st.all = false
 	_sync()
 	_panel_build()
 
@@ -452,12 +451,21 @@ func _panel_build() -> void:
 	var lt: Dictionary = sim.PL[_last_town()]
 	if not sim.node_ok(st.nm, lt):
 		st.nm = "road"
-	var mseg := _seg_eq(ms.map(func(m): return [m, MODE_N[m]]), st.nm, func(x):
+	var mseg := _seg_eq(ms.map(func(m): return [m, ""]), st.nm, func(x):
 		st.nm = x
 		if st.seq.is_empty():   # no point yet: the first leg's own kind
 			st.cfg = []
 		_panel_build())
 	var mb: Array = mseg.get_child(0).get_children()
+	for q in ms.size():   # each kind as its icon, its name under the pointer
+		var b: Button = mb[q]
+		b.icon = Icons.tex(W.MODE_IC[ms[q]], Color.WHITE, 16)
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b.tooltip_text = MODE_N[ms[q]]
+		var on: bool = ms[q] == st.nm
+		for k in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_focus_color"]:
+			b.add_theme_color_override(k, Ui.ACCENT_INK if on else Ui.FG2)
+		b.add_theme_color_override("icon_disabled_color", Color(Ui.FG2, .35))
 	for q in ms.size():   # no station, port or airport where the next point would start from
 		if not sim.node_ok(ms[q], lt):
 			mb[q].disabled = true
@@ -486,23 +494,23 @@ func _panel_build() -> void:
 		var tl := []
 		for R in st.res:
 			tl.append({"m": R.m, "a": R.a, "way": R.way, "via": R.via, "cnt": R.cnt, "cost": R.C.get("c", 0), "ok": R.C.get("ok", false), "auto_end": R.auto_end})
-		B.add_child(NetWin.new(_wins()).legs_timeline(tl, st.sel, func(k):
-			st.sel = k
+		B.add_child(NetWin.new(_wins()).legs_timeline(tl, -1 if st.get("all", false) else st.sel, func(k):
+			if k == st.sel and not st.get("all", false):   # the open leg clicked again: the whole route
+				st.all = true
+			else:
+				st.all = false
+				st.sel = k
 			_panel_build(), _clear_leg))
-		B.add_child(Ui.margin(W._note("Усі ділянки відправляються разом: техніка наступної ділянки заздалегідь їде на її старт і чекає там вантаж попередньої. Клік по ділянці — її техніка, дороги й вантажі нижче.", Ui.MUTED, 12), 0, 4, 0, 0))
-		for q in range(who1 - who0):   # the leg's own settings under the timeline
-			B.move_child(B.get_child(who0), B.get_child_count() - 1)
+		B.add_child(Ui.margin(W._note("Усі ділянки відправляються разом: техніка наступної ділянки заздалегідь їде на її старт і чекає там вантаж попередньої. Клік по ділянці — її техніка й вантажі нижче, ще раз — підсумок усього маршруту.", Ui.MUTED, 12), 0, 4, 0, 0))
+		for q in range(who1 - who0):   # the leg's own settings under the timeline (none for the whole route)
+			if st.get("all", false):
+				B.get_child(who0).free()
+			else:
+				B.move_child(B.get_child(who0), B.get_child_count() - 1)
 	else:
 		B.add_child(NetWin.new(_wins()).way_editor(st, _panel_build))
 	if st.tail.size() and st.get("auto_end", -1) < 0:
 		B.add_child(Ui.margin(W._note("Останні точки на дорозі: доведіть маршрут до міста.", Ui.WARN, 12), 0, 4, 0, 0))
-	if st.m == "road" and sim.road_rules and st.seq.size():   # the roads: as in the route planner
-		# the label above, the four choices in equal parts across the panel: a row too wide widened the panel
-		var row := Ui.vbox(6, [Ui.lbl("Дороги"), _seg_eq([["", "Найкоротші"], ["toll", "Без платних"], ["ban", "Без заборон"], ["toll,ban", "Без обох"]], st.av, func(v):
-			_cfg(maxi(0, st.sel)).av = v
-			_panel_build())])
-		row.tooltip_text = "Вибір доріг\nПлатні швидкісні траси: на третину швидше, але проїзд платний. Ділянки із забороною для важкого транспорту (від 18 т): проїхати можна, але поліція може оштрафувати. Об'їзд довший, зате без плати й ризику. Ділянки, де ви поставили точки на дорозі, їдуть через них."
-		B.add_child(Ui.margin(row, 0, 8, 0, 0))
 	if st.way.is_empty():
 		B.add_child(Ui.margin(W._note("Клікніть на мапі перше місто маршруту.", Ui.MUTED), 0, 6, 0, 0))
 		_cargo_list(B)
@@ -511,30 +519,46 @@ func _panel_build() -> void:
 	var C: Dictionary = _C
 	_cargo_list(B)
 	# the sums
-	B.add_child(_sect("Рейс"))
+	var whole: bool = st.get("all", false) and st.res.size() > 1
+	B.add_child(_sect("Рейс · весь маршрут" if whole else "Рейс"))
 	var own: bool = st.vid >= 0
-	var fs := W._stat("Заповнення", ("%d%%" % int(C.fill * 100)) if own else "%s т" % Ui.loc(C.tons), "%s т" % Ui.loc(C.tons) if own else "партнер бере будь-яку вагу", "", "bad" if C.get("over") else "")
-	if own:   # the whole width of the tile a bar, filled from the left, the percent in its middle
-		var txt: VBoxContainer = fs.get_child(0)
-		var num: Label = txt.get_child(1)
-		txt.remove_child(num)
-		var bar := FillBar.new()
-		bar.f = C.fill
-		bar.col = Ui.BAD if C.fill > 1 else Ui.ACCENT
-		num.custom_minimum_size = Vector2.ZERO
-		num.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		num.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		num.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		bar.add_child(num)
-		txt.add_child(Ui.margin(bar, 0, 4, 0, 4))
-		txt.move_child(txt.get_child(txt.get_child_count() - 1), 1)
-	var g := W._grid(2, [
-		fs,
-		W._stat("Час", Ui.days(C.t), "з обробкою на складах"),
-		W._stat("Витрати", Ui.usd(C.c), "пальне, екіпаж, збори" if own else "тариф і збори партнера"),
-		W._stat("Оплата в рейсі", Ui.usd(C.rev), "за доставлені цим рейсом", "", "good" if C.rev > C.c else "")], 8)
-	B.add_child(g)
-	if not C.ok:
+	if whole:   # no leg open: the route as a whole
+		var tt := 0.0
+		var cc := 0.0
+		var rv := 0.0
+		var tn := 0.0
+		for R in st.res:
+			tt += R.C.get("t", 0.0)
+			cc += R.C.get("c", 0.0)
+			rv += R.C.get("rev", 0.0)
+			tn = maxf(tn, R.C.get("tons", 0.0))
+		B.add_child(W._grid(2, [W._stat("Вантаж", "%s т" % Ui.loc(tn), "ділянок: %d" % st.res.size()),
+			W._stat("Час", Ui.days(tt), "усі ділянки з обробкою на складах"),
+			W._stat("Витрати", Ui.usd(cc), "усіх ділянок"),
+			W._stat("Оплата", Ui.usd(rv), "за доставлені цим маршрутом", "", "good" if rv > cc else "")], 8))
+	else:
+		var fs := W._stat("Заповнення", ("%d%%" % int(C.fill * 100)) if own else "%s т" % Ui.loc(C.tons), "%s т" % Ui.loc(C.tons) if own else "партнер бере будь-яку вагу", "", "bad" if C.get("over") else "")
+		if own:   # the whole width of the tile a bar, filled from the left, the percent in its middle
+			var txt: VBoxContainer = fs.get_child(0)
+			var num: Label = txt.get_child(1)
+			txt.remove_child(num)
+			var bar := FillBar.new()
+			bar.f = C.fill
+			bar.col = Ui.BAD if C.fill > 1 else Ui.ACCENT
+			num.custom_minimum_size = Vector2.ZERO
+			num.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			num.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			num.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			bar.add_child(num)
+			txt.add_child(Ui.margin(bar, 0, 4, 0, 4))
+			txt.move_child(txt.get_child(txt.get_child_count() - 1), 1)
+		var g := W._grid(2, [
+			fs,
+			W._stat("Час", Ui.days(C.t), "з обробкою на складах"),
+			W._stat("Витрати", Ui.usd(C.c), "пальне, екіпаж, збори" if own else "тариф і збори партнера"),
+			W._stat("Оплата в рейсі", Ui.usd(C.rev), "за доставлені цим рейсом", "", "good" if C.rev > C.c else "")], 8)
+		B.add_child(g)
+	if not C.ok and not whole:
 		B.add_child(Ui.margin(W._icl("alert", C.why, Ui.WARN, 12), 0, 8, 0, 0))
 	if st.res.size() > 1:   # a route of several legs goes once, all its legs together
 		var bs0 := Ui.hbox(8)
