@@ -55,7 +55,7 @@ func test_network_carries_and_pays() -> String:
 	var cash0: float = sim.CO.cash
 	_days(sim, 90)
 	var st: Dictionary = sim.CO.net.stat
-	if st.done < 80:
+	if st.done < 60:   # two trucks of its own and no partners before the second licence
 		return "only %d consignments delivered in 90 days" % st.done
 	if st.fail > st.done * .08:
 		return "%d failed against %d delivered" % [st.fail, st.done]
@@ -79,6 +79,7 @@ func test_runs_round_haul_partner() -> String:
 	if not ClassDB.class_exists("TRWorldGen"):
 		return "no native module"
 	var sim := _game(303)
+	sim.CO.tier = 2   # partner carriers come with the licence of freight
 	var hq: int = sim.CO.hq
 	for k in sim.CO.board.duplicate():
 		sim.net_accept(k)
@@ -154,6 +155,7 @@ func test_line_runs_on_schedule() -> String:
 	if not ClassDB.class_exists("TRWorldGen"):
 		return "no native module"
 	var sim := _game(777)
+	sim.CO.tier = 2   # lines come with the licence of freight
 	var hq: int = sim.CO.hq
 	sim.net_line_add({"kind": "round", "a": hq, "b": -1, "m": "road", "vid": sim.CO.veh[0].id, "back": false, "every": 1, "fill": 0.0, "next": sim.day})
 	for i in 30:
@@ -529,6 +531,7 @@ func test_no_border_without_licence() -> String:
 			sim.co_init(ch.id)
 			sim.co_set_hq(ch.id)
 			sim.net_init()
+			sim.CO.tier = 2   # partners, but not abroad yet
 			tried += 1
 			var home: int = sim.hq_p().cid
 			var towns: Array = sim.PL.filter(func(p): return p.cid == home and p.node != null)
@@ -569,6 +572,7 @@ func test_way_by_road_only_where_a_road_goes() -> String:
 	var checked := 0
 	for seed_value in [777, 4242, 99]:
 		var sim := _game(seed_value)
+		sim.CO.tier = 3   # partners by sea and air: the ways across the water
 		var pairs := []
 		for A in sim.PL:
 			for B in sim.PL:

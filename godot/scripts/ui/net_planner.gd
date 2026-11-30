@@ -240,7 +240,10 @@ func _cars() -> Array:
 		var T: Dictionary = D.VT[v.t]
 		var from := (" · під'їде з %s" % sim.PL[v.loc].name) if v.loc != st.a else ""
 		cars.append([v.id, "%s #%d · %s т%s%s" % [T.n, v.id, Ui.loc(T.cap), (" · стан %.0f%%" % v.cond) if v.cond < 60 else "", from], T.ic])
-	cars.append([-1, "Партнер-перевізник", "handshake"])
+	if sim.net_part_ok(st.m):
+		cars.append([-1, "Партнер-перевізник", "handshake"])
+	elif cars.is_empty():   # no partners yet: nobody to send
+		cars.append([-1, "Немає вільної техніки", LP_T.get(st.m, "truck")])
 	return cars
 
 
@@ -478,7 +481,8 @@ func _panel_build() -> void:
 	LP.pts = [st.a] + st.seq
 	# head
 	B.add_child(_row(Ui.hbox(8, [Ui.icon("road", 18, Ui.FG), W._b("Новий маршрут", 15)]), MapUi._xbtn(cancel)))
-	B.add_child(Ui.margin(Ui.hint("[b]Старт — %s.[/b] Клікайте міста по черзі: де забрати й куди доставити вантаж, останнім — хаб або термінал для решти. Клік на дорозі задає, якою дорогою їхати. Інший транспорт угорі — нова ділянка з останнього міста. Ctrl+Z — крок назад." % A.name, "pin"), 0, 4, 0, 0))
+	B.add_child(Ui.margin(Ui.hint(("[b]Старт — %s.[/b] Клікайте міста по черзі: де забрати й куди доставити вантаж, останнім — хаб або термінал для решти. Клік на дорозі задає, якою дорогою їхати. Інший транспорт угорі — нова ділянка з останнього міста. Ctrl+Z — крок назад." if sim.net_multi_ok() else \
+		"[b]Старт — %s.[/b] Клікайте міста по черзі: де забрати й куди доставити вантаж, останнім — хаб для решти. Клік на дорозі задає, якою дорогою їхати. Ctrl+Z — крок назад.") % A.name, "pin"), 0, 4, 0, 0))
 	# the route's legs (computed above): a run of points of one kind of transport each; a later leg starts where
 	# the one before ends and takes its cargo on
 	A = sim.PL[st.a]
@@ -507,7 +511,10 @@ func _panel_build() -> void:
 			b.add_theme_color_override(k, Ui.ACCENT_INK if on else Ui.FG2)
 		b.add_theme_color_override("icon_disabled_color", Color(Ui.FG2, .35))
 	for q in ms.size():   # no station, port or airport where the next point would start from
-		if not sim.node_ok(ms[q], lt):
+		if ms[q] != "road" and not sim.net_multi_ok():   # other kinds of transport come with the licence
+			mb[q].disabled = true
+			mb[q].tooltip_text = "%s — з ліцензії «%s»" % [MODE_N[ms[q]], D.LIC[3].n]
+		elif not sim.node_ok(ms[q], lt):
 			mb[q].disabled = true
 			mb[q].tooltip_text = "У %s немає %s" % [lt.name, {"rail": "залізничної станції", "sea": "порту", "air": "аеропорту"}.get(ms[q], "дороги")]
 	B.add_child(mseg)
@@ -525,8 +532,10 @@ func _panel_build() -> void:
 		_panel_build())
 	dd.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	B.add_child(dd)
-	if st.vid < 0:   # partners know the market: they keep most of the pay for their part of the way
-		B.add_child(Ui.margin(Ui.hint("[b]Своєї техніки тут немає.[/b] Партнер забирає ≈85% оплати за свою ділянку й бере плату за бронювання: рятує дедлайн, але заробіток — на власній техніці." if cars.size() == 1 else "[b]Партнер.[/b] Забирає ≈85% оплати за свою ділянку й бере плату за бронювання: рятує дедлайн, але заробіток — на власній техніці.", "handshake", Ui.WARN), 0, 6, 0, 0))
+	if st.vid < 0 and not sim.net_part_ok(st.m):   # nobody free and no partners yet
+		B.add_child(Ui.margin(Ui.hint("[b]Вільної техніки немає.[/b] Дочекайтеся, поки повернеться машина, або купіть ще одну в «Автопарку». Партнери-перевізники — з ліцензії «%s»." % D.LIC[2 if st.m == "road" else 3].n, "truck", Ui.WARN), 0, 6, 0, 0))
+	elif st.vid < 0:   # partners know the market: they keep most of the pay for their part of the way
+		B.add_child(Ui.margin(Ui.hint("[b]Своєї техніки тут немає.[/b] Партнер бере за бронювання й тонни: один вантаж коштує більше, ніж платить замовник, повна машина чи потяг багатьох — десь половину. Найбільший заробіток — на власній техніці." if cars.size() == 1 else "[b]Партнер.[/b] Бере за бронювання й тонни: один вантаж коштує більше, ніж платить замовник, повна машина чи потяг багатьох — десь половину. Найбільший заробіток — на власній техніці.", "handshake", Ui.WARN), 0, 6, 0, 0))
 	st.planned = st.way.size() > 0
 	var who1 := B.get_child_count()
 	B.add_child(_sect("Маршрут"))
@@ -618,11 +627,15 @@ func _panel_build() -> void:
 		B.add_child(Ui.margin(bs0, 0, 14, 0, 0))
 		_end(B, keep)
 		return
-	# how often
+	# how often (lines on a schedule come with the licence of freight)
 	B.add_child(_sect("Повторювати"))
-	B.add_child(_seg_eq([[0, "раз"], [1, "щодня"], [2, "2 дн."], [3, "3 дн."], [5, "5 дн."], [7, "тиждень"]], st.every, func(x):
-		st.every = x
-		_panel_build()))
+	if sim.net_lines_ok():
+		B.add_child(_seg_eq([[0, "раз"], [1, "щодня"], [2, "2 дн."], [3, "3 дн."], [5, "5 дн."], [7, "тиждень"]], st.every, func(x):
+			st.every = x
+			_panel_build()))
+	else:
+		st.every = 0
+		B.add_child(Ui.hint("Рейс за розкладом, що повторюється сам, — з ліцензії «%s». Поки що кожен рейс відправляєте вручну." % D.LIC[2].n, "lock", Ui.MUTED))
 	# how full the vehicle must be to leave
 	var own_fill: float = C.fill if own else C.tons / 40.0
 	B.add_child(_sect("Рушати, коли заповнено від"))

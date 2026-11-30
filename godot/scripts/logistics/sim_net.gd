@@ -34,6 +34,8 @@ const NET_PART := ["Закрито", "Частково", "Повністю"]    
 const NET_VT := {"road": "truck", "rail": "train", "sea": "ship", "air": "plane"}
 const NET_EV := {"strike": ["Страйк вантажників", "users"], "crane": ["Зламався кран", "gear"], "congest": ["Затор біля причалу", "anchor"],
 	"customs": ["Митна перевірка", "gavel"]}
+const NET_START_CASH := [7000, 6500, 4000]   # added to the classic start by difficulty: $15 / 10 / 6 thousand
+const NET_EARLY := 30.0        # days of the start when the shippers near the headquarters order more
 const NET_AREA := 2.4          # a hub's area (world units): the towns its rounds go to
 const NET_LATE_MAX := 10.0     # days late after which the shipper takes the cargo away
 
@@ -42,8 +44,13 @@ const NET_LATE_MAX := 10.0     # days late after which the shipper takes the car
 func net_init() -> void:
 	CO.alt = true
 	CO.board = []
-	CO.net = {"uid": 1, "cs": [], "term": {}, "runs": [], "lines": [], "flow": {}, "stat": {"done": 0, "fail": 0, "part_t": 0.0, "part_rev": 0.0}}
+	CO.net = {"uid": 1, "cs": [], "term": {}, "runs": [], "lines": [], "flow": {}, "stat": {"done": 0, "fail": 0, "part_t": 0.0, "part_rev": 0.0}, "d0": day}
 	_T(CO.hq)
+	# a network needs more than one vehicle from the start: rounds of two trucks and a little reserve
+	CO.cash += NET_START_CASH[clampi(diff, 0, 2)]
+	CO.veh.append({"id": CO.uid, "t": "ltruck", "loc": CO.hq, "st": "idle", "cond": 100.0, "km": 0.0})
+	CO.uid += 1
+	CO.staff.driver += 1
 	# a fuller board from the first day: consolidation needs freight
 	var i := 0
 	while i < 60 and CO.board.size() < co_board_max():
@@ -51,6 +58,21 @@ func net_init() -> void:
 		if k != null:
 			CO.board.append(k)
 		i += 1
+
+
+## what the licence opens in the network: own rounds and the warehouse from the start; partner carriers and
+## lines on a schedule with «Вантажні перевезення» (2); other kinds of transport and routes of several of them
+## with «Міжнародні перевезення» (3) — partners first, own trains from the railway licence
+func net_part_ok(m: String = "road") -> bool:
+	return CO.tier >= (2 if m == "road" else 3)
+
+
+func net_lines_ok() -> bool:
+	return CO.tier >= 2
+
+
+func net_multi_ok() -> bool:
+	return CO.tier >= 3
 
 
 func alt() -> bool:
@@ -329,9 +351,12 @@ func net_gen() -> Variant:
 		return null
 	var tw := 0.0
 	var ws := []
+	# the first month: the shippers around the headquarters order much more, and mostly to their neighbours —
+	# freight for the first rounds while the company has two trucks
+	var early := clampf(1.0 - (day - float(CO.net.get("d0", -1e9))) / NET_EARLY, 0, 1)
 	for p in pool:
 		var d := _hub_d(p)
-		var w: float = (sqrt(p.pop) + .15) * (1 + 2.5 * exp(-d * d / 3.0)) * (2.2 if p.type == "cap" else 1.0)
+		var w: float = (sqrt(p.pop) + .15) * (1 + 2.5 * exp(-d * d / 3.0) + early * 8.0 * exp(-d * d / 1.5)) * (2.2 if p.type == "cap" else 1.0)
 		tw += w
 		ws.append(w)
 	var r0 := R.next() * tw
@@ -353,7 +378,7 @@ func net_gen() -> Variant:
 	var w2 := []
 	for p in cand:
 		var d := _hub_d(p)
-		var w: float = (sqrt(p.pop) + .15) * (1 + 1.5 * exp(-d * d / 3.0))
+		var w: float = (sqrt(p.pop) + .15) * (1 + 1.5 * exp(-d * d / 3.0) + early * 6.0 * exp(-d * d / 1.5))
 		t2 += w
 		w2.append(w)
 	var r2 := R.next() * t2
@@ -401,13 +426,23 @@ func net_gen() -> Variant:
 	var pk := (price_k(A.cid) + price_k(B.cid)) / 2
 	var pay := JS.round_js(ref.c * 1.12 * cg.k * pk * (1 + urg * .45) * (1 + risk * .15) * (.8 + CO.rating * .07) * (1 + msk("cco") * .12) * (1.3 if min_r else 1.0) * rnd(.9, 1.1) * (1 + gr * .03))
 	pay *= fast_k()
-	var dl := maxf(1.5, ref.t * (2.6 - urg * .9) + 1.5)
+	var dl := net_dl(ref.t, urg)
 	var k := {"id": CO.uid, "from": A.id, "to": B.id, "cg": cg.id, "tons": tons, "pay": pay, "dlDays": JS.fixed1(dl), "mode": ref.m, "risk": risk,
 		"minR": min_r, "len": 0.0, "exp": day + rint(4, 10), "net": 1, "ref": ref.legs.map(func(L): return L.m)}
 	for L in ref.legs:
 		k.len += L.len
 	CO.uid += 1
 	return k
+
+
+## the deadline of a network order: the shippers know their cargo goes through a terminal — picked up by a
+## round, a day or two in the warehouse, out by the next round — so they give that time on top of the way
+## itself (urgent orders less of it)
+const NET_DL_SLACK := 3.0
+
+
+func net_dl(t: float, urg: float) -> float:
+	return maxf(3.0, t * (2.6 - urg * .9) + 1.5 + NET_DL_SLACK * (1 - urg * .5))
 
 
 ## «Взяти в роботу»: the order becomes a consignment waiting where it is
@@ -476,7 +511,6 @@ func _net_path(from: int, to: int, tons: float, left: float, pay: float) -> Vari
 				nodes[q.id] = true
 	var N: Array = nodes.keys()
 	var own := _own_types()
-	own["_ppl"] = pay / maxf(.05, JS.hypot(A.x - B.x, A.z - B.z) * CO_DU * 1.3)   # what the cargo pays a unit of its way
 	var lam := pay / maxf(1.0, left) * .35
 	var dist := {}
 	var tim := {}
@@ -552,6 +586,8 @@ func _edge(m: String, U: Dictionary, V: Dictionary, tons: float, owns: Dictionar
 	if m == "sea" and U.land == V.land and d < .5:
 		return {}
 	var own: String = owns.get(m, "")
+	if own == "" and not net_part_ok(m):   # no partner carriers yet: only the own fleet's ways
+		return {}
 	var c := 0.0
 	var t := 0.0
 	if own != "":
@@ -561,7 +597,7 @@ func _edge(m: String, U: Dictionary, V: Dictionary, tons: float, owns: Dictionar
 		c = run * minf(1.0, tons / (T.cap * .6))
 	else:
 		t = ln / (D.CH_SPD[m] * spd_k()) + NET_PERIOD[m] * .5
-		c = maxf(owns.get("_ppl", 0.0) * ln * PART_SHARE, ch_cost(m, ln, tons)) + D.CH_BASE[m] * .25
+		c = net_part_price(m, ln, tons, 1, U.cid != V.cid, price_k(U.cid))
 	t += D.HAND[m] * hand_k()
 	var hu := hub_at(V.id) != null
 	if not hu or not n_mod(V.id, m):
@@ -697,6 +733,9 @@ func net_calc(spec: Dictionary) -> Dictionary:
 		return res
 	var m: String = D.VT[v.t].mode if own else spec.m
 	var T: Dictionary = D.VT[v.t] if own else D.VT[NET_VT[m]]
+	if not own and not net_part_ok(m):
+		res.why = "Партнери-перевізники — з ліцензії «%s»" % D.LIC[2 if m == "road" else 3].n
+		return res
 	if own:
 		if v.st != "idle" or (v.get("resv") and v.resv != "net:%d" % spec.get("rid", -9)) or v.loc != stops[0]:
 			res.why = "%s зайнята або стоїть деінде" % T.n
@@ -799,7 +838,7 @@ func net_calc(spec: Dictionary) -> Dictionary:
 				var dep := _part_dep(t, a, b, m)
 				tm = dep - t + r.len / (D.CH_SPD[m] * spd_k())
 				var aboard := ids.filter(func(c): return board[c.id][0] <= i - 1 and board[c.id][1] > i - 1)
-				lc = net_part_fee(m, r.len, aboard, PL[a].cid != PL[b].cid)
+				lc = net_part_fee(m, r.len, aboard, PL[a].cid != PL[b].cid, price_k(PL[a].cid))
 			var cust := 0.0
 			if PL[a].cid != PL[b].cid and (m == "sea" or m == "air"):
 				cust = .3 * (.4 if n_up(a, "bond") else 1.0)
@@ -842,20 +881,38 @@ func net_calc(spec: Dictionary) -> Dictionary:
 	return res
 
 
-const PART_SHARE := .85
-const PART_CAP := {"road": 400.0, "rail": 6000.0, "air": 250.0, "sea": 2000.0}   # what one booking (or run) can take, t   # a partner's cut of what a consignment pays, for the part of its way it carries
+const PART_CAP := {"road": 400.0, "rail": 6000.0, "air": 250.0, "sea": 2000.0}   # what one booking (or run) can take, t
+const PART_K := 2.1     # partners' price over the market rate of a leg: a shipper pays about this for one order
+const PART_E := .3      # many consignments on one booking go cheaper: ×5 — two thirds, ×10 — a half
+const PART_MIN := .45   # …but no cheaper than this
 
 
-## a partner carrier's price for one booking: partners know the market — for every consignment they take most of
-## what the shipper pays, in proportion to the part of its way this leg covers — plus a booking fee. Partners
-## keep the network going where it has no vehicles of its own; the profit is in own vehicles, full ones
-func net_part_fee(m: String, len_: float, cs: Array, border: bool) -> float:
-	var x: float = D.CH_BASE[m] * .25
-	var tons := 0.0
+## a partner carrier's price for one booking of a leg: for every consignment the market price of this leg (the
+## same rate a shipper's order is priced by: a part of the booking fee and the distance by its tonnes) with the
+## partner's margin, cheaper the more consignments share the booking. One consignment by a partner costs more
+## than it pays — it only saves a deadline; ten on one truck or train cost about half of what they bring: a
+## trunk line can run on partners, the pickups and the deliveries are the network's own work
+func net_part_fee(m: String, len_: float, cs: Array, border: bool, pk: float = 1.0) -> float:
+	var base := 0.0
 	for c in cs:
-		x += c.k.pay * PART_SHARE * clampf(len_ / maxf(.05, c.k.get("len", len_)), .15, 1.2)
-		tons += c.k.tons
-	return JS.round_js(maxf(x, ch_cost(m, len_, maxf(.5, tons)) + D.CH_BASE[m] * .25) * (1.1 if border else 1.0))
+		base += _leg_mkt(m, len_, c.k.tons)
+	if cs.is_empty():
+		base = _leg_mkt(m, len_, .5)
+	return JS.round_js(base * PART_K * _part_k(cs.size()) * pk * (1.1 if border else 1.0))
+
+
+## the same for n consignments alike of tons in all (the routing's estimate)
+func net_part_price(m: String, len_: float, tons: float, n: int, border: bool, pk: float = 1.0) -> float:
+	n = maxi(1, n)
+	return JS.round_js(_leg_mkt(m, len_, tons / n) * n * PART_K * _part_k(n) * pk * (1.1 if border else 1.0))
+
+
+func _leg_mkt(m: String, len_: float, tons: float) -> float:
+	return ch_cost(m, len_, maxf(.1, tons)) + D.CH_BASE[m] * .25
+
+
+func _part_k(n: int) -> float:
+	return clampf(JS.pow(maxf(1, n), -PART_E), PART_MIN, 1.0)
 
 
 func _part_dep(t: float, a: int, b: int, m: String) -> float:
@@ -1012,7 +1069,7 @@ func _run_leg(r: Dictionary) -> bool:
 			r.why = "Маршрут перекрито"
 			return false
 		var tm: float = rr.len / (D.CH_SPD[r.m] * spd_k())
-		var fee := net_part_fee(r.m, rr.len, cs, PL[a].cid != PL[b].cid)
+		var fee := net_part_fee(r.m, rr.len, cs, PL[a].cid != PL[b].cid, price_k(PL[a].cid))
 		_npay(fee, "part")
 		r.cost += fee
 		P = {"ok": true, "t": NET_VT[r.m], "n": 1, "vids": [], "lead": 0.0, "leadR": {"p": PackedFloat32Array([rr.p[0], rr.p[1]]), "len": 0.0}, "main": rr,
@@ -1173,7 +1230,9 @@ func _deliver(c: Dictionary, r: Variant) -> void:
 	var value: float = k.tons * cg.val
 	var claim := 0.0
 	if c.dmg > 0:
-		claim = minf(value * minf(1, c.dmg) * .8, k.pay * 3 + 1500)
+		# the pay is cut by the damage, and the shipper claims the rest of the loss — no more than one and a half
+		# of what the order pays (a spoiled lorry of food costs the order and a fine, not a month of revenue)
+		claim = minf(value * minf(1, c.dmg) * .8, k.pay * 1.5)
 		pay *= 1 - minf(.8, c.dmg)
 		if c.dmg > .08:
 			CO.rating = JS.clamp_js(CO.rating - minf(.3, c.dmg * .6), 1, 5)
@@ -1548,6 +1607,8 @@ func net_pick_from(c: Dictionary) -> Array:
 ## a line: a run made again on a schedule. kind "round" (a hub's area) or "trunk" (a → b by m, back optional);
 ## every: days; fill: the least share of the vehicle to go (a consignment that would be late goes anyway)
 func net_line_add(L: Dictionary) -> Dictionary:
+	if L.get("every", 1) > 0 and not net_lines_ok():
+		return _toast("warn", "Лінії — з ліцензії «%s»" % D.LIC[2].n, "Поки що рейси відправляються вручну")
 	L.id = CO.net.uid
 	CO.net.uid += 1
 	L.next = day + 1 if not L.has("next") else L.next
@@ -2231,7 +2292,7 @@ func _net_order(A: Dictionary, B: Dictionary, cg: Dictionary, tons: float, ref: 
 	var risk := JS.clamp_js((co_risk(A.cid) + co_risk(B.cid)) / 2 * cg.get("theft", .7), 0, 2)
 	var pk := (price_k(A.cid) + price_k(B.cid)) / 2
 	var pay := JS.round_js(ref.c * 1.12 * cg.k * pk * (1 + urg * .45) * (1 + risk * .15) * (.8 + CO.rating * .07) * (1 + msk("cco") * .12) * extra * (1 + co_grade() * .03)) * fast_k()
-	var k := {"id": CO.uid, "from": A.id, "to": B.id, "cg": cg.id, "tons": tons, "pay": pay, "dlDays": JS.fixed1(maxf(1.5, ref.t * (2.6 - urg * .9) + 1.5)), "mode": ref.m,
+	var k := {"id": CO.uid, "from": A.id, "to": B.id, "cg": cg.id, "tons": tons, "pay": pay, "dlDays": JS.fixed1(net_dl(ref.t, urg)), "mode": ref.m,
 		"risk": risk, "minR": 0.0, "len": 0.0, "exp": day + rint(5, 12), "net": 1, "ref": ref.legs.map(func(L): return L.m)}
 	for L in ref.legs:
 		k.len += L.len

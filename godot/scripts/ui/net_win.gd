@@ -382,7 +382,9 @@ func sections(body: VBoxContainer) -> void:
 			body.add_child(Windows._lrow("handshake", Ui.vbox(2, [w._place(pid), Windows._note("Ваших вантажів: %d · зберігання дорожче, ніж у своєму хабі" % part[pid])]),
 				Windows._btn("Створити маршрут", "sm", "road", func(): w.net_dialog.emit("route", {"a": p_}))))
 	body.add_child(Windows._sect("Лінії за розкладом"))
-	if CO.net.lines.is_empty():
+	if CO.net.lines.is_empty() and not sim.net_lines_ok():
+		body.add_child(Ui.hint("Лінії за розкладом — з ліцензії «%s». Поки що кожен рейс відправляєте вручну: «Керування терміналом» → «Створити маршрут»." % D.LIC[2].n, "lock", Ui.MUTED))
+	elif CO.net.lines.is_empty():
 		body.add_child(Ui.hint("Ліній ще немає. «Керування терміналом» → «Створити маршрут», обрати, як часто повторювати, — і рейс ходитиме сам.", "refresh"))
 	for L in CO.net.lines:
 		body.add_child(_line_row(L))
@@ -745,9 +747,14 @@ func _carriers(a: int, m: String, partner: bool) -> Array:
 	for v in sim.net_idle_at(a, m):
 		var T: Dictionary = D.VT[v.t]
 		out.append([v.id, "%s #%d · %s т" % [T.n, v.id, Ui.loc(T.cap)], T.ic])
-	if partner:
+	if partner and sim.net_part_ok(m):   # partner carriers come with the licence
 		out.append([-1, "Партнер-перевізник", "handshake"])
 	return out
+
+
+## nobody to send: no free vehicle of the kind here, and partners not open yet
+func _no_carrier(box: VBoxContainer, m: String) -> void:
+	box.add_child(Ui.hint("[b]Вільної техніки немає.[/b] Дочекайтеся, поки повернеться машина, або купіть ще одну в «Автопарку». Партнери-перевізники — з ліцензії «%s»." % D.LIC[2 if m == "road" else 3].n, "truck", Ui.WARN))
 
 
 func _dialog_fill(box: VBoxContainer, st: Dictionary, done: Callable, redraw: Callable) -> void:
@@ -771,7 +778,7 @@ func _dialog_fill(box: VBoxContainer, st: Dictionary, done: Callable, redraw: Ca
 			spec = sim.net_auto_round(st.a, st.vid, st.skip)
 		"trunk":
 			var A: Dictionary = sim.PL[st.a]
-			var ms := ["road", "rail", "sea", "air"].filter(func(m): return sim.node_ok(m, A))
+			var ms := ["road", "rail", "sea", "air"].filter(func(m): return sim.node_ok(m, A) and (m == "road" or sim.net_multi_ok()))
 			if not ms.has(st.m):
 				st.m = "road"
 			box.add_child(field.call("Вид транспорту", Ui.seg(ms.map(func(m): return [m, MODE_N[m]]), st.m, func(x):
@@ -780,6 +787,9 @@ func _dialog_fill(box: VBoxContainer, st: Dictionary, done: Callable, redraw: Ca
 				st.vid = -2
 				redraw.call())))
 			var cars := _carriers(st.a, st.m, true)
+			if cars.is_empty():
+				_no_carrier(box, st.m)
+				return
 			if st.vid == -2 or not cars.any(func(x): return x[0] == st.vid):
 				st.vid = cars[0][0]
 			box.add_child(field.call("Хто везе", Ui.hbox(12, [Dropdown.make(cars, st.vid, func(x):
@@ -810,7 +820,11 @@ func _dialog_fill(box: VBoxContainer, st: Dictionary, done: Callable, redraw: Ca
 			for pid in hubs:
 				for v in sim.net_idle_at(pid, "road"):
 					cars.append([v.id, "%s #%d · з хабу %s" % [D.VT[v.t].n, v.id, _pl(pid)], D.VT[v.t].ic])
-			cars.append([-1, "Партнер-перевізник", "handshake"])
+			if sim.net_part_ok("road"):
+				cars.append([-1, "Партнер-перевізник", "handshake"])
+			if cars.is_empty():
+				_no_carrier(box, "road")
+				return
 			if st.vid == -2 or not cars.any(func(x): return x[0] == st.vid):
 				st.vid = cars[0][0]
 			box.add_child(field.call("Хто забере", Dropdown.make(cars, st.vid, func(x):
@@ -914,7 +928,9 @@ func _dialog_fill(box: VBoxContainer, st: Dictionary, done: Callable, redraw: Ca
 		w._do(res), C.ok)
 	var bs := Ui.hbox(10, [Ui.spacer(), go])
 	box.add_child(Windows._card_rule())
-	if st.kind != "pick":
+	if st.kind != "pick" and not sim.net_lines_ok():
+		box.add_child(Ui.hint("Рейс за розкладом, що повторюється сам, — з ліцензії «%s». Поки що кожен рейс відправляєте вручну." % D.LIC[2].n, "lock", Ui.MUTED))
+	elif st.kind != "pick":
 		var ev := Ui.seg([[1, "щодня"], [2, "2 дн."], [3, "3 дн."], [5, "5 дн."], [7, "тиждень"]], st.every, func(x): st.every = x)
 		var fl := Ui.seg([[0.0, "будь-яке"], [.3, "30%"], [.6, "60%"], [.9, "90%"]], st.fill, func(x): st.fill = x)
 		var mk := Windows._btn("Створити лінію", "sm", "refresh", func():
