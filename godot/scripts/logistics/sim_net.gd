@@ -412,13 +412,22 @@ func net_gen() -> Variant:
 			hi = 2000.0
 	var tons := lo * JS.pow(hi / lo, JS.pow(R.next(), 1.5))
 	tons = JS.fixed1(tons) if tons < 5 else JS.round_js(tons)
-	var cgs := D.CARGO.filter(func(cg): return not cg.get("aid", false) and cg.t[1] >= tons * .5 and cg.t[0] <= tons * 1.5)
-	if cgs.is_empty():
-		return null
-	var cg: Dictionary = pick(cgs)
 	var ref: Variant = net_ref(A, B, tons)
 	if ref == null:
 		return null
+	# by road only: no more volume than the biggest road vehicle of the licence takes (4.7 t of furniture is
+	# 33 m³ — more than a light truck's 30)
+	var vmax := 1e9
+	if ref.legs.all(func(L): return L.m == "road"):
+		vmax = 0.0
+		for t in D.VT:
+			var T: Dictionary = D.VT[t]
+			if T.mode == "road" and T.tier <= maxi(1, CO.tier):
+				vmax = maxf(vmax, T.get("vol", 1e9))
+	var cgs := D.CARGO.filter(func(cg): return not cg.get("aid", false) and cg.t[1] >= tons * .5 and cg.t[0] <= tons * 1.5 and tons * cg.get("v", 3) <= vmax)
+	if cgs.is_empty():
+		return null
+	var cg: Dictionary = pick(cgs)
 	var urg := R.next()
 	var risk := JS.clamp_js((co_risk(A.cid) + co_risk(B.cid)) / 2 * cg.get("theft", .7), 0, 2)
 	var min_r := JS.clamp_js(JS.round_js((CO.rating + rnd(-.4, .5)) * 10) / 10, 2.5, 4.9) if chance(.18) else 0.0
@@ -2272,6 +2281,9 @@ func _gen_sea() -> Variant:
 	# more than partners' ships take: a container ship's load, a bulk carrier's with the global licence
 	var hi: float = 28000.0 if CO.tier >= 7 else 6000.0
 	var tons: float = JS.round_js(2500.0 * JS.pow(hi / 2500.0, JS.pow(R.next(), 1.4)) / 10) * 10
+	# and no more volume than that ship holds (6 000 t of aid is 21 000 m³: more than a container ship's 15 000)
+	var vol: float = D.VT["bulk" if CO.tier >= 7 else "ship"].vol
+	tons = minf(tons, floor(vol / maxf(.1, cargo_i[cid].get("v", 3)) * .95 / 10) * 10)
 	var t: float = r.len / (D.CH_SPD.sea * spd_k()) + D.HAND.sea * hand_k() * 2 + NET_PERIOD.sea * .5
 	var ref := {"c": ch_cost("sea", r.len, tons) + D.CH_BASE.sea * .25, "t": t, "m": "sea", "legs": [{"a": A.id, "b": B.id, "m": "sea", "len": r.len}]}
 	var k: Dictionary = _net_order(A, B, cargo_i[cid], tons, ref, rnd(1.0, 1.15))

@@ -405,7 +405,13 @@ func _cargo_list(B: VBoxContainer) -> void:
 			var i0: int = stops.find(c.at)
 			if i0 >= 0 and i0 < stops.size() - 1 and stops.slice(i0 + 1).has(c.k.to):
 				tag = Ui.pill("не вміщується", "bad", "alert")
-				tag.tooltip_text = W._tip("Не вміщується", "%s т не влазять у машину разом з іншими: оберіть більшу техніку або вимкніть інший вантаж." % Ui.loc(c.k.tons))
+				var vv: Variant = sim._veh(st.vid) if st.vid >= 0 else null
+				var VT_: Dictionary = D.VT[vv.t] if vv != null else {}
+				var cv: float = sim._kv(c.k)
+				if vv != null and (c.k.tons > VT_.cap + 1e-6 or cv > VT_.get("vol", 1e9) + 1e-6):   # too big for this vehicle at all
+					tag.tooltip_text = W._tip("Не вміщується", "%s: %s т і %s м³, а %s бере до %s т і %s м³. Потрібна більша техніка." % [sim.cargo_i[c.k.cg].n, Ui.loc(c.k.tons), Ui.loc(cv), VT_.n.to_lower(), Ui.loc(VT_.cap), Ui.loc(VT_.vol)])
+				else:
+					tag.tooltip_text = W._tip("Не вміщується", "%s т (%s м³) не влазять у машину разом з іншими: оберіть більшу техніку або вимкніть інший вантаж." % [Ui.loc(c.k.tons), Ui.loc(cv)])
 			elif i0 < 0 or i0 == stops.size() - 1:
 				tag = Ui.pill("поза маршрутом", "warn")
 				tag.tooltip_text = W._tip("Поза маршрутом", "Маршрут не проходить через %s, де чекає вантаж: клікніть це місто на мапі." % sim.PL[c.at].name)
