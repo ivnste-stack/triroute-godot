@@ -323,9 +323,9 @@ static func blk(child: Control, border: Color = LINE) -> PanelContainer:
 
 
 ## .hint: an info line with an icon
-static func hint(text: String, ic: String = "info") -> PanelContainer:
+static func hint(text: String, ic: String = "info", col: Color = ACCENT) -> PanelContainer:
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", box(Color(92 / 255.0, 200 / 255.0, 242 / 255.0, .07), Color(92 / 255.0, 200 / 255.0, 242 / 255.0, .22), 1, Vector4(12, 10, 12, 10)))
+	p.add_theme_stylebox_override("panel", box(Color(col, .07), Color(col, .22), 1, Vector4(12, 10, 12, 10)))
 	var l := RichTextLabel.new()
 	l.bbcode_enabled = true
 	l.fit_content = true
@@ -336,7 +336,7 @@ static func hint(text: String, ic: String = "info") -> PanelContainer:
 	l.add_theme_font_override("bold_font", font("body", 600))
 	l.add_theme_color_override("default_color", FG2)
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	p.add_child(hbox(10, [icon(ic, 18, ACCENT), l]))
+	p.add_child(hbox(10, [icon(ic, 18, col), l]))
 	return p
 
 

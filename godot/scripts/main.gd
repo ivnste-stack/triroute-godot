@@ -993,6 +993,7 @@ func _on_world(w: Dictionary) -> void:
 									netp.st.mseq.append(m2)
 									netp._sync()
 									break
+							netp.st.sel = int(_args.get("netsel", "-1"))   # --netsel=K: that leg open
 							netp._panel_build()
 							print("TEST net chain: %s → %s → %s, left %d, legs %d, start %s" % [sm.PL[h0].name, sm.PL[T].name, sm.PL[cg.k.to].name, left.size(), netp._routed().size(), sm.PL[netp.st.a].name])
 					else:

@@ -478,7 +478,7 @@ func _panel_build() -> void:
 	dd.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	B.add_child(dd)
 	if st.vid < 0:   # partners know the market: they keep most of the pay for their part of the way
-		B.add_child(Ui.margin(W._note(("Вільної власної техніки цього виду тут немає. " if cars.size() == 1 else "") + "Партнер забирає ≈85% оплати вантажів за свою ділянку і бере плату за бронювання: це вихід, щоб не зірвати дедлайн, а заробіток — на власній техніці.", Ui.WARN, 12), 0, 4, 0, 0))
+		B.add_child(Ui.margin(Ui.hint("[b]Своєї техніки тут немає.[/b] Партнер забирає ≈85% оплати за свою ділянку й бере плату за бронювання: рятує дедлайн, але заробіток — на власній техніці." if cars.size() == 1 else "[b]Партнер.[/b] Забирає ≈85% оплати за свою ділянку й бере плату за бронювання: рятує дедлайн, але заробіток — на власній техніці.", "handshake", Ui.WARN), 0, 6, 0, 0))
 	st.planned = st.way.size() > 0
 	var who1 := B.get_child_count()
 	B.add_child(_sect("Маршрут"))
