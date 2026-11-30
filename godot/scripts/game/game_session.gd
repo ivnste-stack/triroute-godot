@@ -29,6 +29,9 @@ var choices: Array = []
 
 ## a new company before the headquarters is chosen (coInit with the first suggested capital, as the original)
 var alt := false   # a new game of the alternative balance (SimNet), set before the headquarters is chosen
+var arcade := false   # a new game of «Аркада», set before the country is chosen
+var arc: Arcade = null   # «Аркада» under way: its clock runs instead of the company's
+const ARC_DUR := [0.0, 60000.0, 24000.0, 8000.0]   # ms per day of the arcade at speed 1 / 2 / 3
 
 
 func begin(gen: Object, seed_value: int, states: Array, board: Dictionary, world: Dictionary, diff: int = 1) -> void:
@@ -127,6 +130,12 @@ const DAY_BUDGET_US := 4000   # the part of a frame the day may take
 
 func _process_t(delta: float) -> void:
 	if sim == null:
+		return
+	if arc != null:   # «Аркада»: its own clock, the company's logic stands still
+		if speed > 0 and not hold:
+			var dt := minf(delta * 1000.0, 250.0)
+			anim_t += dt / 1000.0
+			arc.step(dt / ARC_DUR[speed])
 		return
 	if _day != null:   # the day before goes on, even on pause
 		_day_step()

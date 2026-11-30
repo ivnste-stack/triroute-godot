@@ -36,6 +36,8 @@ var inc_base: IncidentLayer
 var inc_top: IncidentLayer
 var net: NetLayer               # the alternative balance: flows, warehouses, cargo waiting
 var fuel: FuelLayer             # the filling stations
+var arc_lo: ArcadeLayer         # «Аркада»: the routes, under the towns' names
+var arc_hi: ArcadeLayer         # «Аркада»: the towns' levels, the hubs, the vehicles
 var vehicles: VehicleLayer
 ## the map as a ball (Globe): the board bent onto a sphere, the open sea round it, the air at its edge
 var _gboard: MeshInstance3D
@@ -114,6 +116,9 @@ func _ready() -> void:
 	fuel = FuelLayer.new()   # the filling stations: under the towns' names
 	fuel.camera = camera
 	cl.add_child(fuel)
+	arc_lo = ArcadeLayer.new()
+	arc_lo.camera = camera
+	cl.add_child(arc_lo)
 	towns = TownLayer.new()
 	towns.camera = camera
 	_tw_vp = _cached(towns, cl)
@@ -129,6 +134,10 @@ func _ready() -> void:
 	vehicles = VehicleLayer.new()
 	vehicles.camera = camera
 	cl.add_child(vehicles)
+	arc_hi = ArcadeLayer.new()
+	arc_hi.camera = camera
+	arc_hi.top = true
+	cl.add_child(arc_hi)
 
 
 ## Starts generating a world; world_ready fires when the map is on screen.
@@ -428,6 +437,9 @@ func set_textures(tx: Dictionary) -> void:
 ## the vector layers, the coastal walls and the settlements of a world (or of the editor's world as it is now)
 func show_layers(lines: Array, board: Dictionary, states: Array, countries: Array, own: PackedByteArray, mwh: Vector2i) -> void:
 	var size := Vector2(mwh.x / 80.0, mwh.y / 80.0)
+	_ovr_args = [lines, board, size, own, mwh]
+	focus_cid = -1
+	TownLayer.only_cid = -1
 	overlay.build(lines, board, size, own, mwh)
 	walls.build(lines, own, mwh)   # coastal side walls: a static 3D mesh
 	walls._mat.set_shader_parameter("haze", _haze_k)
@@ -488,6 +500,65 @@ func set_sel(cid: int) -> void:
 
 
 ## Colours by state, sRGB (the shader works in sRGB like the original).
+## «Аркада»: one country in play — the rest of the world dark, its roads, railways and towns gone (-1: all back)
+var focus_cid := -1
+var _ovr_args := []
+
+
+func focus(cid: int) -> void:
+	focus_cid = cid
+	TownLayer.only_cid = cid
+	towns._content = ""
+	if _ovr_args.size():
+		var b: Dictionary = _ovr_args[1]
+		if cid >= 0:
+			b = b.duplicate()
+			var roads := []
+			for h in b.get("roads", []):
+				for part in _clip(h.p, cid):
+					roads.append({"lv": h.lv, "p": part})
+			b.roads = roads
+			var rails := []
+			for l in b.get("railways", []):
+				rails.append_array(_clip(l, cid))
+			b.railways = rails
+		overlay.build(_ovr_args[0], b, _ovr_args[2], _ovr_args[3], _ovr_args[4])
+	apply_vis()
+
+
+## the runs of a polyline (flat x, z pairs) inside a state
+func _clip(p: Variant, cid: int) -> Array:
+	var pts := PackedVector2Array()
+	if p is PackedVector2Array:
+		pts = p
+	else:
+		for i in range(0, p.size() - 1, 2):
+			pts.append(Vector2(p[i], p[i + 1]))
+	var out := []
+	var cur := PackedFloat32Array()
+	for i in pts.size():
+		var inside := state_at(Vector3(pts[i].x, 0, pts[i].y)) == cid
+		if i > 0 and inside != (state_at(Vector3(pts[i - 1].x, 0, pts[i - 1].y)) == cid):
+			var m := (pts[i - 1] + pts[i]) / 2   # a step over the border: up to its middle
+			cur.append_array([m.x, m.y])
+		if inside:
+			cur.append_array([pts[i].x, pts[i].y])
+		elif cur.size():
+			if cur.size() >= 4:
+				out.append(cur if not (p is PackedVector2Array) else _v2(cur))
+			cur = PackedFloat32Array()
+	if cur.size() >= 4:
+		out.append(cur if not (p is PackedVector2Array) else _v2(cur))
+	return out
+
+
+static func _v2(f: PackedFloat32Array) -> PackedVector2Array:
+	var o := PackedVector2Array()
+	for i in range(0, f.size() - 1, 2):
+		o.append(Vector2(f[i], f[i + 1]))
+	return o
+
+
 func set_colors(cols: Array) -> void:
 	var arr := PackedVector3Array()
 	arr.resize(120)
@@ -597,6 +668,12 @@ func set_mode(m: String) -> void:
 
 ## coColors: the colours of the states for the layer
 func company_colors() -> void:
+	if focus_cid >= 0:   # «Аркада»: its country as it is, the rest of the world in the dark
+		var fc := []
+		for i in world.states.size():
+			fc.append(Color(world.states[i].color) if i == focus_cid else Color(.07, .09, .12))
+		set_colors(fc)
+		return
 	if _session == null or _session.sim == null:
 		return
 	var sim := _session.sim

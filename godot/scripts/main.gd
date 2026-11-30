@@ -19,6 +19,7 @@ var win: WindowPanel
 var wins: Windows
 var toasts: Toasts
 var map_ui: MapUi
+var arc_ui: ArcadeUi   # «Аркада»: its own interface instead of the HUD
 var tips: TipLayer
 var perf_rec: PerfRecorder
 var perf_panel: PerfPanel
@@ -203,6 +204,11 @@ func _ready() -> void:
 	hud.menu_requested.connect(_game_menu)
 	hud.mode_changed.connect(func(m): map.set_mode(m))
 	_ui.add_child(hud)
+	arc_ui = ArcadeUi.new()
+	arc_ui.toast.connect(func(tone, t, d): toasts.push(tone, t, d))
+	arc_ui.menu_requested.connect(_game_menu)
+	arc_ui.over.connect(_arcade_over)
+	_ui.add_child(arc_ui)
 	# the legend of the map layer, over the bottom left corner
 	legend = Legend.new()
 	hud.add_child(legend)
@@ -422,7 +428,8 @@ func _company_dialog(done: Callable = Callable()) -> void:
 		sim.CO.name = n
 		sim.CO.logo = pick.logo
 		sim.CO.col = pick.col
-		_win_tick(true)
+		if session.arc == null:   # the arcade has no windows
+			_win_tick(true)
 		if done.is_valid():
 			done.call()
 	e.text_submitted.connect(func(_t): ok.call())
@@ -470,8 +477,9 @@ func _new_game_dialog() -> void:
 	var mode_txt := func() -> void:
 		mode_note.text = {"classic": "Класичний: замовлення з біржі — окремі рейси від міста до міста.",
 			"mm": "Мультимодальний: на біржі немає поділу на авто, потяги, кораблі й літаки — кожне замовлення ви берете й самі будуєте маршрут з ділянок, обираючи для кожної вид транспорту й конкретну техніку.",
+			"arcade": "Аркада: одна країна, столиця — головний хаб. Замовлення йдуть з міст у хаб і з хабу в місто призначення. Прокладайте маршрути, ставте на них машини й розширюйте хаби, щоб жодне місто не почервоніло від затримок. Міста приєднуються одне за одним, замовлень дедалі більше.",
 			"alt": "Альтернативний баланс — мережа терміналів: вантаж чекає у відправника, ви забираєте його кільцевими рейсами, збираєте на складах хабів і везете магістралями (своєю технікою чи партнерами), консолідуючи багато вантажів в одному рейсі. Хаби мають склад, пропускну здатність, модулі для потягів, суден і літаків; рейси можна поставити на розклад."}.get(_ng.mode, "")
-	c.add_child(field.call("Режим", Ui.seg([["classic", "Класичний"], ["mm", "Мультимодальний (тест)"], ["alt", "Альтернативний баланс"]], _ng.mode, func(v):
+	c.add_child(field.call("Режим", Ui.seg([["classic", "Класичний"], ["mm", "Мультимодальний (тест)"], ["alt", "Альтернативний баланс"], ["arcade", "Аркада"]], _ng.mode, func(v):
 		_ng.mode = v
 		mode_txt.call())))
 	mode_txt.call()
@@ -497,7 +505,7 @@ func _settings() -> void:
 
 
 func in_game() -> bool:
-	return session != null and session.sim != null and hud.visible
+	return session != null and session.sim != null and (hud.visible or arc_ui.visible)
 
 
 ## the language changed: what is drawn by hand is drawn again (the Labels and Buttons translate themselves)
@@ -548,7 +556,7 @@ func open_checks() -> void:
 func _game_menu() -> void:
 	modals.push({"icon": "shield", "eyebrow": "Пауза", "title": "Меню гри", "close": true, "width": 420, "choices": [
 		{"t": "Продовжити", "center": true, "f": func(): pass},
-		{"t": "Зберегти гру", "center": true, "f": func(): _slots(true)},
+		{"t": "Зберегти гру", "center": true, "disabled": session != null and session.arc != null, "f": func(): _slots(true)},
 		{"t": "Завантажити гру", "center": true, "disabled": not SaveSystem.any(), "f": func(): _slots(false)},
 		{"t": "Налаштування", "center": true, "f": _settings},
 		{"t": "Головне меню", "center": true, "f": func():
@@ -656,7 +664,7 @@ func _process(delta: float) -> void:
 		var fo := get_viewport().gui_get_focus_owner()
 		if editor == null:
 			map.camera.left_locked = false   # the left button drags the map everywhere but in the editor's brushes
-		map.camera.keys_on = ((hud != null and hud.visible) or editor != null) and not modals.is_open() and not (fo is LineEdit or fo is TextEdit)
+		map.camera.keys_on = ((hud != null and hud.visible) or (arc_ui != null and arc_ui.visible) or editor != null) and not modals.is_open() and not (fo is LineEdit or fo is TextEdit)
 	if _live_n % 6 == 0 and win.visible and session != null and session.sim != null:
 		Windows.tick_trips(session.sim, get_tree())
 	_pick_process()
@@ -732,6 +740,8 @@ func _on_world(w: Dictionary) -> void:
 		session.sim.CO.mm = true
 	if _ng.mode == "alt" or _args.get("gmode", "") == "alt":   # the alternative balance: the network of terminals (SimNet)
 		session.alt = true
+	if _ng.mode == "arcade" or _args.get("gmode", "") == "arcade":   # «Аркада»: a puzzle of routes in one country
+		session.arcade = true
 	hud.session = session
 	var loaded := _pending != null
 	if loaded:
@@ -747,6 +757,25 @@ func _on_world(w: Dictionary) -> void:
 	if loaded:
 		if _args.has("win"):
 			_toggle_window(_args.win)
+	elif _args.has("company") and session.arcade:   # test: «Аркада» in the biggest country offered, a few days played
+		var big: int = session.choices[0].id
+		var bn := 0
+		for ch in session.choices:
+			var n: int = session.sim.PL.filter(func(p): return p.cid == session.sim.PL[ch.id].cid).size()
+			if n > bn:
+				bn = n
+				big = ch.id
+		_play_arcade(big)
+		modals.clear()
+		var a: Arcade = session.arc
+		if _args.has("arcdays"):   # --arcdays=N: the player of the tests for N days
+			var T: GDScript = load("res://tests/test_arcade.gd")
+			T._play(a, float(_args.arcdays))
+		if _args.has("arcdraw"):   # --arcdraw: a route being drawn
+			arc_ui._draw_start(a.A.hq)
+			arc_ui.draft.append(a.A.towns[1])
+		if _args.has("archover"):   # --archover: the card of a town
+			arc_ui.force_hover = a.A.towns[1]
 	elif _args.has("company"):
 		var hq := int(_args.get("hq", str(session.choices[0].id))) if _args.get("hq", "") != "center" else _central_choice()
 		_play(hq, true)
@@ -1442,16 +1471,24 @@ func _pick_hq() -> void:
 	if not map.camera.clicked.is_connected(_pick_click):
 		map.camera.clicked.connect(_pick_click)
 	var D_ := ["Навчальна складність", "Звичайна складність", "Жорстка складність"]
-	modals.push({"icon": "globe", "eyebrow": D_[clampi(sim.diff, 0, 2)], "title": "Оберіть країну старту",
-		"body": ("У вас [b]%s[/b] і дві вантажні машини. Клікніть на мапі на будь-яку державу: штаб відкриється в її столиці. Наведіть на державу — покажемо, скільки в ній міст, який попит на перевезення й ризики." % Ui.usd(sim.CO.cash + Sim.NET_START_CASH[clampi(sim.diff, 0, 2)])) if session.alt else \
-			("У вас [b]%s[/b] і одна вантажна машина. Клікніть на мапі на будь-яку державу: штаб відкриється в її столиці. Наведіть на державу — покажемо, скільки в ній міст, який попит на перевезення й ризики." % Ui.usd(sim.CO.cash)),
-		"hint": "У [b]малій[/b] державі на 3–4 міста біржа на старті скромна: замовлень менше, поки компанія не вийде за кордон. У [b]великій[/b] — більше міст, довші рейси й більше пропозицій.",
-		"choices": [{"t": "Обрати на мапі", "d": "Камера покаже весь світ", "f": func():
-			var ws: Vector2 = map.camera.world_size
-			map.camera.look_at_point(Vector2(0, .55), ws.x * 1.03)}]})
+	if session.arcade:   # «Аркада»: what the choice means there
+		modals.push({"icon": "globe", "eyebrow": "Аркада", "title": "Оберіть країну",
+			"body": "Клікніть на мапі на будь-яку державу. Решта світу згасне, її столиця стане головним хабом, а міста приєднуватимуться до мережі одне за одним.",
+			"hint": "[b]Мала[/b] держава — коротка гра на кілька міст. [b]Велика[/b] — довга гонка: міст і замовлень дедалі більше.",
+			"choices": [{"t": "Обрати на мапі", "d": "Камера покаже весь світ", "f": func():
+				var ws: Vector2 = map.camera.world_size
+				map.camera.look_at_point(Vector2(0, .55), ws.x * 1.03)}]})
+	else:
+		modals.push({"icon": "globe", "eyebrow": D_[clampi(sim.diff, 0, 2)], "title": "Оберіть країну старту",
+			"body": ("У вас [b]%s[/b] і дві вантажні машини. Клікніть на мапі на будь-яку державу: штаб відкриється в її столиці. Наведіть на державу — покажемо, скільки в ній міст, який попит на перевезення й ризики." % Ui.usd(sim.CO.cash + Sim.NET_START_CASH[clampi(sim.diff, 0, 2)])) if session.alt else \
+				("У вас [b]%s[/b] і одна вантажна машина. Клікніть на мапі на будь-яку державу: штаб відкриється в її столиці. Наведіть на державу — покажемо, скільки в ній міст, який попит на перевезення й ризики." % Ui.usd(sim.CO.cash)),
+			"hint": "У [b]малій[/b] державі на 3–4 міста біржа на старті скромна: замовлень менше, поки компанія не вийде за кордон. У [b]великій[/b] — більше міст, довші рейси й більше пропозицій.",
+			"choices": [{"t": "Обрати на мапі", "d": "Камера покаже весь світ", "f": func():
+				var ws: Vector2 = map.camera.world_size
+				map.camera.look_at_point(Vector2(0, .55), ws.x * 1.03)}]})
 	_pick_bar = Ui.glass(Ui.GLASS_HI, Ui.LINE_HI)
 	_pick_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_pick_bar.add_child(Ui.margin(Ui.hbox(10, [Ui.icon("pin", 16, Ui.ACCENT), Ui.label("Клікніть на державу, щоб відкрити в ній штаб", 13)]), 16, 10))
+	_pick_bar.add_child(Ui.margin(Ui.hbox(10, [Ui.icon("pin", 16, Ui.ACCENT), Ui.label("Клікніть на державу, щоб грати в ній" if session.arcade else "Клікніть на державу, щоб відкрити в ній штаб", 13)]), 16, 10))
 	_ui.add_child(_pick_bar)
 	_pick_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_pick_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 24)
@@ -1580,6 +1617,40 @@ func _pick_click(mp: Vector2) -> void:
 var _tut_hold := false   # a new game: the tutorial waits for the company's name and logo
 
 
+## «Аркада»: the country chosen — the rest of the world goes dark, the capital becomes the main hub, the name
+## and the logo of the company, then the game
+func _play_arcade(pid: int) -> void:
+	var sim := session.sim
+	sim.co_set_hq(pid)
+	session.set_speed(0)
+	session.paused_fr = GameSession.START_FR
+	var a := Arcade.new()
+	a.start(sim, pid)
+	session.arc = a
+	map.attach_session(session)
+	map.fuel.session = null   # no filling stations in the arcade
+	map.vehicles.session = null
+	map.net.session = null
+	map.overlay.set_marks([])
+	map.focus(sim.PL[pid].cid)
+	map_ui.visible = false
+	hud.visible = false
+	arc_ui.start(session, a, map)
+	Music.game()
+	_company_dialog(func(): toasts.push("", "Гра почалась", "Проведіть перший маршрут від хабу %s і поставте на нього машину" % sim.PL[pid].name))
+
+
+## the arcade is over: the reputation is gone, or the money
+func _arcade_over(why: String) -> void:
+	var A: Dictionary = session.arc.A
+	var c := Ui.vbox(10, [Ui.note("Репутацію втрачено: замовники пішли до інших перевізників." if why == "rep" else "Гроші закінчились: компанія банкрут."),
+		Ui.label("Днів: %d · доставлено: %s · зароблено: %s · міст у мережі: %d" % [int(A.t), Ui.grp(A.stat.done), Ui.usd(A.stat.earned), A.towns.size()], 14, Ui.FG)])
+	modals.push({"icon": "flag", "eyebrow": "Аркада", "title": "Гру завершено", "content": c, "width": 520, "choices": [
+		{"t": "Головне меню", "center": true, "f": func():
+			_end_game()
+			_show_menu()}]})
+
+
 func _pick_done(pid: int) -> void:
 	_picking = false
 	for n in [_pick_bar, _pick_tip]:
@@ -1587,6 +1658,9 @@ func _pick_done(pid: int) -> void:
 			n.queue_free()
 	_pick_bar = null
 	_pick_tip = null
+	if session.arcade:
+		_play_arcade(pid)
+		return
 	_tut_hold = true   # the tutorial starts once the company has its name
 	_play(pid, false)
 	_tut_hold = false
@@ -2075,6 +2149,10 @@ func _editor_done(e: Dictionary) -> void:
 
 
 func _end_game() -> void:
+	if arc_ui.visible or (session != null and session.arc != null):
+		arc_ui.stop()
+		map.focus(-1)
+		map.towns.sim = null
 	tutorial.visible = false
 	tutorial.i = -1
 	if planner.on:
@@ -2149,7 +2227,7 @@ func _unhandled_key_input(e: InputEvent) -> void:
 				_toggle_window("")
 			elif map_ui.insp_open():
 				map_ui.close_insp()
-			elif session != null and hud.visible and not modals.is_open():
+			elif session != null and (hud.visible or arc_ui.visible) and not modals.is_open() and not arc_ui.drawing:
 				_game_menu()
 
 

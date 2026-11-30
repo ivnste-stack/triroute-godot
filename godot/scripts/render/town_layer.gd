@@ -36,6 +36,7 @@ var countries: Array = []      # world countries (capital position in texture pi
 var cps: Array = []            # border checkpoints
 var mwh := Vector2(1800, 1200)
 var sim: Sim = null            # the company (hubs on the labels), optional
+static var only_cid := -1      # «Аркада»: only the towns of this country (-1: all)
 var dpr := 1.0
 var host: SubViewport          # the buffer this is drawn into, refreshed only when it changes
 var _key := ""
@@ -186,7 +187,7 @@ func _process(_delta: float) -> void:
 func _process_t(_delta: float) -> void:
 	if camera == null or towns.is_empty() or _lay == null:
 		return
-	var ck := "%.2f|%d|%s" % [dpr, MapVis.ver, I18n.lang()]
+	var ck := "%.2f|%d|%s|%d" % [dpr, MapVis.ver, I18n.lang(), only_cid]
 	if sim != null:
 		ck += "|%d|%d|%s" % [sim.CO.get("hq", -1), sim.me, sim.CO.get("hubs", []).map(func(h): return [h.pid, h.lvl, h.get("rent", false)])]
 	if ck != _content:
@@ -283,7 +284,7 @@ func _rebuild() -> void:
 		var uv := Rect2(o.x / ATLAS_W, o.y / H, ceilf(b.size.x) / ATLAS_W, ceilf(b.size.y) / H)
 		var bb := Rect2(b.position, Vector2(ceilf(b.size.x), ceilf(b.size.y)))
 		if pc[3] >= 0:
-			if MapVis.vis("cp"):
+			if MapVis.vis("cp") and only_cid < 0:   # no borders to cross in the arcade
 				_lay.set_point_picture(pc[3], CP_SIZES[pc[3]], bb, uv)
 			else:
 				_lay.set_point_picture(pc[3], CP_SIZES[pc[3]], Rect2(), Rect2())
@@ -295,6 +296,15 @@ func _rebuild() -> void:
 		if not MapVis.vis("s_town" if t == "town" or t == "vil" else "s_city"):
 			_lay.set_instance(_i_mk[pid], Rect2(), Rect2())
 			_lay.set_instance(_i_lb[pid], Rect2(), Rect2())
+	if only_cid >= 0:   # «Аркада»: the other countries are out of play
+		for pid in _order:
+			if towns[pid].cid != only_cid:
+				_lay.set_instance(_i_mk[pid], Rect2(), Rect2())
+				_lay.set_instance(_i_lb[pid], Rect2(), Rect2())
+		for k in _chips.size():
+			if _chips[k].cid != only_cid:
+				_lay.set_instance(base + k * 2, Rect2(), Rect2())
+				_lay.set_instance(base + k * 2 + 1, Rect2(), Rect2())
 	if not MapVis.vis("s_city"):
 		for k in _chips.size():
 			_lay.set_instance(base + k * 2, Rect2(), Rect2())
