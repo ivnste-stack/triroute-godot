@@ -954,15 +954,15 @@ func _on_world(w: Dictionary) -> void:
 								break
 					if _args.has("netchain"):   # test: a route of two legs — to a hub between, then on to the cargo's town
 						var h0: int = sm.CO.hq
+						sm.CO.tier = maxi(sm.CO.tier, 4)   # abroad too: a station or an airport within reach
 						var cg: Variant = null
 						var T := -1
 						for c in sm.CO.net.cs:
 							var X: Dictionary = sm.PL[c.k.to]
-							if X.id == h0 or X.cid != sm.PL[h0].cid:
+							if X.id == h0:
 								continue
 							for p in sm.PL:
-								var dH: float = Vector2(sm.PL[h0].x - X.x, sm.PL[h0].z - X.z).length()
-								if p.id != h0 and p.id != X.id and p.cid == X.cid and Vector2(p.x - X.x, p.z - X.z).length() < dH * .6 and sm.co_route("road", h0, p.id) != null and sm.co_route("road", p.id, X.id) != null:
+								if p.id != h0 and p.id != X.id and (p.rail or p.air) and sm.co_route("road", h0, p.id) != null:
 									cg = c
 									T = p.id
 									break
@@ -985,11 +985,15 @@ func _on_world(w: Dictionary) -> void:
 							for row in netp._C.get("rows", []):
 								if not row.dest and row.off == netp._spec.stops.size() - 1:
 									left.append(row.c.id)
-							netp._next_leg(left)
-							netp.st.seq = [cg.k.to]
-							netp._sync()
+							var m2 := "rail" if sm.PL[T].rail else "air"
+							netp._switch_mode(m2)   # the next tab: its leg starts where the trucks leave the cargo
+							for q in sm.PL:   # on by rail (or air) to a station (an airport)
+								if sm.node_ok(m2, q) and q.id != T and sm.co_route(m2, T, q.id) != null:
+									netp.st.seq = [q.id]
+									netp._sync()
+									break
 							netp._panel_build()
-							print("TEST net chain: %s → %s → %s, left %d, legs %d" % [sm.PL[h0].name, sm.PL[T].name, sm.PL[cg.k.to].name, left.size(), netp.st.chain.size() + 1])
+							print("TEST net chain: %s → %s → %s, left %d, legs %d, start %s" % [sm.PL[h0].name, sm.PL[T].name, sm.PL[cg.k.to].name, left.size(), netp._routed().size(), sm.PL[netp.st.a].name])
 					else:
 						_net_dialog(String(_args.netdlg), ta)
 				_:
