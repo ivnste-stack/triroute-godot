@@ -69,7 +69,6 @@ func build(lines: Array, board: Dictionary, size: Vector2, own: PackedByteArray,
 	var cm := LineLayer.build_geometry(coast)
 	_layer("coast_glow", 20, cm, _c(150, 220, 245, .22), 3.2)
 	_layer("coast", 21, cm, _c(5, 12, 20, .92), 1.3)
-	_layer("borders", 22, LineLayer.build_geometry(borders), _c(6, 10, 14, .9), 1.25)
 	# the grid: finer levels first, a line of the next coarser level is not drawn again
 	for k in [3, 2, 1, 0]:
 		var st: float = GRID[k][0]
@@ -89,6 +88,8 @@ func build(lines: Array, board: Dictionary, size: Vector2, own: PackedByteArray,
 				segs.append(PackedVector2Array([Vector2(-hx, -hz + i * st), Vector2(hx, -hz + i * st)]))
 		var L := _layer("grid%d" % k, 30 + (3 - k), LineLayer.build_geometry(segs, false), GRID[k][2], GRID[k][1])
 		_grid.append([k, L])
+	# the state borders over the grid: where a border runs along a grid line the grid hid it (a broken line)
+	_layer("borders", 34, LineLayer.build_geometry(borders), _c(6, 10, 14, .9), 1.25)
 	# railways, roads, motorways (drawLogistics)
 	var rails: Array = board.get("railways", [])
 	var rm := LineLayer.build_geometry(rails)

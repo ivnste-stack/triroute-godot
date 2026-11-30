@@ -132,7 +132,7 @@ vec3 triCol(vec2 q, float bd, float hatch, vec2 puv, out float land) {
 	if (focus_on && !edit_on) {   // out of play: dark by the pixel's own state; in play: its colour, whatever the triangle's
 		uint pid = idAt(puv);
 		if (!inPlay(pid)) {
-			L = vec3(.07, .09, .12);
+			L = vec3(.1, .12, .15);
 		} else if (!inPlay(id)) {
 			L = cc(pid);
 		}
@@ -226,9 +226,6 @@ void fragment() {
 		float px = max(fwidth(bd), 1e-4);
 		float lw = max(.75, px * .62);
 		float halo = (1. - smoothstep(lw, lw + px * 2.5 + 1.2, bl)) * .25;
-		if (focus_on && !edit_on && !inPlay(idAt(uv))) {
-			halo = 0.;   // the dark land: no borders between its states
-		}
 		c = mix(c, c * .72, halo * land);
 		// ---- board grid shimmer on the water
 		c += vec3(.6, .8, 1.) * g1 * .03 * (1. - land * .75) + vec3(.6, .8, 1.) * g2 * .05 * (1. - land * .6);
