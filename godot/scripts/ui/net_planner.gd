@@ -142,6 +142,9 @@ func _calc_legs() -> void:
 		st.vid = _cfg(0).vid
 		st.av = _cfg(0).av
 		st.future = []
+		var v: Variant = _veh0()
+		if v != null and v.loc != st.a0 and not _loads_at(st.a0):   # as _leg_spec will do: straight from its town
+			st.a_show = v.loc
 		return
 	if st.sel < 0 or st.sel >= legs.size():
 		st.sel = legs.size() - 1
@@ -155,7 +158,7 @@ func _calc_legs() -> void:
 	_C = R.C
 	st.auto_end = _spec.get("auto_end", -1)
 	var sh: int = _spec.get("pre", 0)   # a vehicle driving there first (+1) or standing at the first stop (−1)
-	st.a_show = _spec.get("from", R.a) if _spec.get("pre", 0) == 0 else R.a   # the town the vehicle starts from
+	st.a_show = _spec.get("from", R.a) if _spec.get("pre", 0) <= 0 else R.a   # the town the vehicle starts from
 	st.hide0 = _spec.get("pre", 0) == -1
 	for row in _C.get("rows", []):
 		for e in [[row.on - sh, 0], [row.off - sh, 1]]:
@@ -164,6 +167,21 @@ func _calc_legs() -> void:
 			if not st.cnt.has(e[0]):
 				st.cnt[e[0]] = [0, 0]
 			st.cnt[e[0]][e[1]] += 1
+
+
+## the vehicle the empty route would send: the one chosen, or the first the panel offers
+func _veh0() -> Variant:
+	var vid: int = st.vid
+	if vid == -2:
+		var cs := _cars()
+		vid = cs[0][0] if cs.size() else -1
+	return sim._veh(vid) if vid >= 0 else null
+
+
+## some cargo switched on for this route waits in this town
+func _loads_at(pid: int) -> bool:
+	var sk := _skip_eff()
+	return sim.CO.net.cs.any(func(c): return c.at == pid and c.run < 0 and c.st != "move" and c.st != "done" and not sk.has(c.id))
 
 
 ## «✕» on a leg: its points go (the legs after it then start from the town before it)
@@ -455,14 +473,14 @@ func _panel_build() -> void:
 		c.queue_free()
 	var B := _body
 	var CO := sim.CO
-	var A: Dictionary = sim.PL[st.a]
+	_calc_legs()   # the legs first: the head names the town the vehicle starts from
+	var A: Dictionary = sim.PL[st.a_show]
 	LP.pts = [st.a] + st.seq
 	# head
 	B.add_child(_row(Ui.hbox(8, [Ui.icon("road", 18, Ui.FG), W._b("Новий маршрут", 15)]), MapUi._xbtn(cancel)))
 	B.add_child(Ui.margin(Ui.hint("[b]Старт — %s.[/b] Клікайте міста по черзі: де забрати й куди доставити вантаж, останнім — хаб або термінал для решти. Клік на дорозі задає, якою дорогою їхати. Інший транспорт угорі — нова ділянка з останнього міста. Ctrl+Z — крок назад." % A.name, "pin"), 0, 4, 0, 0))
-	# the route's legs: a run of points of one kind of transport each (computed first: a later leg starts where
-	# the one before ends and takes its cargo on)
-	_calc_legs()
+	# the route's legs (computed above): a run of points of one kind of transport each; a later leg starts where
+	# the one before ends and takes its cargo on
 	A = sim.PL[st.a]
 	var routed := _routed()
 	if st.future.size():
@@ -755,6 +773,8 @@ func _draw_route() -> void:
 				_poly(n, p0, Color(LP_C[lm], a_), 3)
 	# points after the last town: drawn, not driven yet
 	var prev: Variant = _last_town()
+	if not st.seq.any(func(q): return not Sim.lp_is_w(q)):   # no town clicked yet: from where the vehicle starts
+		prev = st.get("a_show", st.a0)
 	var k0: int = st.seq.size() - st.tail.size()
 	for i in st.tail.size():
 		var q: Variant = st.tail[i]
@@ -765,7 +785,7 @@ func _draw_route() -> void:
 		prev = q
 	# the preview: from the last point clicked, by the transport of the next segment
 	var m: String = st.nm
-	var last: Variant = st.seq.back() if st.seq.size() else st.a0
+	var last: Variant = st.seq.back() if st.seq.size() else st.get("a_show", st.a0)
 	var mp := get_viewport().get_mouse_position()
 	if get_viewport().gui_get_hovered_control() == null:   # the way to what is under the pointer: a town or a road point
 		var t: Variant = city_at(mp, 22)
