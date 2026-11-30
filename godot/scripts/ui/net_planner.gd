@@ -438,7 +438,7 @@ func _panel_build() -> void:
 	LP.pts = [st.a] + st.seq
 	# head
 	B.add_child(_row(Ui.hbox(8, [Ui.icon("road", 18, Ui.FG), W._b("Новий маршрут", 15)]), MapUi._xbtn(cancel)))
-	B.add_child(Ui.margin(W._note("Старт — %s. Клікайте на мапі міста по черзі: куди доставити й де забрати вантаж. Останнім — хаб чи термінал, куди машина повезе решту. Клік на дорозі між містами — точка, через яку поїде рейс: так обирається своя дорога. Ctrl+Z прибирає останню точку." % A.name), 0, 4, 0, 0))
+	B.add_child(Ui.margin(Ui.hint("[b]Старт — %s.[/b] Клікайте міста по черзі: де забрати й куди доставити вантаж, останнім — хаб або термінал для решти. Клік на дорозі задає, якою дорогою їхати. Інший транспорт угорі — нова ділянка з останнього міста. Ctrl+Z — крок назад." % A.name, "pin"), 0, 4, 0, 0))
 	# the route's legs: a run of points of one kind of transport each (computed first: a later leg starts where
 	# the one before ends and takes its cargo on)
 	_calc_legs()
