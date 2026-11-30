@@ -438,8 +438,8 @@ func set_textures(tx: Dictionary) -> void:
 func show_layers(lines: Array, board: Dictionary, states: Array, countries: Array, own: PackedByteArray, mwh: Vector2i) -> void:
 	var size := Vector2(mwh.x / 80.0, mwh.y / 80.0)
 	_ovr_args = [lines, board, size, own, mwh]
-	focus_cid = -1
-	TownLayer.only_cid = -1
+	focus_cids = {}
+	TownLayer.only_cids = {}
 	overlay.build(lines, board, size, own, mwh)
 	walls.build(lines, own, mwh)   # coastal side walls: a static 3D mesh
 	walls._mat.set_shader_parameter("haze", _haze_k)
@@ -500,34 +500,46 @@ func set_sel(cid: int) -> void:
 
 
 ## Colours by state, sRGB (the shader works in sRGB like the original).
-## «Аркада»: one country in play — the rest of the world dark, its roads, railways and towns gone (-1: all back)
-var focus_cid := -1
+## the part of the world in play — the rest dark, its roads, railways and towns gone: «Аркада» (one country)
+## and the licence of the company (its country, its land; all of it from the sea licence). Empty: the whole world
+var focus_cids := {}
 var _ovr_args := []
 
 
 func focus(cid: int) -> void:
-	focus_cid = cid
-	TownLayer.only_cid = cid
+	focus_set({cid: true} if cid >= 0 else {})
+
+
+func focus_set(cids: Dictionary) -> void:
+	if cids.keys() == focus_cids.keys() and _ovr_args.size():
+		return
+	focus_cids = cids.duplicate()
+	TownLayer.only_cids = focus_cids
 	towns._content = ""
 	if _ovr_args.size():
 		var b: Dictionary = _ovr_args[1]
-		if cid >= 0:
+		if focus_cids.size():
 			b = b.duplicate()
 			var roads := []
 			for h in b.get("roads", []):
-				for part in _clip(h.p, cid):
+				for part in _clip(h.p, focus_cids):
 					roads.append({"lv": h.lv, "p": part})
 			b.roads = roads
 			var rails := []
 			for l in b.get("railways", []):
-				rails.append_array(_clip(l, cid))
+				rails.append_array(_clip(l, focus_cids))
 			b.railways = rails
 		overlay.build(_ovr_args[0], b, _ovr_args[2], _ovr_args[3], _ovr_args[4])
+		if _session != null and _session.sim != null and _session.sim.road_rules and _session.arc == null:
+			var segs: Array = _session.sim.road_mark_segs()   # the toll motorways and bans again, of the part in play
+			if focus_cids.size():
+				segs = segs.filter(func(q): return focus_cids.has(state_at(Vector3((q[0] + q[2]) / 2, 0, (q[1] + q[3]) / 2))))
+			overlay.set_marks(segs)
 	apply_vis()
 
 
 ## the runs of a polyline (flat x, z pairs) inside a state
-func _clip(p: Variant, cid: int) -> Array:
+func _clip(p: Variant, cids: Dictionary) -> Array:
 	var pts := PackedVector2Array()
 	if p is PackedVector2Array:
 		pts = p
@@ -537,8 +549,8 @@ func _clip(p: Variant, cid: int) -> Array:
 	var out := []
 	var cur := PackedFloat32Array()
 	for i in pts.size():
-		var inside := state_at(Vector3(pts[i].x, 0, pts[i].y)) == cid
-		if i > 0 and inside != (state_at(Vector3(pts[i - 1].x, 0, pts[i - 1].y)) == cid):
+		var inside := cids.has(state_at(Vector3(pts[i].x, 0, pts[i].y)))
+		if i > 0 and inside != cids.has(state_at(Vector3(pts[i - 1].x, 0, pts[i - 1].y))):
 			var m := (pts[i - 1] + pts[i]) / 2   # a step over the border: up to its middle
 			cur.append_array([m.x, m.y])
 		if inside:
@@ -560,6 +572,11 @@ static func _v2(f: PackedFloat32Array) -> PackedVector2Array:
 
 
 func set_colors(cols: Array) -> void:
+	if focus_cids.size():   # out of play: dark, whatever the layer
+		cols = cols.duplicate()
+		for i in cols.size():
+			if not focus_cids.has(i):
+				cols[i] = Color(.07, .09, .12)
 	var arr := PackedVector3Array()
 	arr.resize(120)
 	for i in mini(cols.size(), 120):
@@ -668,12 +685,6 @@ func set_mode(m: String) -> void:
 
 ## coColors: the colours of the states for the layer
 func company_colors() -> void:
-	if focus_cid >= 0:   # «Аркада»: its country as it is, the rest of the world in the dark
-		var fc := []
-		for i in world.states.size():
-			fc.append(Color(world.states[i].color) if i == focus_cid else Color(.07, .09, .12))
-		set_colors(fc)
-		return
 	if _session == null or _session.sim == null:
 		return
 	var sim := _session.sim

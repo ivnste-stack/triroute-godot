@@ -29,7 +29,7 @@ func _process(_delta: float) -> void:
 			queue_redraw()
 		return
 	var sim := session.sim
-	var k := "%d|%s|%s|%s" % [MapVis.ver, camera.global_transform, size, marked.keys()]
+	var k := "%d|%s|%s|%s|%s" % [MapVis.ver, camera.global_transform, size, marked.keys(), TownLayer.only_cids.keys()]
 	if k != _key:
 		_key = k
 		queue_redraw()
@@ -58,6 +58,8 @@ func _draw() -> void:
 	for i in sim.fst.size():
 		var f: Dictionary = sim.fst[i]
 		if f.get("town", false):   # a town's station is on its name plate (TownLayer)
+			continue
+		if TownLayer.only_cids.size() and not TownLayer.only_cids.has(f.cid):   # out of the licence: dark
 			continue
 		var q: Variant = _P(f.x, f.z)
 		if q == null or not R.has_point(q):

@@ -781,6 +781,9 @@ func _on_world(w: Dictionary) -> void:
 	elif _args.has("company"):
 		var hq := int(_args.get("hq", str(session.choices[0].id))) if _args.get("hq", "") != "center" else _central_choice()
 		_play(hq, true)
+		if _args.has("tier"):   # test: the company with this licence (what the map opens)
+			session.sim.CO.tier = int(_args.tier)
+			_licence_view()
 		if _args.has("demo"):
 			session.demo_fleet()
 			map.company_colors()
@@ -1626,6 +1629,20 @@ func _pick_click(mp: Vector2) -> void:
 var _tut_hold := false   # a new game: the tutorial waits for the company's name and logo
 
 
+## the part of the world the licence opens lit, the rest dark like in the arcade: the country of the
+## headquarters (its towns, roads and railways only), then its land, then — from the sea licence — the world
+func _licence_view() -> void:
+	if session == null or session.sim == null or session.arc != null:
+		return
+	var sim := session.sim
+	var cids := {}
+	if sim.CO.get("tier", 1) < 5:
+		for p in sim.PL:
+			if sim.co_scope(p):
+				cids[p.cid] = true
+	map.focus_set(cids)
+
+
 ## «Аркада»: the country chosen — the rest of the world goes dark, the capital becomes the main hub, the name
 ## and the logo of the company, then the game
 func _play_arcade(pid: int) -> void:
@@ -1693,6 +1710,8 @@ func _play(hq: int, auto_decisions: bool, loaded: bool = false) -> void:
 	session.set_speed(0)
 	map.attach_session(session)
 	map.overlay.set_marks(session.sim.road_mark_segs() if session.sim.road_rules else [])   # toll motorways, bans
+	_licence_view()
+	session.day_passed.connect(func(_d): _licence_view())   # a licence bought, a test that changed it
 	map.apply_vis()
 	wins = Windows.new(session.sim)
 	wins.acted.connect(_on_act)
@@ -1912,6 +1931,7 @@ func _restore_scroll(v: int) -> void:
 ## the result of an action in a window: a toast (a dialog for a new licence), then the window again
 func _on_act(res: Dictionary) -> void:
 	if res.get("lic"):
+		_licence_view()
 		modals.push({"icon": "doc", "tone": "good", "eyebrow": "Нова ліцензія", "title": res.t, "body": res.d, "close": true,
 			"choices": [{"t": "Чудово", "f": func(): pass}]})
 	elif res.get("t", "") != "":
