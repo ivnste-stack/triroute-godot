@@ -226,6 +226,9 @@ void fragment() {
 		float px = max(fwidth(bd), 1e-4);
 		float lw = max(.75, px * .62);
 		float halo = (1. - smoothstep(lw, lw + px * 2.5 + 1.2, bl)) * .25;
+		if (focus_on && !edit_on && !inPlay(idAt(uv))) {
+			halo = 0.;   // the dark land: no borders between its states
+		}
 		c = mix(c, c * .72, halo * land);
 		// ---- board grid shimmer on the water
 		c += vec3(.6, .8, 1.) * g1 * .03 * (1. - land * .75) + vec3(.6, .8, 1.) * g2 * .05 * (1. - land * .6);
