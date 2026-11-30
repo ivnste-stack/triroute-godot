@@ -75,7 +75,7 @@ func _panel_build() -> void:
 		c.queue_free()
 	var B := _body
 	B.add_child(_row(Ui.hbox(8, [Ui.icon("ruler" if Icons.has("ruler") else "road", 18, Ui.FG), W._b("Виміряти відстань", 15)]), MapUi._xbtn(cancel)))
-	B.add_child(Ui.margin(W._note("Клікайте на мапі місто або будь-яке місце на дорозі: кожна наступна точка — ще одна ділянка. Ctrl+Z прибирає останню точку, Esc закриває."), 0, 4, 0, 10))
+	B.add_child(Ui.margin(Ui.hint("Клікайте на мапі місто або будь-яке місце на дорозі: кожна наступна точка — ще одна ділянка. Ctrl+Z прибирає останню точку, Esc закриває.", "ruler"), 0, 4, 0, 10))
 	# the vehicle
 	var opts := []
 	for t in D.VT:
@@ -156,9 +156,9 @@ func _panel_build() -> void:
 		var col := Ui.WARN if total * D.KM > rng else Ui.FG2
 		B.add_child(Ui.margin(W._icl("fuel", "Бак %s л: вистачить на %s · заправок на шляху: %d" % [Ui.grp(sim.tank(vt)), Ui.km(rng / D.KM), ns], col, 12), 0, 8, 0, 0))
 		if total * D.KM > rng:
-			B.add_child(W._note("На одному баку не доїхати: у маршруті рейсу додайте зупинку на заправці.", Ui.WARN, 12))
+			B.add_child(Ui.margin(Ui.hint("На одному баку не доїхати: у маршруті рейсу додайте зупинку на заправці.", "fuel", Ui.WARN), 0, 6, 0, 0))
 	if gap:
-		B.add_child(Ui.margin(W._note("Між деякими точками немає колії: ці ділянки не враховано." if m == "rail" else "Між деякими точками немає дороги: ці ділянки не враховано.", Ui.WARN, 12), 0, 6, 0, 0))
+		B.add_child(Ui.margin(Ui.hint("Між деякими точками немає колії: ці ділянки не враховано." if m == "rail" else "Між деякими точками немає дороги: ці ділянки не враховано.", "alert", Ui.WARN), 0, 6, 0, 0))
 	B.add_child(Ui.margin(W._btn("Очистити", "sm", "trash", func():
 		pts = []
 		_panel_build()), 0, 12, 0, 0))

@@ -221,7 +221,7 @@ func _build() -> void:
 	B.add_child(Ui.hbox(8, [t, MapUi._xbtn(close)]))
 	B.add_child(Ui.margin(W._note("%s%s · %s, %s т · до %s" % [T.n, (" ×%d" % j.n) if j.get("n", 1) > 1 else "", cg.n, Ui.loc(j.k.tons), dest.name]), 0, 4, 0, 0))
 	var legend: String = "червоні кола — пірати, сині — шторми" if m == "sea" else ("червоні кола — бандити, сині — негода; з «Оминати небезпеку» маршрут обходить і перекриті дороги" if m == "road" else "сині кола — негода; закрите небо літак обходить сам")
-	B.add_child(Ui.margin(W._note("Клікайте %s — точки нового курсу. Пунктир — поточний курс; %s." % [N.where, legend]), 0, 8, 0, 0))
+	B.add_child(Ui.margin(Ui.hint("Клікайте %s — точки нового курсу. Пунктир — поточний курс; %s." % [N.where, legend], "pin"), 0, 8, 0, 0))
 	var pv := Ui.vbox(4)
 	for i in pts.size():
 		var q: Dictionary = pts[i]

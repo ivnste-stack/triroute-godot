@@ -1331,7 +1331,7 @@ func _fleet(body: VBoxContainer) -> void:
 	var left := Ui.vbox(6, [Ui.lbl("Обслуговування"), mseg])
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_child(Ui.hbox(12, [left, Ui.vbox(6, [Ui.lbl("Нова техніка прибуває в"), dd])]))
-	body.add_child(_note("Економне: дешевше утримання, але техніка зношується швидше й частіше ламається. Преміальне — навпаки."))
+	body.add_child(Ui.hint("Економне: дешевше утримання, але техніка зношується швидше й частіше ламається. Преміальне — навпаки.", "gear"))
 	body.add_child(_mode_seg("ffl", func(m): return CO.veh.size() if m == "all" else by_m.get(m, 0)))
 	body.add_child(_sect("Ваша техніка"))
 	var ST := {"idle": ["Вільна", "good"], "trip": ["У рейсі", "acc"], "tender": ["Тендер", "warn"]}
@@ -1596,7 +1596,7 @@ func country_hub_list(cid: int, done: Callable) -> Control:
 					_do(sim.act_hub(pid, true)), CO.cash >= dep,
 					_tip("Орендувати хаб", "Застава, далі щомісячна оренда ≈ %s. Розширити можна лише до 2 рівня." % Ui.usd(sim.hub_rent_m({"pid": pid, "lvl": 1, "rent": 1}))))])])
 	v.add_child(_table_rows(rows, [["", 0, false], ["", 70, false], ["", 280, true]]))
-	var sc := ScrollContainer.new()
+	var sc := SmoothScroll.new()
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	sc.custom_minimum_size = Vector2(660, mini(rows.size() * 58 + 10, 520))
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1640,7 +1640,7 @@ func _staff(body: VBoxContainer) -> void:
 	wl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_child(_blk(Ui.vbox(8, [Ui.hbox(8, [wl, wv]), sl, _note("Нижче 100% — економія, але падає дух і ростуть аварії. Вище — дорожче, зате надійно.")])))
 	body.add_child(_sect("Працівники"))
-	body.add_child(_note("Як і менеджерів, людей обираєте з кандидатів ринку праці: досвідчені дорожче коштують при наймі, зате з ними менше аварій і пошкоджень вантажу. Кандидатів стільки, скільки людей цього місяця шукає роботу."))
+	body.add_child(Ui.hint("Як і менеджерів, людей обираєте з кандидатів ринку праці: досвідчені дорожче коштують при наймі, зате з ними менше аварій і пошкоджень вантажу. Кандидатів стільки, скільки людей цього місяця шукає роботу.", "users"))
 	for r in D.ROLE:
 		body.add_child(_crew_block(r, need[r], wk))
 	# the hired top managers, under the crews
@@ -1659,7 +1659,7 @@ func _staff(body: VBoxContainer) -> void:
 	if vac.get_child_count():
 		body.add_child(_sect("Вакансії топменеджменту"))
 		body.add_child(vac)
-	body.add_child(_note("Чесність кандидата не видно в резюме. Нечесний менеджер потроху виводить гроші — ловить їх тільки фінансовий директор."))
+	body.add_child(Ui.hint("Чесність кандидата не видно в резюме. Нечесний менеджер потроху виводить гроші — ловить їх тільки фінансовий директор.", "alert", Ui.WARN))
 
 
 ## a crew of drivers, train drivers, sailors or pilots: how many there are and are needed, the wage, their
@@ -1793,7 +1793,7 @@ func _fin(body: VBoxContainer) -> void:
 		_stat("Кредитний ліміт", Ui.usd(lim), "", _tip("Ліміт", "Залежить від вартості компанії і виручки.")),
 		_stat("Місце у світі", "%d з %d" % [rank, CO.comp.size() + 1], "за річною виручкою", _tip("Рейтинг компаній", "Порівняння з найбільшими логістичними компаніями світу."), "good" if rank == 1 else "")]))
 	body.add_child(_sect("Прибутки і витрати"))
-	body.add_child(_note("Зарплати, офіс, менеджмент, оренда, реклама, страхування й відсотки списуються одним платежем в останній день місяця. До того в колонці «Цей місяць» видно очікувану суму. Одноразові витрати (найм, звільнення) списуються одразу."))
+	body.add_child(Ui.hint("Зарплати, офіс, менеджмент, оренда, реклама, страхування й відсотки списуються одним платежем в останній день місяця. До того в колонці «Цей місяць» видно очікувану суму. Одноразові витрати (найм, звільнення) списуються одразу.", "coins"))
 	var cols := [["Стаття", 0, false], ["Цей місяць", 170, true], ["Минулий", 110, true]]
 	var trs := []
 	for r in rows:
@@ -1815,7 +1815,6 @@ func _fin(body: VBoxContainer) -> void:
 		trs.append([Ui.label(r[0], 13), cur, Ui.num(Ui.usd(s * lv, true) if lv else "—", 13)])
 	trs.append([_b("Разом", 13), Ui.num(Ui.usd(sim.co_rev(m) - sim.co_cost(m), true), 13), Ui.num(Ui.usd(sim.co_rev(l) - sim.co_cost(l), true) if l != null else "—", 13)])
 	body.add_child(_table(cols, trs))
-	body.add_child(_note("Зарплати, оренда, реклама, страховка і кредити списуються на початку місяця."))
 	body.add_child(_sect("Кредити"))
 	var room := maxf(0, lim - debt)
 	var lr := HFlowContainer.new()
@@ -1826,7 +1825,7 @@ func _fin(body: VBoxContainer) -> void:
 		sim.act_repay()
 		_do({}), debt > 0))
 	body.add_child(lr)
-	body.add_child(_note("Страхування вантажів веде фінансовий директор: його картка у вікні «Персонал».", Ui.MUTED))
+	body.add_child(Ui.hint("Страхування вантажів веде фінансовий директор: його картка у вікні «Персонал».", "shield"))
 	body.add_child(_sect("Найбільші логістичні компанії світу"))
 	var lb := []
 	for c in CO.comp:

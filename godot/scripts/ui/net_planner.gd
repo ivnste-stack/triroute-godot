@@ -501,7 +501,7 @@ func _panel_build() -> void:
 				st.all = false
 				st.sel = k
 			_panel_build(), _clear_leg))
-		B.add_child(Ui.margin(W._note("Усі ділянки відправляються разом: техніка наступної ділянки заздалегідь їде на її старт і чекає там вантаж попередньої. Клік по ділянці — її техніка й вантажі нижче, ще раз — підсумок усього маршруту.", Ui.MUTED, 12), 0, 4, 0, 0))
+		B.add_child(Ui.margin(Ui.hint("Усі ділянки відправляються разом: техніка наступної ділянки заздалегідь їде на її старт і чекає там вантаж попередньої. Клік по ділянці — її техніка й вантажі нижче, ще раз — підсумок усього маршруту.", "layers"), 0, 4, 0, 0))
 		for q in range(who1 - who0):   # the leg's own settings under the timeline (none for the whole route)
 			if st.get("all", false):
 				B.get_child(who0).free()
@@ -510,7 +510,7 @@ func _panel_build() -> void:
 	else:
 		B.add_child(NetWin.new(_wins()).way_editor(st, _panel_build))
 	if st.tail.size() and st.get("auto_end", -1) < 0:
-		B.add_child(Ui.margin(W._note("Останні точки на дорозі: доведіть маршрут до міста.", Ui.WARN, 12), 0, 4, 0, 0))
+		B.add_child(Ui.margin(Ui.hint("Останні точки на дорозі: доведіть маршрут до міста.", "alert", Ui.WARN), 0, 4, 0, 0))
 	if st.way.is_empty():
 		B.add_child(Ui.margin(W._note("Клікніть на мапі перше місто маршруту.", Ui.MUTED), 0, 6, 0, 0))
 		_cargo_list(B)
@@ -602,7 +602,7 @@ func _panel_build() -> void:
 		ft += " Для партнера 100% — це 40 т."
 	B.add_child(Ui.margin(W._note(ft, Ui.WARN if wait else Ui.MUTED, 12), 0, 6, 0, 0))
 	if st.every > 0:
-		B.add_child(Ui.margin(W._note("Рейс повторюватиметься сам — щоразу з тим, що на той момент чекає на цих зупинках.", Ui.MUTED, 12), 0, 4, 0, 0))
+		B.add_child(Ui.margin(Ui.hint("Рейс повторюватиметься сам — щоразу з тим, що на той момент чекає на цих зупинках.", "refresh"), 0, 4, 0, 0))
 	# the buttons
 	var bs := Ui.hbox(8)
 	bs.add_child(W._btn("Очистити маршрут", "", "trash", clear_route, true))

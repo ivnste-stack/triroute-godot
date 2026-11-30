@@ -829,7 +829,7 @@ func _cons_move(i: int, d: int) -> void:
 func _cons_plan(B: VBoxContainer, C: Dictionary) -> void:
 	var v := Ui.vbox(5, [Ui.lbl("Замовлення збірного рейсу")])
 	if LP.pts.size() == 1:
-		v.add_child(W._note("Стрілками змініть порядок: з першого замовлення рейс починається.", Ui.MUTED))
+		v.add_child(Ui.hint("Стрілками змініть порядок: з першого замовлення рейс починається.", "updown"))
 	var veh: Variant = null
 	for x in sim.CO.veh:
 		if x.id == LP.get("consVeh", -1):

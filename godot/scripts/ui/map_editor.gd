@@ -1114,7 +1114,7 @@ func _build_panel() -> void:
 	_panel.offset_bottom = -14
 	_panel.custom_minimum_size.x = 318
 	add_child(_panel)
-	var sc := ScrollContainer.new()
+	var sc := SmoothScroll.new()
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_panel.add_child(Ui.margin(sc, 14))
 	_body = Ui.vbox(10)

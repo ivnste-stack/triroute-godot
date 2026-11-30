@@ -175,7 +175,7 @@ func contracts(body: VBoxContainer) -> void:
 	var N: Dictionary = sim._nets()
 	body.add_child(Windows._sect("Контракти"))
 	if N.coff.is_empty() and N.ctr.is_empty() and N.firms.is_empty():
-		body.add_child(Windows._note("Доставляйте вантажі одних і тих самих підприємств вчасно й цілими — і вони запропонують контракт: поставки за графіком, без біржі, за сталу ціну. Запропонувати контракт можна й самому: кнопкою на картці замовлення на біржі.", Ui.MUTED))
+		body.add_child(Ui.hint("Доставляйте вантажі одних і тих самих підприємств вчасно й цілими — і вони запропонують контракт: поставки за графіком, без біржі, за сталу ціну. Запропонувати контракт можна й самому: кнопкою на картці замовлення на біржі.", "handshake"))
 		return
 	for O in N.coff:
 		body.add_child(_ctr_card(O, true))
@@ -383,7 +383,7 @@ func sections(body: VBoxContainer) -> void:
 				Windows._btn("Створити маршрут", "sm", "road", func(): w.net_dialog.emit("route", {"a": p_}))))
 	body.add_child(Windows._sect("Лінії за розкладом"))
 	if CO.net.lines.is_empty():
-		body.add_child(Windows._note("Ліній ще немає. «Керування терміналом» → «Створити маршрут», обрати, як часто повторювати, — і рейс ходитиме сам."))
+		body.add_child(Ui.hint("Ліній ще немає. «Керування терміналом» → «Створити маршрут», обрати, як часто повторювати, — і рейс ходитиме сам.", "refresh"))
 	for L in CO.net.lines:
 		body.add_child(_line_row(L))
 
@@ -796,7 +796,7 @@ func _dialog_fill(box: VBoxContainer, st: Dictionary, done: Callable, redraw: Ca
 				st.way = sim.net_way_auto(st.a, [], st.m, st.back)
 			box.add_child(field.call("Зупинки", way_editor(st, redraw)))
 			if st.way.is_empty():
-				box.add_child(Windows._note("Додайте зупинку: місто, куди везете, або термінал, де вантаж поїде далі.", Ui.MUTED))
+				box.add_child(Ui.hint("Додайте зупинку: місто, куди везете, або термінал, де вантаж поїде далі.", "pin"))
 				return
 			spec = sim.net_auto_multi(st.a, st.way, st.m, st.vid, st.back, st.skip)
 		"pick":
@@ -890,7 +890,7 @@ func _dialog_fill(box: VBoxContainer, st: Dictionary, done: Callable, redraw: Ca
 			else:
 				st.skip[cid] = true
 			redraw.call()), r]))
-	var sc := ScrollContainer.new()
+	var sc := SmoothScroll.new()
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	sc.custom_minimum_size.y = mini(300, 30 + listed.size() * 30)
 	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
