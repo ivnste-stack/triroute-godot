@@ -655,3 +655,34 @@ func test_route_of_two_legs() -> String:
 		return "the second leg did not wait for the cargo"
 	print("       %s → %s → %s: the second truck waited at the transfer and took it on (delivered %d)" % [sim.PL[hq].name, sim.PL[T].name, sim.PL[cgo.k.to].name, sim.CO.net.stat.done - d0])
 	return _consistent(sim)
+
+
+## a free truck in another town than the hub the route starts from: with nothing to load at the hub it goes
+## straight to the first stop (no empty drive into the hub); with cargo waiting there it calls at the hub first
+func test_vehicle_elsewhere_skips_an_empty_start() -> String:
+	if not ClassDB.class_exists("TRWorldGen"):
+		return "no native module"
+	var sim := _game(777)
+	var hq: int = sim.CO.hq
+	var towns: Array = sim.PL.filter(func(p): return p.id != hq and p.cid == sim.PL[hq].cid and sim.co_route("road", hq, p.id) != null)
+	if towns.size() < 2:
+		return "no towns by road"
+	var X: int = towns[0].id
+	var Y: int = towns[1].id
+	sim.CO.veh.append({"id": sim.CO.uid, "t": "truck", "loc": X, "st": "idle", "cond": 100.0, "km": 0.0})
+	var vid: int = sim.CO.uid
+	sim.CO.uid += 1
+	var P := NetPlanner.new()
+	P.sim = sim
+	P.st = {"a": hq, "vid": vid, "future": []}
+	var e: Dictionary = P._leg_spec({"vid": vid, "m": "road", "stops": [hq, Y, hq], "picks": {1: [7]}, "offs": {7: 2}, "via": {}})
+	if e.stops != [X, Y, hq] or e.picks.get(1, []) != [7] or e.offs[7] != 2:
+		return "nothing at the hub: %s %s %s" % [e.stops, e.picks, e.offs]
+	var s: Dictionary = P._leg_spec({"vid": vid, "m": "road", "stops": [hq, X, Y], "picks": {1: [7]}, "offs": {7: 2}, "via": {}})
+	if s.stops != [X, Y] or s.picks.get(0, []) != [7] or s.offs[7] != 1:
+		return "standing at the first stop: %s %s %s" % [s.stops, s.picks, s.offs]
+	var f: Dictionary = P._leg_spec({"vid": vid, "m": "road", "stops": [hq, Y], "picks": {0: [7]}, "offs": {7: 1}, "via": {}})
+	if f.stops != [X, hq, Y] or f.picks.get(1, []) != [7] or f.offs[7] != 2:
+		return "cargo at the hub: %s %s %s" % [f.stops, f.picks, f.offs]
+	P.free()
+	return ""

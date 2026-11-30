@@ -693,8 +693,9 @@ func way_editor(st: Dictionary, redraw: Callable) -> Control:
 			marks_all.append(tm)
 			v.add_child(Ui.hbox(6, [tm, Ui.label("через: " + sim.lp_name(q), 12, Ui.MUTED)]))
 	var vias: Dictionary = st.get("via", {})
-	v.add_child(row.call(0, st.a, ""))
-	via_rows.call(vias.get(0, []))
+	if not st.get("hide0", false):   # the route panel: the vehicle stands at the first stop, nothing before it
+		v.add_child(row.call(0, st.get("a_show", st.a), ""))
+		via_rows.call(vias.get(0, []))
 	for i in way.size():
 		v.add_child(row.call(i + 1, way[i], ""))
 		via_rows.call(vias.get(i + 1, []))

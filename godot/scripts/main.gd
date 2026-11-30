@@ -971,6 +971,11 @@ func _on_world(w: Dictionary) -> void:
 						var wt: Array = sm.CO.net.cs.filter(func(c): return c.st == "wait")
 						if wt.size():   # --netempty=pick: only where it is picked up
 							ta.way = [wt[0].at] if String(_args.netempty) == "pick" else [wt[0].at, wt[0].k.to]
+					if _args.has("netfar") and ta.has("way"):   # --netfar: the free trucks stand in another town, not at the hub
+						var far: Array = sm.PL.filter(func(p): return p.id != sm.CO.hq and not ta.way.has(p.id) and p.cid == sm.PL[sm.CO.hq].cid and sm.co_route("road", p.id, ta.way[0]) != null)
+						for v in sm.CO.veh:
+							if far.size() and v.st == "idle":
+								v.loc = far[0].id
 					if _args.has("netway"):   # --netway=N: a truck and N stops the player put in
 						sm.CO.veh.push_front({"id": sm.CO.uid, "t": "truck", "loc": sm.CO.hq, "st": "idle", "cond": 100.0, "km": 0.0})
 						sm.CO.uid += 1

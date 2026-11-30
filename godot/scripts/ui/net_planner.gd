@@ -112,7 +112,7 @@ func _calc_legs() -> void:
 			C.ok = false
 			C.why = "%s — не хаб і не термінал: пересадка на інший транспорт можлива лише там" % sim.PL[st.way.back()].name
 		var lc := {}   # what each stop of the leg loads and unloads (a vehicle driving there first: one stop more at its front)
-		var sh := 1 if _spec.has("stops") and _spec.stops.size() and _spec.stops[0] != L.a else 0
+		var sh: int = _spec.get("pre", 0)
 		for row in C.get("rows", []):
 			for e in [[row.on - sh, 0], [row.off - sh, 1]]:
 				if e[0] >= 0:
@@ -133,6 +133,8 @@ func _calc_legs() -> void:
 	_spec = {}
 	_C = {}
 	st.cnt = {}
+	st.a_show = st.a0
+	st.hide0 = false
 	if legs.is_empty():
 		st.sel = -1
 		st.a = st.a0
@@ -152,7 +154,9 @@ func _calc_legs() -> void:
 	_spec = R.spec
 	_C = R.C
 	st.auto_end = _spec.get("auto_end", -1)
-	var sh := 1 if _spec.has("stops") and _spec.stops.size() and _spec.stops[0] != R.a else 0   # a vehicle driving there first
+	var sh: int = _spec.get("pre", 0)   # a vehicle driving there first (+1) or standing at the first stop (−1)
+	st.a_show = _spec.get("from", R.a) if _spec.get("pre", 0) == 0 else R.a   # the town the vehicle starts from
+	st.hide0 = _spec.get("pre", 0) == -1
 	for row in _C.get("rows", []):
 		for e in [[row.on - sh, 0], [row.off - sh, 1]]:
 			if e[0] < 0:
@@ -246,20 +250,38 @@ func _leg_spec(spec: Dictionary) -> Dictionary:
 				spec.picks[0].append(id)
 		spec.await = {0: st.future.duplicate()}
 	var v: Variant = sim._veh(st.vid) if st.vid >= 0 else null
-	if v != null and v.loc != st.a:
-		var sh := func(d: Dictionary) -> Dictionary:
-			var o := {}
-			for k in d:
-				o[int(k) + 1] = d[k]
-			return o
+	if v == null or v.loc == st.a or spec.stops.is_empty():
+		return spec
+	# a vehicle in another town: it drives to the start first only when something is loaded there; otherwise
+	# it goes straight to the first stop (pre: how far the stops moved — +1 one more at the front, 0 the start
+	# replaced by the vehicle's town, −1 the start dropped: the vehicle stands at the first stop)
+	var loads0: bool = not spec.picks.get(0, []).is_empty() or not spec.get("await", {}).get(0, []).is_empty()
+	var d := 1
+	if loads0:
 		spec.stops = [v.loc] + spec.stops
-		spec.picks = sh.call(spec.picks)
-		spec.await = sh.call(spec.get("await", {}))
-		spec.via = sh.call(spec.get("via", {}))
-		var offs := {}
-		for id in spec.get("offs", {}):
-			offs[id] = int(spec.offs[id]) + 1
-		spec.offs = offs
+	elif spec.stops.size() > 1 and spec.stops[1] == v.loc:
+		spec.stops = spec.stops.slice(1)
+		d = -1
+	else:
+		spec.stops[0] = v.loc
+		d = 0
+	spec.pre = d
+	spec.from = spec.stops[0]
+	if d == 0:
+		return spec
+	var sh := func(o: Dictionary) -> Dictionary:
+		var r := {}
+		for k in o:
+			if int(k) + d >= 0:
+				r[int(k) + d] = o[k]
+		return r
+	spec.picks = sh.call(spec.picks)
+	spec.await = sh.call(spec.get("await", {}))
+	spec.via = sh.call(spec.get("via", {}))
+	var offs := {}
+	for id in spec.get("offs", {}):
+		offs[id] = int(spec.offs[id]) + d
+	spec.offs = offs
 	return spec
 
 
@@ -787,7 +809,7 @@ func _draw_route() -> void:
 	for pid in offs:
 		_wave(n, sim.PL[pid], ARR)
 	# the stops: the start, then every town clicked (and a hub a leg goes on to), in the colour of the way there
-	var pts := [[st.a0, ""]]
+	var pts := [] if st.get("hide0", false) else [[st.get("a_show", st.a0), ""]]   # the vehicle's own town when it starts there
 	for i in st.seq.size():
 		if not Sim.lp_is_w(st.seq[i]):
 			pts.append([st.seq[i], st.mseq[i] if i < st.mseq.size() else m])
