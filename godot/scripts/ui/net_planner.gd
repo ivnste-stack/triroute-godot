@@ -497,7 +497,8 @@ func _panel_build() -> void:
 	if st.tail.size() and st.get("auto_end", -1) < 0:
 		B.add_child(Ui.margin(W._note("Останні точки на дорозі: доведіть маршрут до міста.", Ui.WARN, 12), 0, 4, 0, 0))
 	if st.m == "road" and sim.road_rules and st.seq.size():   # the roads: as in the route planner
-		var row := Ui.hbox(8, [Ui.lbl("Дороги"), Ui.seg([["", "Найкоротші"], ["toll", "Без платних"], ["ban", "Без заборон"], ["toll,ban", "Без обох"]], st.av, func(v):
+		# the label above, the four choices in equal parts across the panel: a row too wide widened the panel
+		var row := Ui.vbox(6, [Ui.lbl("Дороги"), _seg_eq([["", "Найкоротші"], ["toll", "Без платних"], ["ban", "Без заборон"], ["toll,ban", "Без обох"]], st.av, func(v):
 			_cfg(maxi(0, st.sel)).av = v
 			_panel_build())])
 		row.tooltip_text = "Вибір доріг\nПлатні швидкісні траси: на третину швидше, але проїзд платний. Ділянки із забороною для важкого транспорту (від 18 т): проїхати можна, але поліція може оштрафувати. Об'їзд довший, зате без плати й ризику. Ділянки, де ви поставили точки на дорозі, їдуть через них."
