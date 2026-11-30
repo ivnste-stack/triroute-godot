@@ -999,6 +999,13 @@ func _on_world(w: Dictionary) -> void:
 						var wt: Array = sm.CO.net.cs.filter(func(c): return c.st == "wait")
 						if wt.size():   # --netempty=pick: only where it is picked up
 							ta.way = [wt[0].at] if String(_args.netempty) == "pick" else [wt[0].at, wt[0].k.to]
+					if _args.has("netvat") and ta.has("way"):   # --netvat: the trucks stand where the cargo waits, the route goes on from there
+						var c0: Variant = sm.CO.net.cs.filter(func(c): return c.at == ta.way[0])[0]
+						for v in sm.CO.veh:
+							if v.st == "idle":
+								v.loc = c0.at
+						ta.way = [c0.k.to]
+						ta.focus = c0.id
 					if _args.has("netfar"):   # --netfar: the free trucks stand in another town, not at the hub
 						var w0: int = ta.way[0] if ta.has("way") else sm.CO.hq
 						var far: Array = sm.PL.filter(func(p): return p.id != sm.CO.hq and not ta.get("way", []).has(p.id) and p.cid == sm.PL[sm.CO.hq].cid and sm.co_route("road", p.id, w0) != null)

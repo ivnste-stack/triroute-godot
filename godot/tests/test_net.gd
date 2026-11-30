@@ -688,5 +688,18 @@ func test_vehicle_elsewhere_skips_an_empty_start() -> String:
 	var f: Dictionary = P._leg_spec({"vid": vid, "m": "road", "stops": [hq, Y], "picks": {0: [7]}, "offs": {7: 1}, "via": {}})
 	if f.stops != [X, hq, Y] or f.picks.get(1, []) != [7] or f.offs[7] != 2:
 		return "cargo at the hub: %s %s %s" % [f.stops, f.picks, f.offs]
+	# cargo switched on that waits in the vehicle's own town: loaded there at the start
+	for k in sim.CO.board.duplicate():
+		if sim.net_accept(k).get("tone", "") == "good":
+			break
+	if sim.CO.net.cs.is_empty():
+		return "no consignment taken"
+	var c: Dictionary = sim.CO.net.cs[0]
+	c.at = X
+	c.st = "wait"
+	P.st.foci = [c.id]
+	var g: Dictionary = P._leg_spec({"vid": vid, "m": "road", "stops": [hq, Y], "picks": {}, "offs": {}, "via": {}})
+	if g.stops[0] != X or not g.picks.get(0, []).has(c.id):
+		return "cargo waiting where the vehicle stands is not loaded: %s %s" % [g.stops, g.picks]
 	P.free()
 	return ""

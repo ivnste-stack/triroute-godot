@@ -67,7 +67,7 @@ func _load() -> void:
 		var es := String(_map[k]).split("\n")
 		if ks.size() > 1 and ks.size() == es.size():
 			for i in ks.size():
-				if ks[i].strip_edges() != "" and not _map.has(ks[i]):
+				if ks[i].strip_edges() != "" and not _map.has(ks[i]) and _cy.search(ks[i]) != null:   # a line of only «%s» would match anything
 					parts[ks[i]] = es[i]
 	_map.merge(parts)
 	for k in _map:

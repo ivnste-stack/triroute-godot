@@ -238,7 +238,7 @@ func _cars() -> Array:
 	var cars := []
 	for v in _leg_cars():   # standing at the start first, then the ones that drive there
 		var T: Dictionary = D.VT[v.t]
-		var from := (" · під'їде з %s" % sim.PL[v.loc].name) if v.loc != st.a else ""
+		var from := (" · під'їде з %s" % sim.PL[v.loc].name) if v.loc != st.a and v.loc != st.get("a_show", st.a) else ""   # not when the route starts where it stands
 		cars.append([v.id, "%s #%d · %s т%s%s" % [T.n, v.id, Ui.loc(T.cap), (" · стан %.0f%%" % v.cond) if v.cond < 60 else "", from], T.ic])
 	if sim.net_part_ok(st.m):
 		cars.append([-1, "Партнер-перевізник", "handshake"])
@@ -289,6 +289,7 @@ func _leg_spec(spec: Dictionary) -> Dictionary:
 	spec.pre = d
 	spec.from = spec.stops[0]
 	if d == 0:
+		_pick_at_start(spec, v.loc)
 		return spec
 	var sh := func(o: Dictionary) -> Dictionary:
 		var r := {}
@@ -303,7 +304,21 @@ func _leg_spec(spec: Dictionary) -> Dictionary:
 	for id in spec.get("offs", {}):
 		offs[id] = int(spec.offs[id]) + d
 	spec.offs = offs
+	if d == 1:
+		_pick_at_start(spec, v.loc)
 	return spec
+
+
+## the vehicle's own town is the first stop: the cargo switched on that waits there goes on at once (the plan
+## was made from the hub, where it is not)
+func _pick_at_start(spec: Dictionary, pid: int) -> void:
+	var sk := _skip_eff()
+	var ids: Array = spec.picks.get(0, []).duplicate()
+	for c in sim.CO.net.cs:
+		if c.at == pid and c.run < 0 and (c.st == "wait" or c.st == "ready") and not sk.has(c.id) and not ids.has(c.id):
+			ids.append(c.id)
+	if ids.size():
+		spec.picks[0] = ids
 
 
 ## the clicks into the route: the towns (the stops), the points on the road before each of them (via, by the
