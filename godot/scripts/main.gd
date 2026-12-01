@@ -917,7 +917,7 @@ func _on_world(w: Dictionary) -> void:
 					var ds: Array = P.deps.filter(func(d): return d.cid == me and d.r == pair[1])
 					ds.sort_custom(func(a, b): return Vector2(a.x - t.x, a.z - t.z).length() < Vector2(b.x - t.x, b.z - t.z).length())
 					if f != null and ds.size():
-						PolProd.act_run(sm, PolProd.lattice_path(sm, Vector2i(t.i, t.j), PolProd.dep_node(sm, ds[0])))
+						PolProd.act_run(sm, PolProd.lattice_path(sm, PolProd.town_rnode(t), PolProd.dep_node(sm, ds[0])))
 						PolProd.act_link(sm, ds[0].id, f.id)
 				for i in 20:
 					PolProd.day(sm)
@@ -937,11 +937,10 @@ func _on_world(w: Dictionary) -> void:
 					P.stock.planks = 100.0
 					map_ui._craft_upgrade(f9.id)
 				elif _args.polprod == "road":
-					map_ui.road_start(Vector2i(t.i, t.j))
-					var lp := PolProd.lattice_path(sm, Vector2i(t.i, t.j), Vector2i(t.i + 4, t.j - 3))
-					for i in range(1, mini(lp.size(), 4)):
-						map_ui.road_step(lp[i])
-					map_ui.road_hover_at(Vector2i(t.i + 6, t.j - 3))
+					var tn := PolProd.town_rnode(t)
+					map_ui.road_start(tn)
+					map_ui.road_to(tn + Vector2i(-6, -3))
+					map_ui.road_hover_at(tn + Vector2i(-13, -9))
 			if _args.has("poltree"):   # test: the window «Держава» with the tree of development open
 				PolWin.tree_open = true
 			if _args.has("dippick"):   # test: the treaties the picked state would sign
@@ -1374,18 +1373,18 @@ func _on_world(w: Dictionary) -> void:
 			await get_tree().process_frame
 		var sm2: Variant = session.sim
 		var t2: Dictionary = PolProd.of(sm2).towns[0]
-		var a2 := Vector2i(t2.i, t2.j)
+		var a2 := PolProd.town_rnode(t2)
 		map_ui.road_start(a2)
 		var scr := func(n: Vector2) -> Vector2:
-			var c := PolProd.node_xz(sm2, Vector2i.ZERO) + n * PolProd.SQ
+			var c := PolProd.rnode_xz(sm2, Vector2i.ZERO) + n * PolProd.SQ / PolProd.RF
 			return map.camera.proj(Vector3(c.x, 0, c.y))
 		var e0: int = PolProd.of(sm2).edges.size()
-		map_ui._road_press(scr.call(Vector2(a2) + Vector2(-2.5, 0)))   # a click to the left: one side to the left
-		for k in 30:   # held, the pointer goes down and to the left
-			map_ui._road_drag(scr.call(Vector2(a2) + Vector2(-1, 0) + Vector2(-k, k * 2) * .1))
+		map_ui._road_press(scr.call(Vector2(a2) + Vector2(-5, 0)))   # a click to the left: the way there
+		for k in 60:   # held, the pointer goes down and to the left
+			map_ui._road_drag(scr.call(Vector2(a2) + Vector2(-5, 0) + Vector2(-k, k * 2) * .2))
 		map_ui._road_paint = false
-		print("TEST roaddrag: sides laid %d, end %s (from %s)" % [PolProd.of(sm2).edges.size() - e0, map_ui._road_at, a2])
-		map_ui._road_show(Vector2(map_ui._road_at) + Vector2(1, -1))
+		print("TEST roaddrag: steps laid %d, end %s (from %s)" % [PolProd.of(sm2).edges.size() - e0, map_ui._road_at, a2])
+		map_ui._road_show(Vector2(map_ui._road_at) + Vector2(7, 3))
 		for i in 4:
 			await get_tree().process_frame
 	if _args.has("camwx") and session != null and session.sim.CO.get("wx", []).size():   # test: close up on a weather zone

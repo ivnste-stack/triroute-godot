@@ -321,19 +321,25 @@ func test_settlement_from_nothing() -> String:
 	var d: Dictionary = ds[0]
 	if PolProd.act_link(sim, d.id, wc.id).tone == "good":
 		return "a deposit joined with no road"
-	# a road goes by the triangles' sides only: four straight steps and the diagonals the squares are cut by
-	var tn := Vector2i(t.i, t.j)
+	# a road goes by the triangles' sides only (the map's triangles halved twice): four straight steps and the
+	# diagonals the squares are cut by; a deposit stands on a node of that lattice, inside its triangle
+	var tn := PolProd.town_rnode(t)
 	var nb := PolProd.nbrs(sim, tn)
-	if nb.size() < 4 or nb.size() > 8 or nb.has(tn + Vector2i(2, 0)):
+	if nb.size() < 5 or nb.size() > 8 or nb.has(tn + Vector2i(2, 0)):
 		return "the steps of the lattice from a node: %s" % [nb]
-	var k0 := tn.y * int(sim.world_d.sqw) + tn.x
-	var wrong := tn + (Vector2i(1, 1) if not sim.world_d.sqd[k0] else Vector2i(1, -1))
-	if not sim.world_d.sqd[k0] and nb.has(wrong):
+	var main_d: bool = sim.world_d.sqd[t.j * int(sim.world_d.sqw) + t.i]
+	if nb.has(tn + Vector2i(1, 1)) != main_d:
 		return "a road across a square against its diagonal"
 	if PolProd.run_check(sim, [tn, tn + Vector2i(2, 0)])[2] == "":
 		return "a road jumped over a node"
+	var dn := PolProd.dep_node(sim, d)
+	if PolProd.rnode_xz(sim, dn).distance_to(Vector2(d.x, d.z)) > .001 or dn.x % PolProd.RF == 0 or dn.y % PolProd.RF == 0:
+		return "the deposit is not on a node of the roads' lattice inside its triangle"
+	var wy := PolProd.way_to(sim, tn, tn + Vector2i(-7, 3))
+	if wy[wy.size() - 1] != tn + Vector2i(-7, 3) or range(1, wy.size()).any(func(i): return not PolProd.is_step(sim, wy[i - 1], wy[i])):
+		return "the way to the pointer is not along the sides: %s" % [wy]
 	P.stock.wood = 200.0
-	var way := PolProd.lattice_path(sim, tn, PolProd.dep_node(sim, d))
+	var way := PolProd.lattice_path(sim, tn, dn)
 	if way.size() < 2:
 		return "no way along the lattice to the forest"
 	for i in range(1, way.size()):
