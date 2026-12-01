@@ -12,8 +12,8 @@ const ERA_GOAL := [1000, 10000, 50000]   # the population to reach before the ne
 const LINES := [
 	[
 		{"id": "ind", "n": "Промисловість", "ic": "factory", "nodes": [
-			{"id": "1ind1", "n": "Кам'яні знаряддя", "ic": "gear", "pts": 10, "res": {}, "eff": {"food": 0.15, "wood": 0.15}},
-			{"id": "1ind2", "n": "Лісозаготівля", "ic": "tree", "pts": 25, "res": {"wood": 20}, "eff": {"b_woodcut": 1}},
+			{"id": "1ind1", "n": "Кам'яні знаряддя", "ic": "gear", "pts": 10, "res": {}, "eff": {"b_toolshop": 1, "food": 0.1}},
+			{"id": "1ind2", "n": "Лісозаготівля", "ic": "tree", "pts": 25, "res": {"wood": 20}, "eff": {"wood": 0.25}},
 			{"id": "1ind3", "n": "Обробка дерева", "ic": "factory", "pts": 45, "res": {"wood": 40, "stone": 20}, "eff": {"wood": 0.25, "house": 30}}]},
 		{"id": "en", "n": "Енергетика", "ic": "flame", "nodes": [
 			{"id": "1en1", "n": "Вогонь", "ic": "flame", "pts": 10, "res": {}, "eff": {"org": 100, "food": 0.1}},
@@ -22,18 +22,18 @@ const LINES := [
 		{"id": "mil", "n": "Військова справа", "ic": "shield", "nodes": [
 			{"id": "1mil1", "n": "Самозахист", "ic": "shield", "pts": 10, "res": {}, "eff": {"org": 100}},
 			{"id": "1mil2", "n": "Ополчення", "ic": "users", "pts": 25, "res": {"wood": 20}, "eff": {"org": 200}},
-			{"id": "1mil3", "n": "Укріплення", "ic": "building", "pts": 45, "res": {"wood": 40, "stone": 20}, "eff": {"b_stonehouse": 1, "house": 30}}]},
+			{"id": "1mil3", "n": "Укріплення", "ic": "building", "pts": 45, "res": {"wood": 40, "stone": 20}, "eff": {"house": 30, "org": 100}}]},
 		{"id": "log", "n": "Логістика", "ic": "road", "nodes": [
 			{"id": "1log1", "n": "Стежки", "ic": "road", "pts": 10, "res": {}, "eff": {"road": 0.35}},
-			{"id": "1log2", "n": "Ручне перенесення", "ic": "box", "pts": 25, "res": {"wood": 20}, "eff": {"b_quarry": 1}},
-			{"id": "1log3", "n": "Склади", "ic": "sack", "pts": 45, "res": {"wood": 40, "stone": 20}, "eff": {"house": 30, "food": 0.1}}]},
+			{"id": "1log2", "n": "Ручне перенесення", "ic": "box", "pts": 25, "res": {"wood": 20}, "eff": {"b_claypit": 1}},
+			{"id": "1log3", "n": "Склади", "ic": "sack", "pts": 45, "res": {"wood": 40, "stone": 20}, "eff": {"b_storage": 1, "food": 0.1}}]},
 		{"id": "soc", "n": "Суспільство", "ic": "users", "nodes": [
 			{"id": "1soc1", "n": "Поселення", "ic": "house", "pts": 10, "res": {}, "eff": {"b_house": 1}},
 			{"id": "1soc2", "n": "Розподіл праці", "ic": "users", "pts": 25, "res": {"wood": 20}, "eff": {"pts": 0.25, "food": 0.1}},
-			{"id": "1soc3", "n": "Управління", "ic": "gavel", "pts": 45, "res": {"wood": 40, "stone": 20}, "eff": {"org": 500, "towns": 1}}]},
+			{"id": "1soc3", "n": "Управління", "ic": "gavel", "pts": 45, "res": {"wood": 40, "stone": 20}, "eff": {"org": 500}}]},
 		{"id": "agr", "n": "Сільське господарство", "ic": "wheat", "nodes": [
-			{"id": "1agr1", "n": "Збирання", "ic": "leaf", "pts": 10, "res": {}, "eff": {"food": 0.25}},
-			{"id": "1agr2", "n": "Землеробство", "ic": "wheat", "pts": 25, "res": {"wood": 20}, "eff": {"b_field": 1}},
+			{"id": "1agr1", "n": "Збирання", "ic": "leaf", "pts": 10, "res": {}, "eff": {"b_fishery": 1, "food": 0.15}},
+			{"id": "1agr2", "n": "Землеробство", "ic": "wheat", "pts": 25, "res": {"wood": 20}, "eff": {"food": 0.25}},
 			{"id": "1agr3", "n": "Зберігання їжі", "ic": "box", "pts": 45, "res": {"wood": 40, "stone": 20}, "eff": {"food": 0.2, "house": 30}}]}
 	],
 	[
@@ -89,11 +89,10 @@ const LINES := [
 			{"id": "3agr3", "n": "Зерносховища", "ic": "box", "pts": 850, "res": {"wood": 600, "stone": 600, "food": 600}, "eff": {"food": 0.25, "house": 200}}]}
 	]
 ]
-const RES_N := {"food": "їжа", "wood": "деревина", "stone": "камінь"}
+const RES_N := {"food": "їжа", "wood": "деревина", "stone": "каміння"}
 const EFF_N := {"food": "Їжі більше на %d%%", "wood": "Деревини більше на %d%%", "stone": "Каменю більше на %d%%", "house": "Житла в кожному поселенні +%d",
-	"org": "Організованість +%d людей", "pts": "Очки розвитку +%d%%", "road": "Дороги дешевші на %d%%", "b_field": "Відкриває будівлю «Поле»",
-	"b_woodcut": "Відкриває будівлю «Лісоруби»", "b_quarry": "Відкриває будівлю «Каменярі»", "b_house": "Відкриває будівлю «Хати»",
-	"b_stonehouse": "Відкриває будівлю «Кам'яні будинки»", "towns": "Можна засновувати нові поселення"}
+	"org": "Організованість +%d людей", "pts": "Очки розвитку +%d%%", "road": "Дороги дешевші на %d%%", "b_toolshop": "Відкриває «Майстерню первісних інструментів»", "b_claypit": "Відкриває «Глиняний кар'єр»",
+	"b_fishery": "Відкриває «Рибальське угіддя»", "b_storage": "Відкриває «Склад»", "b_house": "Відкриває «Хати»", "towns": "Можна засновувати нові поселення"}
 
 
 static func init(sim: Variant) -> void:

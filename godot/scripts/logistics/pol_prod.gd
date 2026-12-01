@@ -11,30 +11,160 @@ extends RefCounted
 ## The state: CO.pol.prod.
 
 const ZN := {1: ["Ліс", "tree", "#2e8b4a", "wood"], 2: ["Кам'яні породи", "layers", "#8f99a3", "stone"], 3: ["Родючі ґрунти", "wheat", "#c8a23a", "soil"]}
-## every natural resource of the map: name, icon, colour
-const RN := {"wood": ["Ліс", "tree", "#46b060"], "stone": ["Камінь", "layers", "#b8c2cc"], "soil": ["Родючі ґрунти", "wheat", "#e0bb4a"],
-	"oil": ["Нафта", "barrel", "#e8a04a"], "gas": ["Природний газ", "gas", "#6fc3f0"], "coal": ["Вугілля", "coal", "#a0a0a0"],
-	"uranium": ["Уран", "atom", "#9be06a"], "iron": ["Залізна руда", "ore", "#d9775a"], "copper": ["Мідь", "coil", "#e39a5e"],
-	"lithium": ["Літій", "battery", "#d6d6f5"], "rare": ["Рідкісноземельні метали", "gem", "#c79bff"]}
-const DEP_RES := ["oil", "gas", "coal", "uranium", "iron", "copper", "lithium", "rare"]
-## the production: what it takes from the deposits joined to it (any of them, or all), what it makes, what
-## building it costs ($B, wood, stone)
-## the buildings of a settlement (era I): what they make, from which deposit joined by road, how many hands
-## they take, what they cost to build, which diamond of the tree opens them
+## every natural resource of the map (a deposit): name, icon, colour
+const RN := {"wood": ["Ліс", "tree", "#46b060"], "stone": ["Каміння", "layers", "#b8c2cc"], "soil": ["Родючі ґрунти", "wheat", "#e0bb4a"],
+	"clay": ["Глина", "box", "#c47a4a"], "fish": ["Рибальське угіддя", "wave", "#5fb0e8"],
+	"copper": ["Мідна руда", "ore", "#e39a5e"], "tin": ["Олов'яна руда", "ore", "#a8b4c0"], "iron": ["Залізна руда", "ore", "#d9775a"]}
+const DEP_RES := ["copper", "tin", "iron"]
+## the goods of the stores: name, icon, era
+const RES := {
+	"food": ["Їжа", "wheat", 1], "wood": ["Деревина", "tree", 1], "stone": ["Каміння", "layers", 1], "clay": ["Глина", "box", 1],
+	"tools": ["Прості інструменти", "gear", 1], "rope": ["Мотузки / реманент", "coil", 1],
+	"planks": ["Дошки", "layers", 2], "brick": ["Цегла", "building", 2], "flour": ["Борошно", "sack", 2], "bread": ["Хліб", "wheat", 2],
+	"cloth": ["Тканина", "users", 2], "leather": ["Шкіра", "shield", 2], "ceramics": ["Кераміка", "box", 2],
+	"copper_ore": ["Мідна руда", "ore", 3], "tin_ore": ["Олов'яна руда", "ore", 3], "iron_ore": ["Залізна руда", "ore", 3],
+	"charcoal": ["Деревне вугілля", "coal", 3], "copper": ["Мідні зливки", "coil", 3], "bronze": ["Бронзові зливки", "shield", 3],
+	"iron": ["Залізні зливки", "beam", 3], "itools": ["Інструменти", "gear", 3], "nails": ["Цвяхи", "target", 3], "weapons": ["Проста зброя", "swords", 3]}
+## the enterprises (and the settlement's own buildings): their era, the deposit they work (joined by road)
+## and what it gives, or what they make from the stores; the hands; the recipe of five cells to build one
 const FAC := {
-	"gather": {"n": "Збиральники", "ic": "leaf", "in": [], "out": "food", "q": 100.0, "work": 15, "cost": {"wood": 10}, "tech": "", "d": "Збирають ягоди, коріння й дичину біля поселення."},
-	"woodcut": {"n": "Лісоруби", "ic": "tree", "in": ["wood"], "out": "wood", "q": 40.0, "work": 10, "cost": {"food": 20}, "tech": "b_woodcut", "d": "Рубають ліс на родовищі, з'єднаному дорогою з поселенням."},
-	"quarry": {"n": "Каменярі", "ic": "layers", "in": ["stone"], "out": "stone", "q": 30.0, "work": 12, "cost": {"wood": 15}, "tech": "b_quarry", "d": "Ламають камінь на родовищі, з'єднаному дорогою."},
-	"field": {"n": "Поле", "ic": "wheat", "in": ["soil"], "out": "food", "q": 260.0, "work": 20, "cost": {"wood": 20}, "tech": "b_field", "d": "Обробляють родючі ґрунти, з'єднані дорогою з поселенням."},
-	"house": {"n": "Хати", "ic": "house", "in": [], "out": "", "house": 80, "work": 0, "cost": {"wood": 25}, "tech": "b_house", "d": "Житло для 80 людей."},
-	"stonehouse": {"n": "Кам'яні будинки", "ic": "building", "in": [], "out": "", "house": 220, "work": 0, "cost": {"wood": 15, "stone": 40}, "tech": "b_stonehouse", "d": "Міцне житло для 220 людей."}}
-const FAC_ORDER := ["gather", "woodcut", "field", "quarry", "house", "stonehouse"]
+	"woodcut": {"n": "Лісозаготівля", "ic": "tree", "era": 1, "in": ["wood"], "out": {"wood": 40}, "work": 10, "tech": "",
+		"recipe": [["wood", 10], ["stone", 6], ["food", 10], ["wood", 6], ["stone", 4]], "d": "Рубає ліс на родовищі, з'єднаному дорогою."},
+	"quarry": {"n": "Каменоломня", "ic": "layers", "era": 1, "in": ["stone"], "out": {"stone": 30}, "work": 12, "tech": "",
+		"recipe": [["wood", 12], ["food", 10], ["wood", 6], ["stone", 4], ["food", 6]], "d": "Ламає каміння на родовищі, з'єднаному дорогою."},
+	"farm": {"n": "Ферма", "ic": "wheat", "era": 1, "in": ["soil"], "out": {"food": 220}, "work": 20, "tech": "",
+		"recipe": [["wood", 10], ["food", 15], ["wood", 6], ["stone", 4], ["food", 10]], "d": "Обробляє родючі ґрунти, з'єднані дорогою."},
+	"fishery": {"n": "Рибальське угіддя", "ic": "wave", "era": 1, "in": ["fish"], "out": {"food": 160}, "work": 12, "tech": "b_fishery",
+		"recipe": [["wood", 12], ["rope", 4], ["food", 8], ["tools", 2], ["wood", 6]], "d": "Ловить рибу на угідді, з'єднаному дорогою."},
+	"claypit": {"n": "Глиняний кар'єр", "ic": "box", "era": 1, "in": ["clay"], "out": {"clay": 30}, "work": 10, "tech": "b_claypit",
+		"recipe": [["wood", 10], ["stone", 8], ["food", 10], ["tools", 2], ["rope", 2]], "d": "Копає глину на родовищі, з'єднаному дорогою."},
+	"toolshop": {"n": "Майстерня первісних інструментів", "ic": "gear", "era": 1, "in": [], "make": [[{"wood": 8, "stone": 4}, {"tools": 8}], [{"wood": 6}, {"rope": 10}]], "work": 8, "tech": "b_toolshop",
+		"recipe": [["wood", 15], ["stone", 10], ["food", 10], ["wood", 8], ["stone", 6]], "d": "З деревини й каміння — прості інструменти, мотузки й реманент."},
+	"storage": {"n": "Склад", "ic": "sack", "era": 1, "in": [], "store": 400, "work": 2, "tech": "b_storage",
+		"recipe": [["wood", 20], ["stone", 15], ["clay", 10], ["food", 10], ["tools", 3]], "d": "Більше місця в коморах: +400 кожного ресурсу."},
+	"house": {"n": "Хати", "ic": "house", "era": 1, "in": [], "house": 80, "work": 0, "tech": "b_house",
+		"recipe": [["wood", 20], ["clay", 8], ["stone", 6], ["food", 6], ["rope", 3]], "d": "Житло для 80 людей."},
+	"sawmill": {"n": "Лісопилка", "ic": "tree", "era": 2, "in": [], "make": [[{"wood": 30}, {"planks": 20}]], "work": 10, "tech": "",
+		"recipe": [["wood", 30], ["stone", 20], ["tools", 6], ["rope", 6], ["clay", 10]], "d": "Деревина на дошки."},
+	"brickworks": {"n": "Цегельня", "ic": "building", "era": 2, "in": [], "make": [[{"clay": 20, "wood": 5}, {"brick": 15}]], "work": 12, "tech": "",
+		"recipe": [["clay", 30], ["stone", 20], ["wood", 20], ["tools", 6], ["food", 15]], "d": "Глина й дрова на цеглу."},
+	"mill": {"n": "Млин", "ic": "wind", "era": 2, "in": [], "make": [[{"food": 60}, {"flour": 40}]], "work": 8, "tech": "",
+		"recipe": [["planks", 15], ["stone", 25], ["brick", 10], ["rope", 8], ["tools", 6]], "d": "Зерно на борошно."},
+	"bakery": {"n": "Пекарня", "ic": "flame", "era": 2, "in": [], "make": [[{"flour": 30}, {"bread": 30}]], "work": 8, "tech": "",
+		"recipe": [["brick", 20], ["planks", 10], ["clay", 10], ["tools", 4], ["flour", 5]], "d": "Борошно на хліб: хліб годує вдвічі ситніше."},
+	"livestock": {"n": "Тваринницька ферма", "ic": "heart", "era": 2, "in": ["soil"], "out": {"food": 180}, "work": 16, "tech": "",
+		"recipe": [["planks", 15], ["wood", 20], ["rope", 10], ["food", 30], ["tools", 4]], "d": "Худоба на пасовищах — родючих ґрунтах, з'єднаних дорогою."},
+	"weaving": {"n": "Ткацька майстерня", "ic": "users", "era": 2, "in": [], "make": [[{"rope": 10}, {"cloth": 10}]], "work": 10, "tech": "",
+		"recipe": [["planks", 15], ["rope", 15], ["tools", 6], ["brick", 8], ["food", 15]], "d": "Волокно на тканину."},
+	"tannery": {"n": "Шкіряна майстерня", "ic": "shield", "era": 2, "in": [], "make": [[{"food": 30}, {"leather": 10}]], "work": 10, "tech": "",
+		"recipe": [["planks", 12], ["brick", 10], ["tools", 6], ["rope", 8], ["food", 20]], "d": "Шкури худоби на шкіру."},
+	"pottery": {"n": "Гончарня", "ic": "box", "era": 2, "in": [], "make": [[{"clay": 15}, {"ceramics": 12}]], "work": 8, "tech": "",
+		"recipe": [["clay", 25], ["brick", 15], ["planks", 8], ["tools", 5], ["wood", 15]], "d": "Глина на кераміку."},
+	"coppermine": {"n": "Шахта міді", "ic": "ore", "era": 3, "in": ["copper"], "out": {"copper_ore": 20}, "work": 14, "tech": "",
+		"recipe": [["planks", 30], ["rope", 20], ["tools", 15], ["brick", 20], ["food", 40]], "d": "Мідна руда з родовища, з'єднаного дорогою."},
+	"tinmine": {"n": "Шахта олова", "ic": "ore", "era": 3, "in": ["tin"], "out": {"tin_ore": 12}, "work": 14, "tech": "",
+		"recipe": [["planks", 30], ["rope", 20], ["tools", 15], ["brick", 20], ["food", 40]], "d": "Олов'яна руда з родовища, з'єднаного дорогою."},
+	"ironmine": {"n": "Шахта заліза", "ic": "ore", "era": 3, "in": ["iron"], "out": {"iron_ore": 20}, "work": 16, "tech": "",
+		"recipe": [["planks", 40], ["rope", 20], ["tools", 20], ["brick", 25], ["bronze", 10]], "d": "Залізна руда з родовища, з'єднаного дорогою."},
+	"charcoal": {"n": "Вугільна яма", "ic": "coal", "era": 3, "in": [], "make": [[{"wood": 30}, {"charcoal": 20}]], "work": 8, "tech": "",
+		"recipe": [["clay", 30], ["brick", 20], ["wood", 40], ["tools", 10], ["stone", 20]], "d": "Деревина на деревне вугілля."},
+	"smelter": {"n": "Плавильня", "ic": "flame", "era": 3, "in": [], "make": [[{"copper_ore": 15, "charcoal": 8}, {"copper": 10}], [{"copper": 6, "tin_ore": 4, "charcoal": 6}, {"bronze": 8}], [{"iron_ore": 15, "charcoal": 10}, {"iron": 10}]], "work": 14, "tech": "",
+		"recipe": [["brick", 40], ["stone", 30], ["planks", 20], ["tools", 15], ["charcoal", 20]], "d": "Руда й вугілля на мідні, бронзові й залізні зливки."},
+	"forge": {"n": "Кузня", "ic": "fist", "era": 3, "in": [], "make": [[{"iron": 5, "charcoal": 3}, {"nails": 20}]], "work": 10, "tech": "",
+		"recipe": [["brick", 30], ["stone", 20], ["copper", 15], ["charcoal", 20], ["tools", 15]], "d": "Залізо на цвяхи."},
+	"toolworks": {"n": "Майстерня інструментів", "ic": "gear", "era": 3, "in": [], "make": [[{"iron": 4, "planks": 4}, {"itools": 8}]], "work": 10, "tech": "",
+		"recipe": [["planks", 25], ["bronze", 15], ["brick", 20], ["charcoal", 15], ["tools", 10]], "d": "Залізо й дошки на інструменти."},
+	"armory": {"n": "Збройова майстерня", "ic": "swords", "era": 3, "in": [], "make": [[{"iron": 4, "planks": 3}, {"weapons": 6}]], "work": 10, "tech": "",
+		"recipe": [["iron", 20], ["planks", 25], ["brick", 25], ["charcoal", 20], ["itools", 10]], "d": "Залізо й дошки на просту зброю."}}
+const FAC_ORDER := ["woodcut", "quarry", "farm", "fishery", "claypit", "toolshop", "storage", "house",
+	"sawmill", "brickworks", "mill", "bakery", "livestock", "weaving", "tannery", "pottery",
+	"coppermine", "tinmine", "ironmine", "charcoal", "smelter", "forge", "toolworks", "armory"]
+## a new settlement: its recipe (wood, stone, clay, food, simple tools)
+const TOWN_RECIPE := [["wood", 30], ["stone", 20], ["clay", 15], ["food", 40], ["tools", 5]]
 const PER_TOWN := 12       # buildings in one settlement
-const MAX_LVL := 3
+const MAX_LVL := 10
 const START_POP := 100.0
 const BASE_HOUSE := 120.0  # the people a settlement shelters with no houses built
 const BASE_ORG := 150.0    # the people the country can keep in order with no rule at all
+const BASE_STORE := 400.0  # what the stores keep of each good with no warehouse
+const FORAGE := 70.0       # food a month a settlement gathers by itself
 const ROAD_WOOD := 1.0     # wood a step of the lattice
+
+
+static func rname(r: String) -> String:
+	return RES[r][0] if RES.has(r) else r
+
+
+## the cells of a recipe at a level: five for levels 1–3, seven for 4–6 (planks and bricks more), nine for
+## 7–10 (iron and nails more); the amounts grow with the level
+static func recipe(base: Array, lvl: int) -> Array:
+	var k := 1.0 + .5 * (lvl - 1)
+	var out := []
+	for c in base:
+		out.append([c[0], ceili(float(c[1]) * k)])
+	if lvl >= 4:
+		out.append(["planks", 10 * lvl])
+		out.append(["brick", 8 * lvl])
+	if lvl >= 7:
+		out.append(["iron", 5 * lvl])
+		out.append(["nails", 8 * lvl])
+	return out
+
+
+static func store_cap(sim: Variant) -> float:
+	var c := BASE_STORE
+	for f in of(sim).get("facs", []):
+		c += float(FAC[f.k].get("store", 0)) * f.lvl
+	return c
+
+
+## a craft under way (its cells filled so far), by its key
+static func craft(sim: Variant, key: String, n: int) -> Array:
+	var P := of(sim)
+	if not P.has("craft"):
+		P.craft = {}
+	if not P.craft.has(key) or P.craft[key].size() != n:
+		var a := []
+		a.resize(n)
+		a.fill(false)
+		P.craft[key] = a
+	return P.craft[key]
+
+
+## a cell filled: its resource taken from the stores
+static func act_fill(sim: Variant, key: String, cells: Array, i: int) -> Dictionary:
+	var f := craft(sim, key, cells.size())
+	if f[i]:
+		return {}
+	var r: String = cells[i][0]
+	var q := float(cells[i][1])
+	var P := of(sim)
+	if float(P.stock.get(r, 0.0)) < q:
+		return {"tone": "warn", "t": "Бракує: %s" % rname(r), "d": "Потрібно %d, є %d" % [int(q), int(P.stock.get(r, 0.0))]}
+	P.stock[r] = float(P.stock[r]) - q
+	f[i] = true
+	return {}
+
+
+## (tests and hooks) every cell filled that the stores allow; true when all of them are
+static func fill_all(sim: Variant, key: String, cells: Array) -> bool:
+	for i in cells.size():
+		act_fill(sim, key, cells, i)
+	return craft_done(sim, key, cells.size())
+
+
+## (tests and hooks) a building crafted at once from the stores
+static func quick_build(sim: Variant, tid: int, k: String) -> Dictionary:
+	fill_all(sim, build_key(tid, k), FAC[k].recipe)
+	return act_build(sim, tid, k)
+
+
+static func craft_done(sim: Variant, key: String, n: int) -> bool:
+	return craft(sim, key, n).all(func(x): return x)
+
+
+static func _craft_clear(sim: Variant, key: String) -> void:
+	of(sim).get("craft", {}).erase(key)
 
 
 static func of(sim: Variant) -> Dictionary:
@@ -110,7 +240,7 @@ static func init(sim: Variant) -> void:
 		elif hv < .74 and mv <= 0 and n3 > .45:
 			z = 3
 		zones[t] = z
-	var P := {"zones": zones, "deps": [], "facs": [], "links": [], "towns": [], "edges": {}, "stock": {"food": 200.0, "wood": 40.0, "stone": 0.0}, "flow": {}, "uid": 1}
+	var P := {"zones": zones, "deps": [], "facs": [], "links": [], "towns": [], "edges": {}, "stock": {"food": 300.0, "wood": 60.0, "stone": 30.0}, "flow": {}, "craft": {}, "uid": 1}
 	sim.CO.pol.prod = P
 	var R := Mulberry.new((sd * 7349 + 0x5d) & 0xFFFFFFFF)
 	for c in by:
@@ -151,22 +281,36 @@ static func _place(sim: Variant, P: Dictionary, cid: int, tris: Array, R: Mulber
 				zt = tris
 		for k in n:
 			put.call(ZN[z][3], zt, 1 + int(R.next() * 3))
-	# the deposits of what the ground holds
+	# clay in the lowlands, a fishing ground on the coast
+	var low: Array = []
+	var coast: Array = []
+	var N := PolWar.nb(sim)
+	for t in tris:
+		var p := tri_pos(sim, t)
+		var pi_: int = clampi(p.py, 0, int(w.mh) - 1) * mw + clampi(p.px, 0, mw - 1)
+		if hgt[pi_] < .76 and P.zones[t] != 2 and P.zones[t] != 1:
+			low.append(t)
+		for k in 3:
+			var x := N[t * 3 + k]
+			if x >= 0 and int(sim.world_d.sql[x]) < 0:
+				coast.append(t)
+				break
+	for k in clampi(int(tris.size() / 150.0) + 1, 1, 3):
+		put.call("clay", low if low.size() >= 3 else tris, 1 + int(R.next() * 3))
+	for k in clampi(int(coast.size() / 40.0) + (1 if coast.size() > 0 else 0), 0, 3):
+		put.call("fish", coast, 1 + int(R.next() * 3))
+	# the ores of what the ground holds (tin where the rare metals lie)
+	var ores := {"copper": float(S.dep[Polity._ri("copper")]), "iron": float(S.dep[Polity._ri("iron")]),
+		"tin": maxf(float(S.dep[Polity._ri("rare")]), float(S.dep[Polity._ri("lithium")]))}
 	for r in DEP_RES:
-		var d: float = S.dep[Polity._ri(r)]
+		var d: float = ores[r]
 		if d <= 0:
 			continue
 		var cands: Array = []
 		for t in tris:
 			var p := tri_pos(sim, t)
 			var pi_: int = clampi(p.py, 0, int(w.mh) - 1) * mw + clampi(p.px, 0, mw - 1)
-			var hv: float = hgt[pi_]
-			var ore: bool = r in ["coal", "iron", "copper", "rare", "uranium"]
-			if ore and (P.zones[t] == 2 or (mnt[pi_] > 0 and hv > .76)):
-				cands.append(t)
-			elif (r == "oil" or r == "gas") and hv < .7 and P.zones[t] != 2:
-				cands.append(t)
-			elif r == "lithium" and hv < .76 and P.zones[t] == 0:
+			if P.zones[t] == 2 or (mnt[pi_] > 0 and hgt[pi_] > .76):
 				cands.append(t)
 		if cands.size() < 3:
 			cands = tris
@@ -249,23 +393,21 @@ static func node_mine(sim: Variant, n: Vector2i) -> bool:
 
 static func found_check(sim: Variant, n: Vector2i) -> String:
 	var P := of(sim)
-	if P.towns.size() > 0 and not PolTech.k(Polity.of(sim, int(sim.CO.pol.me)), "towns") > 0:
-		return "Нові поселення відкриває «Нові поселення» в дереві розвитку"
 	if not node_mine(sim, n):
 		return "Поселення можна заснувати лише на суші своєї країни"
 	for t in P.towns:
 		if absi(t.i - n.x) + absi(t.j - n.y) < 4:
 			return "Занадто близько до поселення %s" % t.name
-	if P.towns.size() > 0:
-		if float(P.stock.wood) < 30:
-			return "Потрібно 30 деревини"
-		if population(sim) < 60:
-			return "Замало людей, щоб відселити 30"
+	if P.towns.size() > 0 and population(sim) < 60:
+		return "Замало людей, щоб відселити 30"
 	return ""
 
 
 static func act_found(sim: Variant, n: Vector2i, name: String, free: bool = false) -> Dictionary:
+	var key := "t:%d,%d" % [n.x, n.y]
 	var why := "" if free else found_check(sim, n)
+	if why == "" and not free and not craft_done(sim, key, TOWN_RECIPE.size()):
+		why = "Заповніть усі комірки крафту"
 	name = name.strip_edges()
 	var P := of(sim)
 	if why == "" and name == "":
@@ -277,7 +419,7 @@ static func act_found(sim: Variant, n: Vector2i, name: String, free: bool = fals
 	var c := node_xz(sim, n)
 	var pop := START_POP
 	if P.towns.size() > 0:   # the settlers come from the biggest settlement
-		P.stock.wood = float(P.stock.wood) - 30.0
+		_craft_clear(sim, key)
 		var big: Dictionary = P.towns[0]
 		for t in P.towns:
 			if t.pop > big.pop:
@@ -330,8 +472,6 @@ static func first_town(sim: Variant, name: String) -> int:
 		if node_mine(sim, n) and not P.deps.any(func(d): return node_at(sim, d.x, d.z) == n):
 			var r := act_found(sim, n, name, true)
 			if r.has("town"):
-				P.facs.append({"id": P.uid, "k": "gather", "pid": int(r.town), "lvl": 1, "made": {}})
-				P.uid += 1
 				return int(r.town)
 	return -1
 
@@ -497,69 +637,70 @@ static func mine(sim: Variant, d: Dictionary) -> bool:
 
 
 static func open_(sim: Variant, k: String) -> bool:
-	var t: String = FAC[k].tech
+	var F: Dictionary = FAC[k]
+	if int(F.era) > int(PolTech.st(sim).get("era", 1)):
+		return false
+	var t: String = F.tech
 	return t == "" or PolTech.k(Polity.of(sim, int(sim.CO.pol.me)), t) > 0
 
 
-static func cost_text(c: Dictionary) -> String:
-	if c.is_empty():
-		return "безкоштовно"
+static func cells_text(cells: Array) -> String:
 	var parts := []
-	for r in c:
-		parts.append("%s %d" % [PolTech.RES_N[r], int(c[r])])
+	for c in cells:
+		parts.append("%s %d" % [rname(c[0]), int(c[1])])
 	return ", ".join(parts)
 
 
+## why a building cannot be crafted in a settlement now ("" when it can)
 static func build_check(sim: Variant, tid: int, k: String) -> String:
 	var F: Dictionary = FAC[k]
-	var P := of(sim)
 	if town(sim, tid) == null:
 		return "Немає такого поселення"
+	if int(F.era) > int(PolTech.st(sim).get("era", 1)):
+		return "Відкривається в епоху %s" % PolTech.ERA_R[int(F.era) - 1]
 	if not open_(sim, k):
 		return "Відкривається в дереві розвитку"
 	if fac_at(sim, tid).size() >= PER_TOWN:
 		return "У поселенні вже %d будівель" % PER_TOWN
-	for r in F.cost:
-		if float(P.stock.get(r, 0.0)) < float(F.cost[r]):
-			return "Бракує: %s" % PolTech.RES_N[r]
 	return ""
+
+
+static func build_key(tid: int, k: String) -> String:
+	return "b:%d:%s" % [tid, k]
 
 
 static func act_build(sim: Variant, tid: int, k: String) -> Dictionary:
 	var why := build_check(sim, tid, k)
+	var F: Dictionary = FAC[k]
+	var key := build_key(tid, k)
+	if why == "" and not craft_done(sim, key, F.recipe.size()):
+		why = "Заповніть усі комірки крафту"
 	if why != "":
 		return {"tone": "warn", "t": "Не збудовано", "d": why}
-	var F: Dictionary = FAC[k]
 	var P := of(sim)
-	for r in F.cost:
-		P.stock[r] = float(P.stock[r]) - float(F.cost[r])
+	_craft_clear(sim, key)
 	P.facs.append({"id": P.uid, "k": k, "pid": tid, "lvl": 1, "made": {}})
 	P.uid += 1
 	var need: Array = F.in
 	return {"tone": "good", "t": "Збудовано: %s" % F.n, "d": ("Прокладіть дорогу до родовища (%s) і підключіть його" % ", ".join(need.map(func(r): return RN[r][0].to_lower()))) if need.size() else ""}
 
 
-static func upgrade_cost(f: Dictionary) -> Dictionary:
-	var F: Dictionary = FAC[f.k]
-	var c := {"wood": 20.0 * f.lvl}
-	if f.lvl >= 2:
-		c.stone = 20.0 * f.lvl
-	for r in F.cost:
-		c[r] = float(c.get(r, 0.0)) + float(F.cost[r]) * f.lvl
-	return c
+static func upgrade_key(f: Dictionary) -> String:
+	return "u:%d:%d" % [f.id, int(f.lvl) + 1]
+
+
+static func upgrade_cells(f: Dictionary) -> Array:
+	return recipe(FAC[f.k].recipe, int(f.lvl) + 1)
 
 
 static func act_upgrade(sim: Variant, id: int) -> Dictionary:
 	var f: Variant = fac(sim, id)
 	if f == null or f.lvl >= MAX_LVL:
 		return {}
-	var c := upgrade_cost(f)
-	var P := of(sim)
-	for r in c:
-		if float(P.stock.get(r, 0.0)) < float(c[r]):
-			return {"tone": "warn", "t": "Бракує ресурсів", "d": "Потрібно: %s" % cost_text(c)}
-	for r in c:
-		P.stock[r] = float(P.stock[r]) - float(c[r])
+	var key := upgrade_key(f)
+	if not craft_done(sim, key, upgrade_cells(f).size()):
+		return {"tone": "warn", "t": "Не покращено", "d": "Заповніть усі комірки крафту"}
+	_craft_clear(sim, key)
 	f.lvl += 1
 	return {"tone": "good", "t": "%s — рівень %d" % [FAC[f.k].n, f.lvl], "d": "Віддача зросла"}
 
@@ -653,14 +794,20 @@ static func day(sim: Variant) -> void:
 	for f in P.facs:
 		demand += float(FAC[f.k].work) * f.lvl
 	var hands := minf(1.0, pop * .6 / maxf(1.0, demand))
-	P.flow = {"food": 0.0, "wood": 0.0, "stone": 0.0}
+	var cap := store_cap(sim)
+	P.flow = {}
+	var add := func(r: String, q: float) -> void:
+		var before := float(P.stock.get(r, 0.0))
+		var after := clampf(before + q, 0.0, cap if q > 0 else 1e12)
+		P.stock[r] = after
+		P.flow[r] = float(P.flow.get(r, 0.0)) + (after - before)
+	# the settlements gather a little food by themselves
+	add.call("food", FORAGE / 30.0 * P.towns.size())
 	for f in P.facs:
 		var F: Dictionary = FAC[f.k]
 		f.made = {}
-		if F.out == "":
-			continue
-		var q: float = float(F.q) / 30.0 * f.lvl * hands * (1.0 + PolTech.k(S, F.out))
-		if F.in.size():
+		var k: float = f.lvl * hands / 30.0
+		if F.has("out"):   # from a deposit joined by road
 			var ds := []
 			for l in P.links:
 				if l.fac == f.id:
@@ -669,33 +816,49 @@ static func day(sim: Variant) -> void:
 						ds.append(d)
 			if ds.is_empty():
 				continue
-			q *= minf(2.0, .7 + .3 * ds.size())
-			for d in ds:
-				d.left = maxf(0.0, float(d.left) - q / ds.size() * .5)
-				if d.left <= 0:
-					PolEvents.feed(sim, "econ", "warn", RN[d.r][1], "Родовище вичерпане: %s" % RN[d.r][0], "Підключіть інше родовище.")
-		P.stock[F.out] = float(P.stock.get(F.out, 0.0)) + q
-		P.flow[F.out] += q
-		f.made[F.out] = q * 30.0
-	# the food: everyone eats; with food in store the settlements grow (up to their houses and the country's order)
+			var m := minf(2.0, .7 + .3 * ds.size())
+			for r in F.out:
+				var q: float = float(F.out[r]) * k * m * (1.0 + PolTech.k(S, r))
+				add.call(r, q)
+				f.made[r] = q * 30.0
+				for d in ds:
+					d.left = maxf(0.0, float(d.left) - q / ds.size() * .5)
+					if d.left <= 0:
+						PolEvents.feed(sim, "econ", "warn", RN[d.r][1], "Родовище вичерпане: %s" % RN[d.r][0], "Підключіть інше родовище.")
+		for mk in F.get("make", []):   # from the stores: as much as the inputs allow
+			var ins: Dictionary = mk[0]
+			var x := k
+			for r in ins:
+				x = minf(x, float(P.stock.get(r, 0.0)) / float(ins[r]))
+			if x <= 0:
+				continue
+			for r in ins:
+				add.call(r, -float(ins[r]) * x)
+			for r in mk[1]:
+				var q: float = float(mk[1][r]) * x * (1.0 + PolTech.k(S, r))
+				add.call(r, q)
+				f.made[r] = float(f.made.get(r, 0.0)) + q * 30.0
+	# the food: everyone eats (bread first: it feeds twice as much); with food in store the settlements grow
 	var eat := pop / 30.0
-	P.flow.food -= eat
-	P.stock.food = float(P.stock.food) - eat
+	var bread := minf(float(P.stock.get("bread", 0.0)), eat / 2.0)
+	add.call("bread", -bread)
+	var need := eat - bread * 2.0
 	var org := org_cap(sim)
-	if P.stock.food < 0:   # hunger
-		P.stock.food = 0.0
+	if float(P.stock.get("food", 0.0)) < need:   # hunger
+		add.call("food", -float(P.stock.get("food", 0.0)))
 		for t in P.towns:
 			t.pop = maxf(5.0, float(t.pop) * .992)
 		if int(P.get("hunger", 0)) % 15 == 0:
-			PolEvents.feed(sim, "soc", "bad", "alert", "Голод: їжі не вистачає", "Люди гинуть і тікають. Збудуйте збиральників чи поле.")
+			PolEvents.feed(sim, "soc", "bad", "alert", "Голод: їжі не вистачає", "Люди гинуть і тікають. Збудуйте ферму чи рибальське угіддя.")
 		P.hunger = int(P.get("hunger", 0)) + 1
 	else:
+		add.call("food", -need)
 		P.hunger = 0
+		var fed: bool = float(P.flow.get("food", 0.0)) + float(P.flow.get("bread", 0.0)) * 2.0 >= 0 or float(P.stock.food) > eat * 20.0
 		for t in P.towns:
 			var room := minf(housing(sim, t) - float(t.pop), (org - pop) * float(t.pop) / maxf(1.0, pop))
-			if room > 0 and (P.flow.food >= 0 or P.stock.food > eat * 20.0):   # fed now, or with three weeks in store
-				var g := minf(room, maxf(.25, float(t.pop) * .006))
-				t.pop = float(t.pop) + g
+			if room > 0 and fed:
+				t.pop = float(t.pop) + minf(room, maxf(.25, float(t.pop) * .006))
 	P.blocked = "house" if P.towns.all(func(t): return float(t.pop) >= housing(sim, t) - .5) else ("org" if population(sim) >= org - .5 else "")
 	# the points of development: the people think
 	var T := PolTech.st(sim)

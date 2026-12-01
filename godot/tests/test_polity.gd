@@ -295,19 +295,26 @@ func test_settlement_from_nothing() -> String:
 	var t: Variant = PolProd.town(sim, tid)
 	if t == null or int(t.pop) != 100 or not PolProd.node_mine(sim, Vector2i(t.i, t.j)):
 		return "no first settlement of 100 on the player's land"
-	if PolProd.found_check(sim, Vector2i(t.i + 6, t.j)) == "":
-		return "a second settlement before the tree allows it"
-	if PolProd.act_build(sim, tid, "woodcut").tone == "good":
-		return "lumberjacks before the logging"
+	if PolProd.act_found(sim, Vector2i(t.i + 6, t.j), "Друге").has("town"):
+		return "a second settlement with no craft"
+	if PolProd.quick_build(sim, tid, "claypit").tone == "good":
+		return "a clay pit before carrying by hand"
+	P.stock.food = 5.0
+	if PolProd.quick_build(sim, tid, "woodcut").tone == "good":
+		return "lumberjacks crafted with empty stores"
+	P.stock.food = 300.0
 	for i in 60:   # the points of the first days
 		sim.co_day_begin()
-	P.stock.wood = 60.0
+	P.stock.wood = 80.0
 	if PolTech.act_research(sim, "1ind3").tone == "good":
 		return "a diamond opened out of its order"
-	if PolTech.act_research(sim, "1ind1").tone != "good" or PolTech.act_research(sim, "1ind2").tone != "good":
-		return "the stone tools and the logging not researched (%.1f points)" % PolTech.st(sim).pts
-	if PolProd.act_build(sim, tid, "woodcut").tone != "good":
-		return "no lumberjacks built"
+	if PolTech.act_research(sim, "1ind1").tone != "good":
+		return "the stone tools not researched (%.1f points)" % PolTech.st(sim).pts
+	var r0 := PolProd.quick_build(sim, tid, "woodcut")
+	if r0.tone != "good":
+		return "no lumberjacks crafted: %s" % r0.d
+	if PolProd.craft(sim, PolProd.build_key(tid, "woodcut"), 5).size() != 5 or PolProd.recipe(PolProd.FAC.woodcut.recipe, 5).size() != 7 or PolProd.recipe(PolProd.FAC.woodcut.recipe, 8).size() != 9:
+		return "the cells of the craft are not 5 / 7 / 9"
 	var wc: Dictionary = P.facs.filter(func(f): return f.k == "woodcut")[0]
 	var ds: Array = P.deps.filter(func(d): return d.cid == me and d.r == "wood")
 	ds.sort_custom(func(a, b): return Vector2(a.x - t.x, a.z - t.z).length() < Vector2(b.x - t.x, b.z - t.z).length())
@@ -331,11 +338,13 @@ func test_settlement_from_nothing() -> String:
 		return "no wood from the lumberjacks"
 	var p0 := PolProd.population(sim)
 	# order and houses: the people grow to what the land feeds
-	for id in ["1en1", "1mil1", "1soc1"]:
+	for id in ["1en1", "1mil1", "1soc1"]:   # order and huts
 		PolTech.st(sim).pts = 999.0
 		P.stock.food = 999.0
 		PolTech.act_research(sim, id)
-	PolProd.act_build(sim, tid, "house")
+	P.stock.clay = 50.0
+	P.stock.rope = 20.0
+	PolProd.quick_build(sim, tid, "house")
 	for i in 120:
 		sim.co_day_begin()
 	var p1 := PolProd.population(sim)

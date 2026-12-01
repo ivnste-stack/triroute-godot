@@ -197,6 +197,7 @@ func _ready() -> void:
 	map_ui.acted.connect(_on_act)
 	map_ui.open_window.connect(func(id): if hud.open_window != id: _toggle_window(id))
 	map_ui.ask.connect(func(spec): modals.push(spec))
+	map_ui.close_modals.connect(func(): modals.clear())
 	_ui.add_child(map_ui)
 	hud = Hud.new()
 	hud.visible = false
@@ -900,12 +901,15 @@ func _on_world(w: Dictionary) -> void:
 				PolTech.st(sm).pts = 200.0
 				P.stock.wood = 200.0
 				P.stock.stone = 60.0
-				for id in ["1ind1", "1ind2", "1soc1", "1agr1", "1agr2", "1en1"]:
+				P.stock.clay = 60.0
+				P.stock.rope = 20.0
+				P.stock.tools = 10.0
+				for id in ["1ind1", "1soc1", "1agr1", "1en1"]:
 					PolTech.act_research(sm, id)
-				PolProd.act_build(sm, t.id, "woodcut")
-				PolProd.act_build(sm, t.id, "house")
-				PolProd.act_build(sm, t.id, "field")
-				for pair in [["woodcut", "wood"], ["field", "soil"]]:
+				PolProd.quick_build(sm, t.id, "woodcut")
+				PolProd.quick_build(sm, t.id, "house")
+				PolProd.quick_build(sm, t.id, "farm")
+				for pair in [["woodcut", "wood"], ["farm", "soil"]]:
 					var f: Variant = null
 					for x in P.facs:
 						if x.k == pair[0]:
@@ -922,6 +926,17 @@ func _on_world(w: Dictionary) -> void:
 					map_ui.show_pol_town(t.id)
 				elif _args.polprod == "node":
 					map_ui.show_pol_node(Vector2i(t.i + 5, t.j + 3))
+				elif _args.polprod == "craft":
+					map_ui.show_pol_town(t.id)
+					var key := PolProd.build_key(t.id, "toolshop")
+					PolProd.act_fill(sm, key, PolProd.FAC.toolshop.recipe, 0)
+					PolProd.act_fill(sm, key, PolProd.FAC.toolshop.recipe, 2)
+					map_ui._craft_build(t.id, "toolshop")
+				elif _args.polprod == "craft9":
+					var f9: Dictionary = P.facs[0]
+					f9.lvl = 7
+					P.stock.planks = 100.0
+					map_ui._craft_upgrade(f9.id)
 				elif _args.polprod == "road":
 					map_ui.road_start(Vector2i(t.i, t.j))
 					map_ui.road_hover_at(Vector2i(t.i + 4, t.j - 4))

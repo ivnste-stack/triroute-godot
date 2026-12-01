@@ -1129,7 +1129,15 @@ func _stores_row(P: Dictionary) -> Control:
 		return c
 	var sp := PanelContainer.new()
 	sp.add_theme_stylebox_override("panel", Ui.box(Ui.GLASS_LO, Ui.LINE, 1, Vector4(12, 9, 12, 9)))
-	sp.add_child(Ui.hbox(10, [chip.call("wheat", "Їжа", Ui.grp(roundi(P.stock.food))), chip.call("tree", "Деревина", Ui.grp(roundi(P.stock.wood))), chip.call("layers", "Камінь", Ui.grp(roundi(P.stock.stone)))]))
+	var g := GridContainer.new()
+	g.columns = 3
+	g.add_theme_constant_override("h_separation", 10)
+	g.add_theme_constant_override("v_separation", 8)
+	var era: int = int(PolTech.st(sim).get("era", 1))
+	for r in PolProd.RES:
+		if int(PolProd.RES[r][2]) <= era or float(P.stock.get(r, 0.0)) > 0:
+			g.add_child(chip.call(PolProd.RES[r][1], PolProd.RES[r][0], Ui.grp(roundi(float(P.stock.get(r, 0.0))))))
+	sp.add_child(g)
 	return sp
 
 
@@ -1165,36 +1173,86 @@ func _pol_town(pid: int, P: Dictionary) -> void:
 			ins.append(("%s ×%d" % [PolProd.RN[rr][0].to_lower(), cnt[rr]]) if cnt[rr] > 1 else PolProd.RN[rr][0].to_lower())
 		var made := []
 		for g in f.made:
-			made.append("%s %s" % [Ui.grp(roundi(f.made[g])), PolTech.RES_N.get(g, g)])
+			made.append("%s %s" % [Ui.grp(roundi(f.made[g])), PolProd.rname(g).to_lower()])
 		var lines := [Ui.hbox(8, [Ui.icon(F.ic, 16, Ui.ACCENT), W._b("%s · рівень %d" % [F.n, f.lvl], 13)])]
 		if F.in.size():
 			lines.append(W._note(("Родовище: %s" % ", ".join(ins)) if ins.size() else "Не підключено: прокладіть дорогу до родовища (%s) і клікніть на нього" % ", ".join(F.in.map(func(r): return PolProd.RN[r][0].to_lower())), Ui.FG2 if ins.size() else Ui.WARN, 12))
-		if F.out != "":
-			lines.append(W._note(("За місяць: %s" % ", ".join(made)) if made.size() else "Поки нічого не дає", Ui.GOOD if made.size() else Ui.MUTED, 12))
-		else:
+		if F.has("house"):
 			lines.append(W._note("Житло для %d людей" % (int(F.house) * f.lvl), Ui.FG2, 12))
+		elif F.has("store"):
+			lines.append(W._note("Комори: +%d кожного ресурсу" % (int(F.store) * f.lvl), Ui.FG2, 12))
+		else:
+			lines.append(W._note(("За місяць: %s" % ", ".join(made)) if made.size() else "Поки нічого не дає", Ui.GOOD if made.size() else Ui.MUTED, 12))
 		var v := Ui.vbox(4, lines)
-		var c := PolProd.upgrade_cost(f)
+		var c := PolProd.upgrade_cells(f)
 		var fid: int = f.id
-		v.add_child(Ui.hbox(6, [W._btn("Покращити", "sm", "up", func(): acted.emit(PolProd.act_upgrade(sim, fid)), f.lvl < PolProd.MAX_LVL, W._tip("Покращити", PolProd.cost_text(c))),
+		v.add_child(Ui.hbox(6, [W._btn("Крафт: рівень %d" % (f.lvl + 1), "sm", "up", func(): _craft_upgrade(fid), f.lvl < PolProd.MAX_LVL, W._tip("Покращити", PolProd.cells_text(c))),
 			W._btn("Розібрати", "sm", "trash", func(): acted.emit(PolProd.act_demolish(sim, fid)))]))
 		var pc := PanelContainer.new()
 		pc.add_theme_stylebox_override("panel", Ui.box(Ui.GLASS_LO, Ui.LINE_HI, 1, Vector4(12, 10, 12, 10)))
 		pc.add_child(v)
 		B.add_child(pc)
 	B.add_child(W._sect("Побудувати"))
+	var era: int = int(PolTech.st(sim).get("era", 1))
 	for k in PolProd.FAC_ORDER:
 		var F: Dictionary = PolProd.FAC[k]
-		var open := PolProd.open_(sim, k)
+		if int(F.era) > era + 1:
+			continue   # the eras beyond the next are not shown yet
 		var why := PolProd.build_check(sim, pid, k)
 		var kk: String = k
-		var txt := Ui.vbox(1, [W._b(F.n, 13, Ui.FG if why == "" else Ui.MUTED), W._note(F.d, Ui.MUTED, 11),
-			W._note(("Ціна: %s" % PolProd.cost_text(F.cost)) if open else "Відкривається в дереві розвитку", Ui.FG2 if open else Ui.MUTED, 11)])
+		var sub := "Крафт: %s" % PolProd.cells_text(F.recipe) if why == "" else why
+		var txt := Ui.vbox(1, [W._b(F.n, 13, Ui.FG if why == "" else Ui.MUTED), W._note(F.d, Ui.MUTED, 11), W._note(sub, Ui.FG2 if why == "" else Ui.MUTED, 11)])
 		txt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var b := W._btn("", "sm", "plus" if open else "lock", func(): acted.emit(PolProd.act_build(sim, pid, kk)), why == "", W._tip(F.n, why if why != "" else "Побудувати"))
+		var b := W._btn("Крафт", "sm", "gear" if why == "" else "lock", func(): _craft_build(pid, kk), why == "", W._tip(F.n, why if why != "" else "Відкрити крафт"))
 		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		B.add_child(Ui.hbox(10, [Ui.icon(F.ic, 16, Ui.ACCENT if why == "" else Ui.MUTED), txt, b]))
 	_clip_labels(B)
+
+
+# ---------------------------------------------------------------------- the craft window
+signal close_modals
+
+
+## the craft of a building, of its next level or of a new settlement: the cells, the arrow, the plate
+func _craft(key: String, cells: Array, title: String, sub: String, ic: String, finish: Callable) -> void:
+	var cv := CraftView.new(sim, key, cells, title, sub, ic)
+	var P := PolProd.of(sim)
+	var have := Ui.label("", 12, Ui.FG2)
+	have.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var show_have := func() -> void:
+		var parts := []
+		var seen := {}
+		for c in cells:
+			if not seen.has(c[0]):
+				seen[c[0]] = true
+				parts.append("%s %d" % [PolProd.rname(c[0]), int(float(P.stock.get(c[0], 0.0)))])
+		have.text = "У коморах: %s" % ", ".join(parts)
+	show_have.call()
+	cv.filled.connect(func(r):
+		if r.get("t", "") != "":
+			acted.emit(r)
+		show_have.call()
+		refresh())
+	cv.done.connect(func():
+		var r: Dictionary = finish.call()
+		close_modals.emit()
+		acted.emit(r))
+	var n := cells.size()
+	var c := Ui.vbox(14, [Ui.note("Клікніть на комірку, щоб покласти в неї ресурс із комор. Коли всі %d комірок заповнено, клікніть на табличку праворуч." % n), cv, have])
+	ask.emit({"icon": "gear", "eyebrow": "Крафт", "title": title, "content": c, "close": true, "width": maxf(620.0, cv.custom_minimum_size.x + 60)})
+
+
+func _craft_build(tid: int, k: String) -> void:
+	var F: Dictionary = PolProd.FAC[k]
+	_craft(PolProd.build_key(tid, k), F.recipe, F.n, "Рівень 1 · %s" % PolProd.town(sim, tid).name, F.ic, func(): return PolProd.act_build(sim, tid, k))
+
+
+func _craft_upgrade(fid: int) -> void:
+	var f: Variant = PolProd.fac(sim, fid)
+	if f == null:
+		return
+	var F: Dictionary = PolProd.FAC[f.k]
+	_craft(PolProd.upgrade_key(f), PolProd.upgrade_cells(f), F.n, "Рівень %d" % (int(f.lvl) + 1), F.ic, func(): return PolProd.act_upgrade(sim, fid))
 
 
 ## a deposit: what it is, how much is left, the road to it, the building it feeds or could feed
@@ -1255,7 +1313,7 @@ func _pol_node(n: Vector2i, P: Dictionary) -> void:
 	rb.size_flags_horizontal = Control.SIZE_FILL
 	B.add_child(rb)
 	B.add_child(W._sect("Нове поселення"))
-	B.add_child(W._note("Сюди переселяться 30 людей з найбільшого поселення. Потрібно 30 деревини.", Ui.FG2, 12))
+	B.add_child(W._note("Сюди переселяться 30 людей з найбільшого поселення. Крафт: %s." % PolProd.cells_text(PolProd.TOWN_RECIPE), Ui.FG2, 12))
 	var e := LineEdit.new()
 	e.text = String(_pol_panel.name)
 	e.text_changed.connect(func(x): _pol_panel.name = x)
@@ -1266,11 +1324,13 @@ func _pol_node(n: Vector2i, P: Dictionary) -> void:
 	B.add_child(Ui.hbox(6, [e, dice]))
 	if why != "":
 		B.add_child(W._note(why, Ui.WARN, 12))
-	var b := W._btn("Заснувати поселення", "pri", "flag", func():
-		var r := PolProd.act_found(sim, n, String(_pol_panel.name))
-		acted.emit(r)
-		if r.has("town"):
-			show_pol_town(int(r.town)), why == "")
+	var b := W._btn("Крафт поселення", "pri", "gear", func():
+		var nm := String(_pol_panel.name)
+		_craft("t:%d,%d" % [n.x, n.y], PolProd.TOWN_RECIPE, nm, "Нове поселення", "house", func():
+			var r := PolProd.act_found(sim, n, nm)
+			if r.has("town"):
+				show_pol_town.call_deferred(int(r.town))
+			return r), why == "")
 	b.size_flags_horizontal = Control.SIZE_FILL
 	B.add_child(b)
 	_clip_labels(B)

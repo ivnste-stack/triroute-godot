@@ -59,9 +59,11 @@ func state(body: VBoxContainer) -> void:
 	# the stores
 	var fw: Dictionary = P.get("flow", {})
 	var rows := []
-	for r in ["food", "wood", "stone"]:
+	for r in PolProd.RES:
+		if int(PolProd.RES[r][2]) > era and float(P.stock.get(r, 0.0)) <= 0:
+			continue
 		var f: float = float(fw.get(r, 0.0)) * 30.0
-		rows.append([{"food": "wheat", "wood": "tree", "stone": "layers"}[r], {"food": "Їжа", "wood": "Деревина", "stone": "Камінь"}[r],
+		rows.append([PolProd.RES[r][1], PolProd.RES[r][0],
 			"%s  (%s%s/міс)" % [Ui.grp(roundi(float(P.stock.get(r, 0.0)))), "+" if f >= 0 else "−", Ui.grp(roundi(absf(f)))], Ui.GOOD if f > 0 else (Ui.BAD if f < 0 else Ui.FG)])
 	# the next era
 	var goal: int = PolTech.ERA_GOAL[era - 1]
@@ -74,7 +76,7 @@ func state(body: VBoxContainer) -> void:
 		var ab := Windows._btn("Перейти до епохи %s" % PolTech.ERA_R[era], "pri", "star", func(): w._do(PolTech.act_advance(sim)), PolTech.advance_why(sim) == "")
 		ab.size_flags_horizontal = Control.SIZE_FILL
 		adv.add_child(ab)
-	body.add_child(Windows._grid(2, [_list("Запаси", "box", rows), Windows._blk(adv)]))
+	body.add_child(Windows._grid(2, [_list("Запаси · місця по %s" % Ui.grp(roundi(PolProd.store_cap(sim))), "box", rows), Windows._blk(adv)]))
 	# the settlements
 	body.add_child(Windows._sect("Поселення · %d" % P.towns.size()))
 	var tr := []
@@ -1194,7 +1196,7 @@ func production(body: VBoxContainer) -> void:
 		var t: Variant = PolProd.town(sim, f.pid)
 		var nm := Ui.vbox(0, [Ui.hbox(6, [Ui.icon(F.ic, 14, Ui.ACCENT), Windows._b(F.n, 12)]), Ui.label(t.name if t != null else "—", 11, Ui.MUTED)])
 		var src: Control = Ui.hbox(4, ins) if ins.size() else Ui.label("не підключено" if F.in.size() else "—", 11, Ui.WARN if F.in.size() else Ui.MUTED)
-		rows.append([nm, Ui.num(str(f.lvl), 12), src, Ui.num(_q(made) if F.out != "" else "+%d житла" % int(F.get("house", 0) * f.lvl), 12, Ui.GOOD if made > 0 or F.out == "" else Ui.MUTED),
+		rows.append([nm, Ui.num(str(f.lvl), 12), src, Ui.num(("+%d житла" % int(F.house * f.lvl)) if F.has("house") else (("+%d місця" % int(F.store * f.lvl)) if F.has("store") else _q(made)), 12, Ui.GOOD if made > 0 or F.has("house") or F.has("store") else Ui.MUTED),
 			Windows._btn("На мапі", "sm", "pin", func(): w.pol_town.emit(pid))])
 	body.add_child(Windows._table([["Будівля", 0, false], ["Рівень", 50, true], ["Родовище", 110, false], ["За місяць", 100, true], ["", 110, false]], rows, "Будівель ще немає."))
 	body.add_child(Windows._sect("Родовища країни · %d" % mine.size()))
