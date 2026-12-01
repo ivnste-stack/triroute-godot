@@ -315,7 +315,9 @@ func _rebuild() -> void:
 		var nb := only_cids.has(int(cps[i].b))
 		if only_cids.is_empty() or (na and nb) or (edge_cps and (na or nb)):   # inside, or on the edge of what is open
 			cxz.append_array([cps[i].get("dx", cps[i].x), cps[i].get("dz", cps[i].z)])
-			ci.append(i)
+		else:   # kept in the list far off the world: the layout hides it (one left out kept its last place and an
+			cxz.append_array([1e6, 1e6])   # old piece of the atlas, a stray marker sliding with the camera)
+		ci.append(i)
 	_lay.set_points(cxz, ci)
 	_flat.cxz = cxz
 	_flat.ci = ci
@@ -384,7 +386,7 @@ func _proj_pts(ndc: Callable) -> PackedFloat32Array:
 	var o := PackedFloat32Array()
 	o.resize(c.size())
 	for i in range(0, c.size(), 2):
-		var q: Vector2 = ndc.call(c[i], c[i + 1])
+		var q: Vector2 = ndc.call(c[i], c[i + 1]) if c[i] < 1e5 else Vector2(1e4, 1e4)   # a hidden one stays off
 		o[i] = q.x
 		o[i + 1] = q.y
 	return o
