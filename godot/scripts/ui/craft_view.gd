@@ -17,7 +17,8 @@ var icon := "factory"
 const R := 30.0              # a diamond's half-diagonal
 const GAP := 6.0   # the same between neighbours in every pattern
 const PLATE := Vector2(290, 76)
-var _pos: Array = []         # the cells' centres
+var _pos: Array = []         # the recipe's cells' centres
+var _all: Array = []         # the nine slots' centres (the ones a recipe does not use are drawn dark)
 var _hover := -2             # a cell, -1 the plate
 
 
@@ -33,31 +34,21 @@ func _init(sim_: Sim, key_: String, cells_: Array, title_: String, sub_: String,
 	_layout()
 
 
-## the pattern by the number of cells, in steps of a diagonal neighbour
-func _pattern(n: int) -> Array:
-	match n:
-		5:
-			return [Vector2(-1, -1), Vector2(1, -1), Vector2(0, 0), Vector2(-1, 1), Vector2(1, 1)]
-		7:
-			return [Vector2(-1, -1), Vector2(1, -1), Vector2(-2, 0), Vector2(0, 0), Vector2(2, 0), Vector2(-1, 1), Vector2(1, 1)]
-		_:
-			return [Vector2(0, -2), Vector2(-1, -1), Vector2(1, -1), Vector2(-2, 0), Vector2(0, 0), Vector2(2, 0), Vector2(-1, 1), Vector2(1, 1), Vector2(0, 2)]
+## the nine slots, in steps of a diagonal neighbour, and the ones a recipe of five or seven cells takes
+const SLOTS := [Vector2(0, -2), Vector2(-1, -1), Vector2(1, -1), Vector2(-2, 0), Vector2(0, 0), Vector2(2, 0), Vector2(-1, 1), Vector2(1, 1), Vector2(0, 2)]
+const USE := {5: [1, 2, 4, 6, 7], 7: [1, 2, 3, 4, 5, 6, 7], 9: [0, 1, 2, 3, 4, 5, 6, 7, 8]}
 
 
 func _layout() -> void:
 	var d := R + GAP
-	var pat := _pattern(cells.size())
-	var mn := Vector2(1e9, 1e9)
-	var mx := Vector2(-1e9, -1e9)
-	for p in pat:
-		mn = Vector2(minf(mn.x, p.x), minf(mn.y, p.y))
-		mx = Vector2(maxf(mx.x, p.x), maxf(mx.y, p.y))
-	var w := (mx.x - mn.x) * d + 2 * R
-	var h := (mx.y - mn.y) * d + 2 * R
+	var w := 4 * d + 2 * R
+	_all = []
+	for p in SLOTS:
+		_all.append(Vector2((p.x + 2) * d + R + 8, (p.y + 2) * d + R + 8))
 	_pos = []
-	for p in pat:
-		_pos.append(Vector2((p.x - mn.x) * d + R + 8, (p.y - mn.y) * d + R + 8))
-	custom_minimum_size = Vector2(w + 16 + 70 + PLATE.x, maxf(h + 16, PLATE.y + 16))
+	for k in USE.get(cells.size(), USE[9]):
+		_pos.append(_all[k])
+	custom_minimum_size = Vector2(w + 16 + 70 + PLATE.x, maxf(w + 16, PLATE.y + 16))
 
 
 func _plate_rect() -> Rect2:
@@ -66,7 +57,7 @@ func _plate_rect() -> Rect2:
 
 func _cluster_right() -> float:
 	var x := 0.0
-	for p in _pos:
+	for p in _all:
 		x = maxf(x, p.x + R)
 	return x
 
@@ -123,6 +114,13 @@ func _draw() -> void:
 	var f := _filled()
 	var stock: Dictionary = PolProd.of(sim).stock
 	var font: Font = Ui.font("mono", 600)
+	for c in _all:   # the slots the recipe leaves empty: dark
+		if not _pos.has(c):
+			var dp := PackedVector2Array([c + Vector2(0, -R), c + Vector2(R, 0), c + Vector2(0, R), c + Vector2(-R, 0)])
+			draw_colored_polygon(dp, Color(0, 0, 0, .45))
+			var dl := dp.duplicate()
+			dl.append(dp[0])
+			draw_polyline(dl, Color(1, 1, 1, .06), 1.0, true)
 	for i in _pos.size():
 		var c: Vector2 = _pos[i]
 		var r: String = cells[i][0]

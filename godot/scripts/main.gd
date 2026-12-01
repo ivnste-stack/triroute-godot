@@ -932,9 +932,9 @@ func _on_world(w: Dictionary) -> void:
 					PolProd.act_fill(sm, key, PolProd.FAC.toolshop.recipe, 0)
 					PolProd.act_fill(sm, key, PolProd.FAC.toolshop.recipe, 2)
 					map_ui._craft_build(t.id, "toolshop")
-				elif _args.polprod == "craft9":
+				elif _args.polprod == "craft9" or _args.polprod == "craft7":
 					var f9: Dictionary = P.facs[0]
-					f9.lvl = 7
+					f9.lvl = 7 if _args.polprod == "craft9" else 4
 					P.stock.planks = 100.0
 					map_ui._craft_upgrade(f9.id)
 				elif _args.polprod == "road":
