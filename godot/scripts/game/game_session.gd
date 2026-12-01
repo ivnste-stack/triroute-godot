@@ -30,6 +30,7 @@ var choices: Array = []
 ## a new company before the headquarters is chosen (coInit with the first suggested capital, as the original)
 var alt := false   # a new game of the alternative balance (SimNet), set before the headquarters is chosen
 var arcade := false   # a new game of «Аркада», set before the country is chosen
+var pol := false      # a new game of «Держава» (the alternative balance with the states' economy and politics)
 var arc: Arcade = null   # «Аркада» under way: its clock runs instead of the company's
 const ARC_DUR := [0.0, 60000.0, 24000.0, 8000.0]   # ms per day of the arcade at speed 1 / 2 / 3
 
@@ -47,6 +48,9 @@ func choose_hq(pid: int, auto_decisions: bool = true) -> void:
 	sim.co_set_hq(pid)
 	if alt:   # the alternative balance: the terminals and its own board from the first day
 		sim.net_init()
+	if pol:   # «Держава»: plain roads (no tolls, bans or closures), the states' economy
+		sim.road_rules = false
+		Polity.init(sim)
 	sim.auto_choice = 0 if auto_decisions else -1
 	acc = 0.0
 	paused_fr = START_FR   # a new game starts at noon, not at midnight

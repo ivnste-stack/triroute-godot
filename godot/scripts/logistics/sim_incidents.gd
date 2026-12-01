@@ -1118,7 +1118,7 @@ func _jam_put(T: float, n0: int, steps_f: float) -> bool:
 
 
 func inc_jams(T: float, dt: float) -> void:
-	if not board.has("bits"):
+	if not board.has("bits") or CO.has("pol"):   # «Держава»: no road closures
 		return
 	var ch := false
 	var before := jam.size()

@@ -9,7 +9,9 @@ signal window_requested(id: String)
 signal menu_requested
 signal mode_changed(mode: String)
 
-const RAIL := [["coHome", "briefcase", "Компанія", "Огляд, рейтинг, ліцензії, досягнення і поради."],
+const RAIL := [["polState", "flag", "Держава", "Ваша країна: показники, ресурси й розподіл державного бюджету.", "pol"],
+	["polWorld", "org", "Світ", "Усі держави світу: економіка, стабільність, ресурси й вплив.", "pol"],
+	["coHome", "briefcase", "Компанія", "Огляд, рейтинг, ліцензії, досягнення і поради."],
 	["coJobs", "box", "Біржа вантажів", "Замовлення від підприємств, прокладання маршрутів, автодиспетчеризація, тендери."],
 	["coCargo", "check", "Прийняті вантажі", "Альтернативний баланс: де кожен прийнятий вантаж і куди йому далі — забрати, відправити.", "alt"],
 	["coTrips", "road", "Рейси в дорозі", "Техніка в рейсах, ділянки маршрутів, повернення в хаби, останні доставки."],
@@ -330,7 +332,7 @@ func _build_rail() -> void:
 			window_requested.emit(id)
 			_rail_state())
 		v.add_child(b)
-		_rail_btns[id] = [b, r[1], r.size() > 4]   # the last: shown only in the alternative balance
+		_rail_btns[id] = [b, r[1], r[4] if r.size() > 4 else ""]   # the last: shown only in that mode ("alt", "pol")
 		b.visible = r.size() <= 4
 		# a red badge (the orders on the board, the trips under way)
 		var bd := Label.new()
@@ -644,11 +646,12 @@ func _speed_state() -> void:
 
 func _rail_state() -> void:
 	var alt: bool = session != null and session.sim != null and not session.sim.CO.is_empty() and session.sim.alt()
+	var pol: bool = alt and session.sim.CO.has("pol")
 	for id in _rail_btns:
 		var on: bool = id == open_window or id == tool_on
 		var b: Button = _rail_btns[id][0]
-		if _rail_btns[id][2]:
-			b.visible = alt
+		if _rail_btns[id][2] != "":
+			b.visible = pol if _rail_btns[id][2] == "pol" else alt
 		if id == "coNet":   # the alternative balance calls the hubs terminals
 			b.tooltip_text = "Термінали\nСклади, черги, модулі й покращення хабів, транзит партнерів, маршрути й лінії." if alt else "Мережа хабів\nВаші хаби та їхні рівні, країни й міста для нових хабів."
 		if not b.has_meta("on") or b.get_meta("on") != on:

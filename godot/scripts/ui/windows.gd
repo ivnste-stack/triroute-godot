@@ -107,6 +107,8 @@ func build(id: String, body: VBoxContainer, slice := false) -> void:
 		"coNet": _net(body)
 		"coStaff": _staff(body)
 		"coFin": _fin(body)
+		"polState": PolWin.new(self).state(body)
+		"polWorld": PolWin.new(self).world(body)
 	sim.plan_batch(false)
 	slice_max = maxi(slice_max, Time.get_ticks_usec() - _bt)
 

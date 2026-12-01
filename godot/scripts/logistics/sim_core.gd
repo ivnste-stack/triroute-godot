@@ -97,7 +97,11 @@ static func prune_roads(B: Dictionary) -> void:
 	B.bits = bits
 
 
+var world_d: Dictionary = {}   # the world of the generator (the own raster, heights): kept for the states' geography
+
+
 func setup(gen_: Object, seed_: int, states_: Array, board_: Dictionary, world: Dictionary = {}) -> void:
+	world_d = world
 	gen = gen_
 	prune_roads(board_)
 	neighbors = []
