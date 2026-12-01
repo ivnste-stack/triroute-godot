@@ -44,45 +44,157 @@ func _card(body: VBoxContainer, cid: int) -> void:
 		if up_good:
 			return "good" if v >= good else ("bad" if v <= bad else "")
 		return "good" if v <= good else ("bad" if v >= bad else "")
-	body.add_child(Windows._grid(4, [
-		Windows._stat("Населення", Ui.people(S.pop), "", ""),
-		Windows._stat("Територія", "%s трикутників" % Ui.grp(g.tri), "острівна держава" if g.island else ("%d%% узбережжя" % int(g.coast * 100) if g.coast > .2 else ""), ""),
-		Windows._stat("ВВП", _bn(S.gdp), "ріст %s%.1f%% на рік" % ["+" if S.growth >= 0 else "", S.growth], "", "good" if S.growth > 2 else ("bad" if S.growth < 0 else "")),
-		Windows._stat("Державний бюджет", _bn(Polity.budget(S)), "на рік · податки %d%% ВВП" % int(S.tax * 100), ""),
-		Windows._stat("Стабільність", "%d%%" % int(S.stab), "", Windows._tip("Стабільність", "Медицина й соціальні програми її піднімають, безробіття, корупція й перевитрата бюджету — опускають."), tone.call(S.stab, 65, 35, true)),
-		Windows._stat("Корупція", "%d%%" % int(S.corr), "", Windows._tip("Корупція", "Освіта й стабільна держава її знижують."), tone.call(S.corr, 12, 35, false)),
-		Windows._stat("Безробіття", "%.1f%%" % S.unemp, "", Windows._tip("Безробіття", "Інфраструктура створює робочі місця, соціальні програми підтримують."), tone.call(S.unemp, 5, 12, false)),
-		Windows._stat("Політичний вплив", "%s очок" % Ui.grp(Polity.influence(S)), "", Windows._tip("Політичний вплив", "Вага держави у світі: економіка, армія, населення й стабільність."))]))
 	var sp: Array = Polity.SPEC[S.spec]
 	var mr: Dictionary = D.RES[int(S.main)]
-	body.add_child(Windows._grid(4, [
-		Windows._stat("Форма правління", Polity.gov(sim, cid), ""),
-		Windows._stat("Спеціалізація", sp[0], ""),
-		Windows._stat("Основний ресурс", mr.n, ""),
-		Windows._stat("Скарбниця / борг", _bn(S.treasury), "борг %s" % _bn(S.debt), "", "bad" if S.debt > S.gdp else "")]))
-	# the resources: what the land gives, and what it does not (trade and diplomacy for that)
-	body.add_child(Windows._sect("Ресурси"))
-	var rg := HFlowContainer.new()
-	rg.add_theme_constant_override("h_separation", 8)
-	rg.add_theme_constant_override("v_separation", 8)
+	body.add_child(_stats([
+		_st("users", "Населення", Ui.people(S.pop), "густота %s на трикутник" % Ui.people(S.pop / maxf(1.0, g.tri))),
+		_st("mapIc", "Територія", "%s трикутників" % Ui.grp(g.tri), "острівна держава" if g.island else ("%d%% узбережжя" % int(g.coast * 100) if g.coast > .2 else "без великого узбережжя")),
+		_st("chart", "ВВП", _bn(S.gdp), "ріст %s%.1f%% на рік" % ["+" if S.growth >= 0 else "", S.growth], "", "good" if S.growth > 2 else ("bad" if S.growth < 0 else "")),
+		_st("coins", "Державний бюджет", _bn(Polity.budget(S)), "на рік · податки %d%% ВВП" % int(S.tax * 100))]))
+	var hi := func(v: float, good: float, bad: float) -> Color:   # higher is better
+		return Ui.GOOD if v >= good else (Ui.BAD if v < bad else Ui.ACCENT)
+	var lo := func(v: float, good: float, bad: float) -> Color:   # lower is better
+		return Ui.GOOD if v <= good else (Ui.BAD if v >= bad else Ui.WARN)
+	var soc := _list("Суспільство", "users", [
+		["heart", "Стабільність", "%d%%" % int(S.stab), hi.call(S.stab, 65, 35), "Медицина й соціальні програми її піднімають, безробіття, корупція й перевитрата бюджету — опускають.", S.stab / 100.0],
+		["gavel", "Корупція", "%d%%" % int(S.corr), lo.call(S.corr, 12, 35), "Освіта й стабільна держава її знижують.", S.corr / 100.0],
+		["briefcase", "Безробіття", "%.1f%%" % S.unemp, lo.call(S.unemp, 5, 12), "Інфраструктура створює робочі місця, соціальні програми підтримують.", S.unemp / 25.0],
+		["crown", "Політичний вплив", "%s очок" % Ui.grp(Polity.influence(S)), Ui.FG, "Вага держави у світі: економіка, армія, населення й стабільність."]])
+	var st := _list("Держава", "flag", [
+		["gavel", "Форма правління", Polity.gov(sim, cid), Ui.FG],
+		["factory", "Спеціалізація", sp[0], Ui.FG],
+		["gem", "Основний ресурс", mr.n, Ui.ACCENT],
+		["sack", "Скарбниця", _bn(S.treasury), Ui.FG if S.treasury >= 0 else Ui.BAD],
+		["doc", "Борг", _bn(S.debt), Ui.BAD if S.debt > S.gdp else Ui.FG, "Борг понад 90% ВВП загрожує фінансовою кризою."]])
+	body.add_child(Windows._grid(2, [soc, st]))
+	body.add_child(_resources(S))
+
+
+# ====================================================================== the layout: strips, lists, resources
+## a stat for a strip: icon, label, value, the line under it, tooltip, tone ("good", "bad", "warn")
+func _st(ic: String, l: String, v: String, sub: String = "", tip: String = "", cls: String = "") -> Array:
+	return [ic, l, v, sub, tip, cls]
+
+
+## the numbers in one panel, the cells divided by lines (as the top bar), four in a row
+func _stats(items: Array, per: int = 4) -> Control:
+	var col := Ui.vbox(8)
+	var i := 0
+	while i < items.size():
+		col.add_child(_strip(items.slice(i, i + per)))
+		i += per
+	return col
+
+
+func _strip(items: Array) -> Control:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", Ui.box(Ui.GLASS_LO, Ui.LINE, 1))
+	var h := Ui.hbox(0)
+	p.add_child(h)
+	for i in items.size():
+		var it: Array = items[i]
+		var cell := PanelContainer.new()
+		var sb := Ui.box(Color.TRANSPARENT, Color.TRANSPARENT, 0, Vector4(14, 10, 14, 10))
+		if i < items.size() - 1:
+			sb.border_color = Ui.LINE
+			sb.border_width_right = 1
+		cell.add_theme_stylebox_override("panel", sb)
+		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cell.size_flags_stretch_ratio = 1.0
+		var tone: String = it[5]
+		var vc := Windows._tone_col(tone) if tone != "" else Ui.FG
+		var v := Ui.vbox(4, [Ui.hbox(6, [Ui.icon(it[0], 13, Ui.MUTED), Ui.lbl(it[1])]), Ui.num(it[2], 17, vc)])
+		if it[3] != "":
+			var sl := Ui.label(it[3], 11, Ui.MUTED)
+			sl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			sl.custom_minimum_size.x = 60
+			v.add_child(sl)
+		cell.add_child(v)
+		if it[4] != "":
+			cell.tooltip_text = it[4]
+		cell.mouse_filter = Control.MOUSE_FILTER_PASS
+		h.add_child(cell)
+	return p
+
+
+## a panel of rows: [icon, name, value, colour, tooltip, meter 0…1 (or none)], under a small heading
+func _list(title: String, ic: String, rows: Array) -> Control:
+	var v := Ui.vbox(0)
+	v.add_child(Ui.margin(Ui.hbox(8, [Ui.icon(ic, 14, Ui.ACCENT), Ui.lbl(title, Ui.FG2)]), 0, 0, 0, 6))
+	for i in rows.size():
+		var r: Array = rows[i]
+		var col: Color = r[3] if r.size() > 3 else Ui.FG
+		var nm := Ui.label(r[1], 13, Ui.FG2)
+		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var row := Ui.hbox(10, [Ui.icon(r[0], 15, Ui.MUTED), nm])
+		if r.size() > 5:
+			var m := Windows._meter(float(r[5]), col, 64)
+			m.size_flags_horizontal = Control.SIZE_SHRINK_END
+			row.add_child(m)
+		var val := Ui.num(r[2], 14, col)
+		val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		row.add_child(val)
+		var line := Ui.margin(row, 0, 7, 0, 7)
+		if r.size() > 4 and r[4] != "":
+			line.tooltip_text = Windows._tip(r[1], r[4])
+			line.mouse_filter = Control.MOUSE_FILTER_PASS
+		if i > 0:
+			var sep := ColorRect.new()
+			sep.color = Ui.LINE
+			sep.custom_minimum_size.y = 1
+			v.add_child(sep)
+		v.add_child(line)
+	return Windows._blk(v)
+
+
+## the resources: three columns of rows, the land's own first (its level as bars), the missing after them
+func _resources(S: Dictionary) -> Control:
+	var ids := range(D.RES.size())
+	ids.sort_custom(func(a, b): return float(S.dep[a]) > float(S.dep[b]))
+	var g := GridContainer.new()
+	g.columns = 3
+	g.add_theme_constant_override("h_separation", 22)
+	g.add_theme_constant_override("v_separation", 9)
 	var missing := []
-	for k in D.RES.size():
+	for k in ids:
 		var r: Dictionary = D.RES[k]
 		var d: float = S.dep[k]
+		var main: bool = k == int(S.main)
+		var col := Ui.MUTED if d <= 0 else (Ui.ACCENT if main else Ui.FG)
+		var nm := Ui.label(r.n, 12, col)
+		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var lvl: Control
 		if d <= 0:
 			missing.append(r.n.to_lower())
-		var lv := "немає" if d <= 0 else ("мало" if d < .5 else ("достатньо" if d < 1.3 else ("багато" if d < 2.5 else "дуже багато")))
-		var col := Ui.MUTED if d <= 0 else (Ui.GOOD if d >= 1.3 else Ui.FG)
-		var c := Ui.vbox(2, [Ui.hbox(6, [Ui.icon(r.ic, 15, col), Ui.label(r.n, 12, Ui.FG if d > 0 else Ui.MUTED)]), Ui.label(lv, 11, col)])
-		var p := PanelContainer.new()
-		p.add_theme_stylebox_override("panel", Ui.box(Ui.GLASS_LO, Ui.ACCENT if k == int(S.main) else Ui.LINE, 1, Vector4(10, 8, 10, 8)))
-		p.custom_minimum_size.x = 150
-		p.tooltip_text = r.get("tip", "")
-		p.add_child(c)
-		rg.add_child(p)
-	body.add_child(rg)
+			lvl = Ui.label("немає", 11, Ui.MUTED)
+		else:
+			var n := 1 if d < .5 else (2 if d < 1.3 else (3 if d < 2.5 else 4))
+			var bars := Control.new()
+			bars.custom_minimum_size = Vector2(30, 12)
+			bars.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			var bc := Ui.GOOD if n >= 3 else Ui.ACCENT
+			bars.draw.connect(func():
+				for j in 4:
+					var hgt := 4.0 + j * 2.5
+					bars.draw_rect(Rect2(j * 8, 12 - hgt, 5, hgt), bc if j < n else Color(1, 1, 1, .1)))
+			lvl = bars
+		var row := Ui.hbox(8, [Ui.icon(r.ic, 15, col), nm, lvl])
+		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var lt: String = "Покладів немає: лише імпорт." if d <= 0 else ["", "Покладів мало.", "Покладів достатньо.", "Покладів багато.", "Покладів дуже багато."][1 if d < .5 else (2 if d < 1.3 else (3 if d < 2.5 else 4))]
+		row.tooltip_text = Windows._tip(r.n, ("%s\n%s" % [lt, "Основний ресурс країни."]) if main else lt)
+		row.mouse_filter = Control.MOUSE_FILTER_PASS
+		g.add_child(row)
+	var v := Ui.vbox(10, [Ui.hbox(8, [Ui.icon("gem", 14, Ui.ACCENT), Ui.lbl("Ресурси", Ui.FG2)]), g])
 	if missing.size():
-		body.add_child(Ui.hint("[b]Власних родовищ немає:[/b] %s. Ці ресурси доведеться купувати в інших держав — торгівля й дипломатія." % ", ".join(missing), "trade"))
+		var sep := ColorRect.new()
+		sep.color = Ui.LINE
+		sep.custom_minimum_size.y = 1
+		v.add_child(sep)
+		var ml := Ui.label("Власних родовищ немає: %s — їх доведеться купувати в інших держав." % ", ".join(missing), 12, Ui.FG2)
+		ml.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		v.add_child(Ui.hbox(8, [Ui.icon("trade", 14, Ui.WARN), ml]))
+		ml.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return Windows._blk(v)
 
 
 ## the split of the budget: a bar of the five lines and a slider each, the rest to the treasury
@@ -116,10 +228,7 @@ func _budget(cid: int) -> Control:
 		bar.queue_redraw()
 	for L in Polity.LINES:
 		var key: String = L[0]
-		var dot := ColorRect.new()
-		dot.color = Color(L[2])
-		dot.custom_minimum_size = Vector2(9, 9)
-		dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var dot := Ui.icon({"def": "shield", "med": "heart", "edu": "book", "inf": "road", "soc": "users"}.get(key, "coins"), 16, Color(L[2]))
 		var nm := Ui.label(L[1], 13, Ui.FG)
 		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var val := Ui.label("", 12, Ui.FG2, Ui.font("mono", 600))
@@ -200,12 +309,12 @@ func economy(body: VBoxContainer) -> void:
 	# the transport: what the country moved of what it made
 	var fr: float = E.get("freight", 0.0)
 	var cp: float = E.cap
-	body.add_child(Windows._grid(4, [
-		Windows._stat("Підприємств", str(E.ents.size()), "працівників ≈ %s тис." % Ui.grp(roundi(E.get("jobs", 0.0)))),
-		Windows._stat("Перевезено за місяць", "%s тис. т" % Ui.grp(roundi(minf(fr, cp))), "із %s тис. т вироблених" % Ui.grp(roundi(fr)), "", "bad" if fr > cp else ""),
-		Windows._stat("Пропускна здатність", "%s тис. т" % Ui.grp(roundi(cp)), "дороги, залізниці й порти",
+	body.add_child(_stats([
+		_st("factory", "Підприємств", str(E.ents.size()), "працівників ≈ %s тис." % Ui.grp(roundi(E.get("jobs", 0.0)))),
+		_st("truck", "Перевезено за місяць", "%s тис. т" % Ui.grp(roundi(minf(fr, cp))), "із %s тис. т вироблених" % Ui.grp(roundi(fr)), "", "bad" if fr > cp else ""),
+		_st("road", "Пропускна здатність", "%s тис. т" % Ui.grp(roundi(cp)), "дороги, залізниці й порти",
 			Windows._tip("Пропускна здатність", "Скільки вантажів транспорт країни перевозить за місяць. Що понад неї — лишається на складах і не продається. Розширюється витратами на інфраструктуру.")),
-		Windows._stat("Торговий баланс", ("+" if E.trade >= 0 else "−") + "$%s млн" % Ui.grp(roundi(absf(E.trade))), "за місяць", "", "good" if E.trade >= 0 else "bad")]))
+		_st("trade", "Торговий баланс", ("+" if E.trade >= 0 else "−") + "$%s млн" % Ui.grp(roundi(absf(E.trade))), "за місяць", "", "good" if E.trade >= 0 else "bad")]))
 	if fr > cp:
 		body.add_child(Ui.hint("Транспорт не встигає: %s тис. т продукції лишилося на складах. Збільште витрати на інфраструктуру в бюджеті." % Ui.grp(roundi(fr - cp)), "truck", Ui.WARN))
 	# the goods: made, used, bought, sold, in store, short
@@ -342,11 +451,11 @@ func diplomacy(body: VBoxContainer) -> void:
 			friends += 1 if r >= 30 else 0
 			rivals += 1 if r <= -30 else 0
 	var tr := PolDip.trust(sim, me)
-	body.add_child(Windows._grid(4, [
-		Windows._stat("Довіра світу", "%d%%" % int(tr), "розірвано договорів: %d" % dip.broken, Windows._tip("Довіра світу", "Від неї залежить, чи погодяться інші держави на ваші пропозиції. Кожен розірваний договір її знижує для всіх, з часом вона повільно відновлюється."), "good" if tr >= 65 else ("bad" if tr < 40 else "")),
-		Windows._stat("Чинних договорів", str(mine.size()), ""),
-		Windows._stat("Дружні держави", str(friends), "відносини від +30"),
-		Windows._stat("Суперники", str(rivals), "відносини до −30", "", "bad" if rivals > friends else "")]))
+	body.add_child(_stats([
+		_st("handshake", "Довіра світу", "%d%%" % int(tr), "розірвано договорів: %d" % dip.broken, Windows._tip("Довіра світу", "Від неї залежить, чи погодяться інші держави на ваші пропозиції. Кожен розірваний договір її знижує для всіх, з часом вона повільно відновлюється."), "good" if tr >= 65 else ("bad" if tr < 40 else "")),
+		_st("doc", "Чинних договорів", str(mine.size()), ""),
+		_st("users", "Дружні держави", str(friends), "відносини від +30"),
+		_st("alert", "Суперники", str(rivals), "відносини до −30", "", "bad" if rivals > friends else "")]))
 	# the offers from the world
 	var offers: Array = dip.offers
 	if offers.size():
@@ -429,34 +538,56 @@ func _propose(cid: int) -> Control:
 			bx = x
 			best = g
 	var ex_e: float = E.get("bal", {}).get("energy", {}).get("ex", 0.0)
-	var fl := HFlowContainer.new()
-	fl.add_theme_constant_override("h_separation", 6)
-	fl.add_theme_constant_override("v_separation", 6)
+	# the treaties as rows: what it is, its terms, the chance it is signed, the button
+	var list := Ui.vbox(0)
+	var first := true
 	for k in PolDip.KIND_ORDER:
 		var K: Dictionary = PolDip.KINDS[k]
 		var terms := {}
-		var extra := ""
+		var extra: String = K.d
 		match k:
 			"energy":
 				terms = {"q": snappedf(ex_e * .5, .1)}
-				extra = "%s %s на місяць" % [_q(terms.q), PolEcon.GOODS.energy.u]
+				extra = "%s %s на місяць" % [_q(terms.q), PolEcon.GOODS.energy.u] if ex_e > 0 else "Надлишку енергії в держави немає."
 			"resource":
 				if best != "":
 					terms = {"g": best, "q": snappedf(bx * .5, .1)}
 					extra = "%s %s %s на місяць" % [_q(terms.q), PolEcon.GOODS[best].u, PolEcon.GOODS[best].n.to_lower()]
+				else:
+					extra = "Держава нічого не продає понад власні потреби."
 			"loan":
 				terms = {"amt": snappedf(Polity.of(sim, int(P.me)).gdp * .02, .1)}
 				extra = "Позика %s під 6%% річних" % _bn(terms.amt)
 		var kk: String = k
-		var ch := PolDip.chance(sim, int(P.me), cid, k, terms)
 		var war: bool = K.get("war", false)
-		var tip := Windows._tip(K.n, ("%s\n%s" % [K.d, extra]) if extra != "" else K.d)
-		if war:
-			tip = Windows._tip(K.n, "%s\n%s" % [K.d, "Укладається під час війни."])
-		var b := Windows._btn("%s · %d%%" % [K.n, int(ch * 100)] if not war else K.n, "sm", K.ic, func(): w._do(PolDip.act_propose(sim, cid, kk, term, terms)),
-			ch > 0 and not (k == "resource" and best == "") and not (k == "energy" and ex_e <= 0), tip)
-		fl.add_child(b)
-	v.add_child(fl)
+		var ch := PolDip.chance(sim, int(P.me), cid, k, terms)
+		var ok: bool = ch > 0 and not (k == "resource" and best == "") and not (k == "energy" and ex_e <= 0)
+		var has: bool = PolDip.has_treaty(sim, int(P.me), cid, k)
+		var name := Windows._b(K.n, 13, Ui.FG if ok or has else Ui.MUTED)
+		var sub := Ui.label("Укладається під час війни — у вікні «Війни»." if war else ("Уже чинний." if has else extra), 11, Ui.MUTED)
+		sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		var txt := Ui.vbox(1, [name, sub])
+		txt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var row := Ui.hbox(10, [Ui.icon(K.ic, 16, Ui.ACCENT if ok else Ui.MUTED), txt])
+		if not war and not has:
+			var cc := Ui.GOOD if ch >= .6 else (Ui.BAD if ch < .25 else Ui.WARN)
+			var m := Windows._meter(ch, cc, 60)
+			m.size_flags_horizontal = Control.SIZE_SHRINK_END
+			var pc := Ui.num("%d%%" % int(ch * 100), 13, cc)
+			pc.custom_minimum_size.x = 40
+			pc.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			row.add_child(m)
+			row.add_child(pc)
+			row.add_child(Windows._btn("Запропонувати", "sm", "send", func(): w._do(PolDip.act_propose(sim, cid, kk, term, terms)), ok,
+				Windows._tip(K.n, K.d)))
+		if not first:
+			var sep := ColorRect.new()
+			sep.color = Ui.LINE
+			sep.custom_minimum_size.y = 1
+			list.add_child(sep)
+		first = false
+		list.add_child(Ui.margin(row, 0, 7, 0, 7))
+	v.add_child(list)
 	v.add_child(Ui.label("Відсоток — імовірність, що уряд погодиться: від відносин, довіри до вас і того, що він отримує.", 12, Ui.FG2))
 	return Windows._blk(v, Ui.LINE_HI)
 
@@ -525,11 +656,11 @@ func _my_bloc(body: VBoxContainer, A: Dictionary) -> void:
 	head.get_child(1).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(Windows._btn("Вийти", "sm", "close", func(): w._do(PolDip.act_leave(sim)), true, Windows._tip("Вийти з альянсу", "Колишні союзники будуть ображені.")))
 	body.add_child(head)
-	body.add_child(Windows._grid(4, [
-		Windows._stat("Членів", str(A.members.size()), ""),
-		Windows._stat("Спільний ВВП", _bn(J.gdp), ""),
-		Windows._stat("Спільний бюджет", _bn(A.budget), "внесок %d%% бюджету членів" % int(A.fee * 100)),
-		Windows._stat("Військова міць", Ui.grp(roundi(J.mil)), "")]))
+	body.add_child(_stats([
+		_st("users", "Членів", str(A.members.size()), ""),
+		_st("chart", "Спільний ВВП", _bn(J.gdp), ""),
+		_st("coins", "Спільний бюджет", _bn(A.budget), "внесок %d%% бюджету членів" % int(A.fee * 100)),
+		_st("shield", "Військова міць", Ui.grp(roundi(J.mil)), "")]))
 	body.add_child(Ui.label(_charter(A.type), 12, Ui.FG2))
 	# the votes
 	if A.votes.size():
@@ -592,17 +723,21 @@ func army(body: VBoxContainer) -> void:
 	for u in A.units:
 		exp += u.exp * u.men
 	exp /= maxf(1.0, men)
-	body.add_child(Windows._grid(4, [
-		Windows._stat("Особовий склад", "%s тис." % Ui.grp(roundi(men)), "у резерві новобранців: %s тис." % Ui.grp(roundi(A.dmen))),
-		Windows._stat("Техніка", Ui.grp(roundi(eq)), "%.1f на 1000 осіб · потрібно %d" % [eq / maxf(1.0, men), int(PolWar.EQ_PER)], "", tone.call(eq / maxf(1.0, men) / PolWar.EQ_PER, .9, .5)),
-		Windows._stat("Військова сила", Ui.grp(roundi(PolWar.power(sim, me))), "", Windows._tip("Військова сила", "Не лише кількість: техніка та її стан, технології, досвід, мораль і постачання.")),
-		Windows._stat("Оборонний бюджет", _bn(A.spent), "на місяць · утримання %s" % _bn(men * PolWar.UPK_MEN + eq * PolWar.UPK_EQ)),
-		Windows._stat("Досвід", _pct(exp), "навчання до 45%, решта — у боях", "", tone.call(exp, .4, .15)),
-		Windows._stat("Мораль", "%d%%" % int(A.morale), "", Windows._tip("Мораль", "Залежить від стабільності країни, постачання, втоми від війни й окупації."), tone.call(A.morale / 100.0, .6, .4)),
-		Windows._stat("Постачання", _pct(A.supply), "пальне й продовольство", Windows._tip("Постачання", "Пальне й продукти зі складів країни, перевезені її транспортом. Дефіцит або перевантажений транспорт — армії бракує."), tone.call(A.supply, .9, .6)),
-		Windows._stat("Стан техніки", _pct(A.cond), "", "", tone.call(A.cond, .8, .5))]))
-	if A.weary > 5:
-		body.add_child(Ui.hint("Втома від війни: %d%%. Вона знижує стабільність, ріст економіки й мораль армії." % int(A.weary), "alert", Ui.WARN))
+	body.add_child(_stats([
+		_st("users", "Особовий склад", "%s тис." % Ui.grp(roundi(men)), "у резерві новобранців: %s тис." % Ui.grp(roundi(A.dmen))),
+		_st("truck", "Техніка", Ui.grp(roundi(eq)), "%.1f на 1000 осіб · потрібно %d" % [eq / maxf(1.0, men), int(PolWar.EQ_PER)], "", tone.call(eq / maxf(1.0, men) / PolWar.EQ_PER, .9, .5)),
+		_st("fist", "Військова сила", Ui.grp(roundi(PolWar.power(sim, me))), "", Windows._tip("Військова сила", "Не лише кількість: техніка та її стан, технології, досвід, мораль і постачання.")),
+		_st("coins", "Оборонний бюджет", _bn(A.spent), "на місяць · утримання %s" % _bn(men * PolWar.UPK_MEN + eq * PolWar.UPK_EQ))]))
+	var c3 := func(v: float, good: float, bad: float) -> Color:
+		return Ui.GOOD if v >= good else (Ui.BAD if v < bad else Ui.ACCENT)
+	var cond := [
+		["star", "Досвід", _pct(exp), c3.call(exp, .4, .15), "Навчання піднімає його до 45%, решту дають бої. Новобранці розбавляють досвід.", exp],
+		["heart", "Мораль", "%d%%" % int(A.morale), c3.call(A.morale / 100.0, .6, .4), "Залежить від стабільності країни, постачання, втоми від війни й окупації.", A.morale / 100.0],
+		["fuel", "Постачання", _pct(A.supply), c3.call(A.supply, .9, .6), "Пальне й продукти зі складів країни, перевезені її транспортом. Дефіцит або перевантажений транспорт — армії бракує.", A.supply],
+		["gear", "Стан техніки", _pct(A.cond), c3.call(A.cond, .8, .5), "Зношується в боях і без грошей на утримання, відновлюється з бюджету.", A.cond]]
+	if A.weary > 1:
+		cond.append(["alert", "Втома від війни", "%d%%" % int(A.weary), Ui.BAD if A.weary > 50 else Ui.WARN, "Знижує стабільність, ріст економіки й мораль армії. У мирі спадає.", A.weary / 100.0])
+	body.add_child(_list("Стан армії", "shield", cond))
 	# the policy: mobilisation, what the money goes to
 	body.add_child(Windows._sect("Комплектування"))
 	var v := Ui.vbox(10)
@@ -710,11 +845,11 @@ func _war_card(x: Dictionary) -> Control:
 			theirs += 1
 	var pw_m: float = L.get("pa" if side == "a" else "pb", 0.0)
 	var pw_e: float = L.get("pb" if side == "a" else "pa", 0.0)
-	v.add_child(Windows._grid(4, [
-		Windows._stat("Рахунок війни", "%+d" % int(s), "від −100 до +100", Windows._tip("Рахунок війни", "Захоплені землі мети, перемоги й власні втрати. Від нього залежить, які умови миру приймуть."), "good" if s > 20 else ("bad" if s < -20 else "")),
-		Windows._stat("Сила на фронті", "%s : %s" % [Ui.grp(roundi(pw_m)), Ui.grp(roundi(pw_e))], "ми : супротивник", "", "good" if pw_m > pw_e * 1.2 else ("bad" if pw_m < pw_e * .8 else "")),
-		Windows._stat("Окуповано", "%d трикутників" % theirs, "наших у ворога: %d" % ours, "", "bad" if ours > theirs else ""),
-		Windows._stat("Втрати", "%s тис." % Ui.grp(roundi(x.loss_a if side == "a" else x.loss_b)), "ворога: %s тис." % Ui.grp(roundi(x.loss_b if side == "a" else x.loss_a)))]))
+	v.add_child(_stats([
+		_st("target", "Рахунок війни", "%+d" % int(s), "від −100 до +100", Windows._tip("Рахунок війни", "Захоплені землі мети, перемоги й власні втрати. Від нього залежить, які умови миру приймуть."), "good" if s > 20 else ("bad" if s < -20 else "")),
+		_st("swords", "Сила на фронті", "%s : %s" % [Ui.grp(roundi(pw_m)), Ui.grp(roundi(pw_e))], "ми : супротивник", "", "good" if pw_m > pw_e * 1.2 else ("bad" if pw_m < pw_e * .8 else "")),
+		_st("flag", "Окуповано", "%d трикутників" % theirs, "наших у ворога: %d" % ours, "", "bad" if ours > theirs else ""),
+		_st("skull", "Втрати", "%s тис." % Ui.grp(roundi(x.loss_a if side == "a" else x.loss_b)), "ворога: %s тис." % Ui.grp(roundi(x.loss_b if side == "a" else x.loss_a)))]))
 	if L.size():
 		var g: int = L.took if side == "a" else L.lost
 		var l: int = L.lost if side == "a" else L.took
@@ -734,19 +869,32 @@ func _war_card(x: Dictionary) -> Control:
 		t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		v.add_child(Windows._blk(Ui.hbox(10, [t, Windows._btn("Прийняти", "pri sm", "check", func(): w._do(PolWar.act_offer(sim, wid, true))), Windows._btn("Відхилити", "sm", "close", func(): w._do(PolWar.act_offer(sim, wid, false)))]), Ui.LINE_HI))
 	# the peace talks
-	if me == x.a or me == x.b:
-		var fl := HFlowContainer.new()
-		fl.add_theme_constant_override("h_separation", 6)
-		fl.add_theme_constant_override("v_separation", 6)
+	if me == x.a or me == x.b:   # the terms, each with the chance the other side takes it
+		var list := Ui.vbox(0)
+		var ic := {"white": "flag", "goal": "target", "rep": "coins", "truce": "pause", "yield": "close"}
 		for k in ["white", "goal", "rep", "truce", "yield"]:
 			var ch := PolWar.peace_chance(sim, x, me, k)
 			if ch <= 0:
 				continue
 			var kk: String = k
 			var wid: int = x.id
-			fl.add_child(Windows._btn("%s · %d%%" % [PolWar.TERMS[k], int(ch * 100)], "sm", "handshake", func(): w._do(PolWar.act_peace(sim, wid, kk))))
-		v.add_child(Ui.lbl("Мирні переговори"))
-		v.add_child(fl)
+			var nm := Ui.label(PolWar.TERMS[k], 13, Ui.FG)
+			nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			var cc := Ui.GOOD if ch >= .6 else (Ui.BAD if ch < .25 else Ui.WARN)
+			var m := Windows._meter(ch, cc, 60)
+			m.size_flags_horizontal = Control.SIZE_SHRINK_END
+			var pc := Ui.num("%d%%" % int(ch * 100), 13, cc)
+			pc.custom_minimum_size.x = 40
+			pc.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			if list.get_child_count() > 0:
+				var sep := ColorRect.new()
+				sep.color = Ui.LINE
+				sep.custom_minimum_size.y = 1
+				list.add_child(sep)
+			list.add_child(Ui.margin(Ui.hbox(10, [Ui.icon(ic[k], 15, Ui.MUTED), nm, m, pc,
+				Windows._btn("Запропонувати", "sm", "handshake", func(): w._do(PolWar.act_peace(sim, wid, kk)))]), 0, 6, 0, 6))
+		v.add_child(Ui.hbox(8, [Ui.icon("handshake", 14, Ui.ACCENT), Ui.lbl("Мирні переговори", Ui.FG2)]))
+		v.add_child(list)
 	return Windows._blk(v, Ui.BAD if x.status == "war" else Ui.WARN)
 
 
@@ -760,17 +908,22 @@ func _declare() -> Control:
 		var na: bool = PolWar.has_front(sim, me, a)
 		var nb_: bool = PolWar.has_front(sim, me, b)
 		return na and not nb_ or (na == nb_ and PolDip.rel(sim, me, a) < PolDip.rel(sim, me, b)))
-	var fl := HFlowContainer.new()
-	fl.add_theme_constant_override("h_separation", 6)
-	fl.add_theme_constant_override("v_separation", 6)
-	for c in ids.slice(0, 14):
+	var pmy := maxf(1.0, PolWar.power(sim, me))
+	var rows := []
+	for c in ids.slice(0, 12):
 		var cc: int = c
-		var b := Windows._btn("%s %+d" % [sim.states[c].name, int(PolDip.rel(sim, me, c))], "pri sm" if wpick == c else "sm", "flag" if PolWar.has_front(sim, me, c) else "ship", func():
+		var front := PolWar.has_front(sim, me, c)
+		var ratio := PolWar.power(sim, c) / pmy
+		var rl := PolDip.rel(sim, me, c)
+		var nm := _flag_name(c, 12)
+		var pick := Windows._btn("Обрано" if wpick == c else "Обрати", "pri sm" if wpick == c else "sm", "target", func():
 			wpick = -1 if wpick == cc else cc
 			w._do({}))
-		fl.add_child(b)
-	v.add_child(Ui.label("Сусіди (є фронт) — першими, далі решта: з ними лише війна на морі, без окупації.", 12, Ui.FG2))
-	v.add_child(fl)
+		rows.append([nm, Ui.num("%+d" % int(rl), 12, Ui.GOOD if rl >= 30 else (Ui.BAD if rl <= -30 else Ui.FG)),
+			Ui.num("×%.1f" % ratio, 12, Ui.BAD if ratio > 1.2 else (Ui.GOOD if ratio < .8 else Ui.FG)),
+			Windows._icl("flag" if front else "ship", "суходіл" if front else "море", Ui.FG2 if front else Ui.MUTED, 12), pick])
+	v.add_child(Windows._table([["Держава", 0, false], ["Відносини", 80, true], ["Їхня сила", 80, true], ["Кордон", 100, false], ["", 110, false]], rows))
+	v.add_child(Ui.label("«Їхня сила» — у скільки разів їхня армія сильніша за вашу. Без спільного кордону — лише війна на морі, без окупації.", 11, Ui.MUTED))
 	if wpick >= 0 and wpick != me:
 		var gh := HFlowContainer.new()
 		gh.add_theme_constant_override("h_separation", 6)
@@ -790,10 +943,10 @@ func _declare() -> Control:
 		var pa := 0.0
 		for c in pv.allies:
 			pa += PolWar.power(sim, c)
-		v.add_child(Windows._grid(3, [
-			Windows._stat("Наша сила", Ui.grp(roundi(pm)), ""),
-			Windows._stat("Сила супротивника", Ui.grp(roundi(pe)), "", "", "bad" if pe > pm else ""),
-			Windows._stat("Його союзники", Ui.grp(roundi(pa)), "%d держав можуть вступити" % pv.allies.size(), "", "bad" if pa > 0 else "")]))
+		v.add_child(_stats([
+			_st("fist", "Наша сила", Ui.grp(roundi(pm)), ""),
+			_st("swords", "Сила супротивника", Ui.grp(roundi(pe)), "", "", "bad" if pe > pm else ""),
+			_st("shield", "Його союзники", Ui.grp(roundi(pa)), "%d держав можуть вступити" % pv.allies.size(), "", "bad" if pa > 0 else "")]))
 		if pv.breaks.size():
 			v.add_child(Ui.hint("Буде розірвано: %s. Довіра світу впаде." % ", ".join(pv.breaks.map(func(k): return PolDip.KINDS[k].n.to_lower())), "alert", Ui.WARN))
 		if not pv.ok:
@@ -821,11 +974,11 @@ func tech(body: VBoxContainer) -> void:
 	var eta := "—"
 	if cur != "":
 		eta = "≈ %d міс." % int(ceil(maxf(0.0, PolTech.T[cur].cost - R.prog) / maxf(.1, pts)))
-	body.add_child(Windows._grid(4, [
-		Windows._stat("Очки досліджень", "%.1f" % pts, "на місяць", Windows._tip("Очки досліджень", "Від видатків на освіту й науку, технологічного рівня, договорів про наукову співпрацю й наукового альянсу.")),
-		Windows._stat("Досліджується", PolTech.T[cur].n if cur != "" else "нічого", eta, "", "" if cur != "" else "bad"),
-		Windows._stat("Досліджено", "%d з %d" % [R.done.size(), PolTech.T.size()], ""),
-		Windows._stat("Технологічний рівень", "%d" % int(S.tech), "кожна технологія +2")]))
+	body.add_child(_stats([
+		_st("atom", "Очки досліджень", "%.1f" % pts, "на місяць", Windows._tip("Очки досліджень", "Від видатків на освіту й науку, технологічного рівня, договорів про наукову співпрацю й наукового альянсу.")),
+		_st("bulb", "Досліджується", PolTech.T[cur].n if cur != "" else "нічого", eta, "", "" if cur != "" else "bad"),
+		_st("check", "Досліджено", "%d з %d" % [R.done.size(), PolTech.T.size()], ""),
+		_st("cpu", "Технологічний рівень", "%d" % int(S.tech), "кожна технологія +2")]))
 	if cur != "":
 		var c: Dictionary = PolTech.T[cur]
 		body.add_child(Windows._blk(Ui.vbox(6, [Ui.hbox(8, [Ui.icon(PolTech.BR[c.br][1], 16, Ui.ACCENT), Windows._b(c.n, 14)]),
