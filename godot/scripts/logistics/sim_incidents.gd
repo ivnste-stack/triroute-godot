@@ -868,6 +868,14 @@ func _n_cls(k: String) -> int:
 
 
 func inc_world(T: float, dt: float) -> void:
+	if CO.has("pol"):   # «Держава»: no closures, weather, pirates or bandits — the country is the game
+		for k in ["pir", "band", "wx", "cls", "imk"]:
+			if not CO.get(k, []).is_empty():
+				CO[k] = []
+				inc_changed()
+		if not sky.is_empty():
+			sky.clear()
+		return
 	var ch := false
 	inc_zones(T, dt)
 	CO.imk = CO.imk.filter(func(m): return CO.jobs.any(func(j): return j.id == m.jid and j.get("seized")) if m.k == "pir" else m.until > T)

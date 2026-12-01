@@ -21,8 +21,11 @@ func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 
 
+static var enabled := false   # off for now: the map of «Держава» without moving dots
+
+
 func _on() -> bool:
-	return session != null and session.sim != null and camera != null and session.sim.CO.has("pol") and session.sim.CO.pol.has("ec")
+	return enabled and session != null and session.sim != null and camera != null and session.sim.CO.has("pol") and session.sim.CO.pol.has("ec")
 
 
 func _process(_d: float) -> void:

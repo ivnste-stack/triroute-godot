@@ -1691,6 +1691,8 @@ func _licence_view() -> void:
 		MapVis.off = off
 		MapVis.ver += 1
 		map.apply_vis()
+	map.inc_base.visible = not pol   # «Держава»: no road situations, weather or pirates on the map
+	map.inc_top.visible = not pol
 	if sim.CO.get("tier", 1) < 5 and not pol:   # «Держава»: the whole world open
 		for p in sim.PL:
 			if sim.co_scope(p):

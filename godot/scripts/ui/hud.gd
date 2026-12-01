@@ -59,6 +59,9 @@ var _pol_key := ""
 var _mode_cell: Control          # the map layers of the logistics modes
 var _mode_cell_pol: Control      # «Держава»: only the political and the routes
 var _pol_on := false
+var _price_cell: Control          # «Держава»: the prices that moved most
+var _prices: HBoxContainer
+var _price_key := ""
 var _speed_btns: Array = []
 var mode_dd: Dropdown
 var _cells := {}
@@ -493,6 +496,18 @@ func _build_bar() -> void:
 		row.add_child(cell)
 		_cells[c[0]] = v
 		cell.set_meta("co", c[0] != "date")   # the company's numbers: hidden in «Держава»
+	# «Держава»: the world prices that moved most this month (a click: «Світовий ринок»)
+	var pc := PanelContainer.new()
+	pc.add_theme_stylebox_override("panel", _cell_box(true, Vector4(16, 9, 16, 9)))
+	pc.mouse_filter = Control.MOUSE_FILTER_STOP
+	pc.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	pc.gui_input.connect(func(e): if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+		window_requested.emit("polMarket"))
+	_prices = Ui.hbox(14)
+	pc.add_child(Ui.vbox(4, [Ui.lbl("Світові ціни за місяць"), _prices]))
+	pc.visible = false
+	row.add_child(pc)
+	_price_cell = pc
 	# the news ticker
 	_ticker_clip = Control.new()
 	_ticker_clip.clip_contents = true
@@ -577,6 +592,7 @@ func _process_t(delta: float) -> void:
 		_pol_mode(pol)
 	if pol:
 		_pol_refresh()
+		_prices_refresh()
 		var frp := session.fraction()
 		var hp := int(frp * 24)
 		_put(_cells.date, [[Ui.date_str(sim.date), Ui.FG, 16], ["%02d:%02d" % [hp, int((frp * 24 - hp) * 6) * 10], Ui.MUTED, 12]])
@@ -643,6 +659,35 @@ func _process_t(delta: float) -> void:
 		_badge("coCargo", CO.net.cs.filter(func(c): return c.st == "wait" and c.run < 0).size())
 
 
+## the three goods whose world price moved most since last month, with the change; all of them in the tooltip
+func _prices_refresh() -> void:
+	var P: Dictionary = session.sim.CO.pol
+	if not P.has("ec"):
+		return
+	var ec: Dictionary = P.ec
+	var key := "%d|%d" % [int(P.month), hash(ec.price)]
+	if key == _price_key:
+		return
+	_price_key = key
+	for c in _prices.get_children():
+		c.queue_free()
+	var ch := {}
+	for g in PolEcon.ORDER:
+		ch[g] = float(ec.price[g]) / maxf(.0001, float(ec.last.get(g, ec.price[g]))) - 1.0
+	var gs: Array = PolEcon.ORDER.duplicate()
+	gs.sort_custom(func(a, b): return absf(ch[a]) > absf(ch[b]))
+	var lines := []
+	for g in gs:
+		lines.append("%s  %s%d%%  $%s" % [PolEcon.GOODS[g].n, "+" if ch[g] >= 0 else "−", int(round(absf(ch[g]) * 100)), Ui._f(ec.price[g], 2 if ec.price[g] < 10 else 1)])
+	for g in gs.slice(0, 3):
+		var c: float = ch[g]
+		var col := Ui.BAD if c > .005 else (Ui.GOOD if c < -.005 else Ui.FG2)
+		var item := Ui.hbox(5, [Ui.icon(PolEcon.GOODS[g].ic, 14, Ui.FG2), Ui.label(PolEcon.GOODS[g].n, 13, Ui.FG),
+			Ui.num("%s%d%%" % ["▲" if c > .005 else ("▼" if c < -.005 else "±"), int(round(absf(c) * 100))], 14, col)])
+		_prices.add_child(item)
+	_price_cell.tooltip_text = "Світові ціни за місяць\n%s" % "\n".join(lines)
+
+
 ## «Держава» on or off: the state's bar instead of the company's, its numbers out of the bottom bar, the
 ## logistics' windows out of the rail
 func _pol_mode(on: bool) -> void:
@@ -651,6 +696,7 @@ func _pol_mode(on: bool) -> void:
 	_top_pol.visible = on
 	_mode_cell.visible = not on
 	_mode_cell_pol.visible = on
+	_price_cell.visible = on
 	for k in _cells:
 		var cell: Control = _cells[k].get_parent().get_parent()
 		if cell.get_meta("co", false):
@@ -771,7 +817,7 @@ func _rail_state() -> void:
 		var b: Button = _rail_btns[id][0]
 		if _rail_btns[id][2] != "":
 			b.visible = pol if _rail_btns[id][2] == "pol" else (alt and not pol)
-		elif id.begins_with("co") or id == "news":   # the company's windows: not in «Держава»
+		elif id.begins_with("co") or id == "news" or id == "ruler":   # the company's windows and tools: not in «Держава»
 			b.visible = not pol
 		if id == "coNet":   # the alternative balance calls the hubs terminals
 			b.tooltip_text = "Термінали\nСклади, черги, модулі й покращення хабів, транзит партнерів, маршрути й лінії." if alt else "Мережа хабів\nВаші хаби та їхні рівні, країни й міста для нових хабів."
