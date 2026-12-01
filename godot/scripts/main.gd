@@ -790,6 +790,25 @@ func _on_world(w: Dictionary) -> void:
 				PolDip.month(session.sim)
 				PolEcon.month(session.sim)
 				Polity.month(session.sim)
+				PolWar.month(session.sim)
+			if _args.has("polwar"):   # test: a war on the weakest neighbour with no allies, a few months of it
+				var sim := session.sim
+				var me := int(sim.CO.pol.me)
+				var nbs: Array = Array(Polity.geo(sim)[me].neighbors).filter(func(c): return PolWar._defenders(sim, me, c).is_empty())
+				nbs.sort_custom(func(a, b): return PolWar.power(sim, a) < PolWar.power(sim, b))
+				if nbs.size():
+					for u in PolWar.army(sim, me).units:
+						u.men *= 5.0
+						u.eq *= 5.0
+					PolEcon.me_ec(sim).stock.fuel += 1e5
+					PolEcon.me_ec(sim).stock.food += 1e5
+					PolWar.act_declare(sim, nbs[0], "claim")
+					for i in int(_args.polwar):
+						PolDip.month(sim)
+						PolEcon.month(sim)
+						Polity.month(sim)
+						PolWar.month(sim)
+				_licence_view()
 			if _args.has("dippick"):   # test: the treaties the picked state would sign
 				PolWin.dpick = int(_args.dippick)
 			if _args.has("bloc"):   # test: the player's own bloc with a vote open
@@ -1649,6 +1668,9 @@ var _tut_hold := false   # a new game: the tutorial waits for the company's name
 
 ## the part of the world the licence opens lit, the rest dark like in the arcade: the country of the
 ## headquarters (its towns, roads and railways only), then its land, then — from the sea licence — the world
+var _occ_ver := -1
+
+
 func _licence_view() -> void:
 	if session == null or session.sim == null or session.arc != null:
 		return
@@ -1659,6 +1681,9 @@ func _licence_view() -> void:
 			if sim.co_scope(p):
 				cids[p.cid] = true
 	map.focus_set(cids)
+	if sim.CO.has("pol") and sim.CO.pol.has("war") and int(sim.CO.pol.war.ver) != _occ_ver:   # «Держава»: the fronts moved
+		_occ_ver = int(sim.CO.pol.war.ver)
+		map.set_occupation(PolWar.occ_bytes(sim), int(sim.world_d.sqw), int(sim.world_d.sqh))
 
 
 ## «Аркада»: the country chosen — the rest of the world goes dark, the capital becomes the main hub, the name
@@ -1788,7 +1813,7 @@ func _decision(spec: Dictionary) -> Dictionary:
 
 
 # ---------- windows ----------
-const WIN_HEAD := {"polState": ["flag", "Держава"], "polWorld": ["org", "Світ"], "polEcon": ["factory", "Економіка"], "polMarket": ["chart", "Світовий ринок"], "polDip": ["handshake", "Дипломатія"], "polAlly": ["shield", "Альянси"], "coHome": ["briefcase", "Компанія"], "coJobs": ["box", "Біржа вантажів"], "coTrips": ["road", "Рейси в дорозі"], "coFleet": ["truck", "Автопарк"],
+const WIN_HEAD := {"polState": ["flag", "Держава"], "polWorld": ["org", "Світ"], "polEcon": ["factory", "Економіка"], "polMarket": ["chart", "Світовий ринок"], "polDip": ["handshake", "Дипломатія"], "polAlly": ["shield", "Альянси"], "polArmy": ["fist", "Армія"], "polWar": ["swords", "Війни"], "coHome": ["briefcase", "Компанія"], "coJobs": ["box", "Біржа вантажів"], "coTrips": ["road", "Рейси в дорозі"], "coFleet": ["truck", "Автопарк"],
 	"coNet": ["globe", "Мережа хабів"], "coStaff": ["users", "Персонал і менеджмент"], "coFin": ["coins", "Фінанси"], "news": ["news", "Стрічка новин"],
 	"coCargo": ["check", "Прийняті вантажі"]}
 

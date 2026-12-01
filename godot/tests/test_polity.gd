@@ -15,6 +15,7 @@ static func _game(seed_value: int) -> Sim:
 	Polity.init(sim)
 	PolEcon.init(sim)
 	PolDip.init(sim)
+	PolWar.init(sim)
 	return sim
 
 
@@ -53,6 +54,8 @@ func test_budget_moves_the_country() -> String:
 	for m in 24:
 		Polity.month(a)
 		Polity.month(b)
+		PolWar.month(a)   # the army: its strength from the defence money
+		PolWar.month(b)
 	var A := Polity.of(a, me)
 	var B := Polity.of(b, me)
 	if not (A.gdp > B.gdp and A.unemp < B.unemp and A.mil < B.mil and A.tech > B.tech):
@@ -180,4 +183,70 @@ func test_diplomacy_and_blocs() -> String:
 	if not PolDip.sanctioned(sim).has(best):
 		return "the player's own vote for sanctions did not pass"
 	print("       2 years: %d treaties, %d blocs, %d offers to the player; trust after a breach %d (was %d)" % [dip.treaties.size(), dip.allies.size(), offers, PolDip.trust(sim, me), tr0])
+	return ""
+
+
+## the armies and the wars: the world goes to war now and then and makes peace; the player's strong army
+## takes the border land of a weak neighbour along the front, and the peace of the claim annexes it
+func test_armies_and_wars() -> String:
+	if not ClassDB.class_exists("TRWorldGen"):
+		return "no native module"
+	var sim := _game(777)
+	var me: int = int(sim.CO.pol.me)
+	var W: Dictionary = sim.CO.pol.war
+	var p0 := PolWar.power(sim, me)
+	if p0 <= 0 or PolWar.army(sim, me).units.is_empty():
+		return "no army"
+	var t0 := Time.get_ticks_msec()
+	var wars := 0
+	var seen := {}
+	for i in 48:
+		sim.co_month()
+		for w in W.wars:
+			if not seen.has(w.id):
+				seen[w.id] = true
+				wars += 1
+	var ms := (Time.get_ticks_msec() - t0) / 48.0
+	var ended: int = wars - W.wars.size()
+	# the player: the weakest neighbour, an army five times as strong, a claim
+	var nbs: Array = Array(Polity.geo(sim)[me].neighbors).filter(func(c): return PolWar.at_war(sim, me, c) == null and PolWar._defenders(sim, me, c).is_empty())
+	if nbs.is_empty():
+		return "no neighbour to fight"
+	nbs.sort_custom(func(a, b): return PolWar.power(sim, a) < PolWar.power(sim, b))
+	var b: int = nbs[0]
+	for k in ["truce", "peace", "nap"]:
+		while PolDip.has_treaty(sim, me, b, k):
+			PolDip.breach(sim, me, b, k)
+	var A := PolWar.army(sim, me)
+	var E := PolEcon.me_ec(sim)
+	E.stock.fuel += 1e6   # no shortage of fuel and food: the army fully supplied
+	E.stock.food += 1e6
+	for u in A.units:
+		u.men *= 6.0
+		u.eq *= 6.0
+		u.exp = .6
+	var r := PolWar.act_declare(sim, b, "claim")
+	var w: Variant = PolWar.at_war(sim, me, b)
+	if w == null:
+		return "no war declared: %s" % r.get("d", "")
+	if w.target.is_empty():
+		return "a claim with no land"
+	for i in 6:
+		sim.co_month()
+		if PolWar.war(sim, w.id) == null:
+			break
+	var held := 0
+	for t in w.target:
+		if int(W.occ.get(t, -1)) == me:
+			held += 1
+	if held == 0 and PolWar.war(sim, w.id) != null:
+		return "a strong army took nothing in 6 months (score %d)" % PolWar.score(sim, w)
+	if PolWar.war(sim, w.id) != null:
+		var n0: int = W.ann.size()
+		PolWar._settle(sim, w, me, "goal")
+		if W.ann.size() <= n0:
+			return "the peace of a claim annexed nothing"
+	if PolWar.war(sim, w.id) != null:
+		return "the war did not end"
+	print("       4 years: %d wars (%d ended), %.0f ms a month; the player's claim: %d of %d triangles held, %d annexed in all" % [wars, ended, ms, held, w.target.size(), W.ann.size()])
 	return ""

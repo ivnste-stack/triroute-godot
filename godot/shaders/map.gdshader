@@ -12,6 +12,8 @@ uniform sampler2D t0 : filter_linear_mipmap_anisotropic, repeat_disable;   // te
 uniform sampler2D tb : filter_linear_mipmap_anisotropic, repeat_disable;   // distance to a state border
 uniform sampler2D t1 : filter_nearest, repeat_disable;                     // state id + 1 (R8)
 uniform float triS = 10.0;
+uniform bool occ_on = false;   // «Держава»: the occupied (hatched in the holder's colour) and annexed triangles
+uniform sampler2D tO : filter_nearest, repeat_disable;   // one byte a triangle: holder + 1 (+128: annexed)
 uniform vec2 MWH = vec2(1800.0, 1200.0);    // texture size
 uniform vec2 WSZ = vec2(22.5, 15.0);        // world size
 uniform vec3 col[120];
@@ -135,6 +137,20 @@ vec3 triCol(vec2 q, float bd, float hatch, vec2 puv, out float land) {
 			L = vec3(.1, .12, .15);
 		} else if (!inPlay(id)) {
 			L = cc(pid);
+		}
+	}
+	if (occ_on && !edit_on && land > .5) {
+		int hh = dg > .5 ? int(1. - tup) : int(tup);
+		uint o = uint(round(texelFetch(tO, ivec2(int(fl.x) * 2 + hh, int(fl.y)), 0).r * 255.));
+		uint oc = o & 127u;
+		bool shown = !focus_on || inPlay(oc) || inPlay(id);   // with the licence's dark: where the player's land is in it
+		if (o >= 128u && shown) {
+			id = oc;   // annexed: the new owner's land
+			L = cc(id);
+		} else if (o > 0u && shown) {   // occupied: the holder's colour in stripes over the owner's
+			vec2 sp = puv * MWH;
+			float st = step(.5, fract((sp.x + sp.y) / 7.));
+			L = mix(cc(o), L, st * .55);
 		}
 	}
 	uint su = uint(sel + 1), hu = uint(hov + 1);

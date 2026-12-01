@@ -174,6 +174,22 @@ static func act_break(sim: Variant, id: int) -> Dictionary:
 	return {}
 
 
+## a treaty broken by a (a war declared, an ally left alone): the other side offended, the world trusts a less
+static func breach(sim: Variant, a: int, b: int, kind: String) -> bool:
+	var dip: Dictionary = sim.CO.pol.dip
+	for t in dip.treaties:
+		if t.kind == kind and ((t.a == a and t.b == b) or (t.a == b and t.b == a)):
+			dip.treaties.erase(t)
+			var K: Dictionary = KINDS[kind]
+			_add_rel(sim, a, b, -K.breach * 1.5)
+			dip.trust[str(a)] = clampf(trust(sim, a) - K.breach * .6, 0, 100)
+			if a == int(sim.CO.pol.me):
+				dip.broken += 1
+			sim.co_news("bad", "alert", "%s розірвала договір із %s: %s" % [sim.states[a].name, sim.states[b].name, K.n.to_lower()])
+			return true
+	return false
+
+
 static func act_offer(sim: Variant, id: int, yes: bool) -> Dictionary:
 	var dip: Dictionary = sim.CO.pol.dip
 	for o in dip.offers:
@@ -467,7 +483,7 @@ static func _allies_month(sim: Variant, R: Mulberry) -> void:
 			if inf[c] > inf[top]:
 				top = c
 		if inf[top] > avg * 2.2:
-			var near: Array = Polity.geo(sim)[top].neighbors.filter(func(x): return x != me and ally_of(sim, x) == null and rel(sim, x, top) < 10)
+			var near: Array = Array(Polity.geo(sim)[top].neighbors).filter(func(x): return x != me and ally_of(sim, x) == null and rel(sim, x, top) < 10)
 			if near.size() >= 2:
 				var A := _new_ally(sim, "Союз проти %s" % sim.states[top].name, "mil", near[0])
 				for x in near.slice(1):

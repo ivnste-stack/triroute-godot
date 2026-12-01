@@ -176,8 +176,8 @@ static func init(sim: Variant) -> void:
 
 
 ## a country's own use of a good in a month (households, building, transport)
-static func _need(S: Dictionary, g: String) -> float:
-	return S.gdp * 1000.0 / 12.0 * USE.get(g, 0.0) / GOODS[g].p
+static func _need(S: Dictionary, g: String) -> float:   # with the army's fuel and food (PolWar sets S.arm)
+	return S.gdp * 1000.0 / 12.0 * USE.get(g, 0.0) / GOODS[g].p + float(S.get("arm", {}).get(g, 0.0))
 
 
 ## the share of the country's towns with a railway station and with a port

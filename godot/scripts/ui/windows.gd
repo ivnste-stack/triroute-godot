@@ -113,6 +113,8 @@ func build(id: String, body: VBoxContainer, slice := false) -> void:
 		"polMarket": PolWin.new(self).market(body)
 		"polDip": PolWin.new(self).diplomacy(body)
 		"polAlly": PolWin.new(self).alliances(body)
+		"polArmy": PolWin.new(self).army(body)
+		"polWar": PolWin.new(self).wars(body)
 	sim.plan_batch(false)
 	slice_max = maxi(slice_max, Time.get_ticks_usec() - _bt)
 

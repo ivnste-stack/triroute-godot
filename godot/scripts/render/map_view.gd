@@ -511,6 +511,18 @@ func focus(cid: int) -> void:
 
 
 ## edge_cps: the checkpoints on the edge of the part in play shown (the licence's borders; the arcade has none)
+## «Держава»: the occupied and annexed triangles (PolWar.occ_bytes: a byte a triangle, two a lattice square)
+func set_occupation(data: PackedByteArray, sqw: int, sqh: int) -> void:
+	var any := false
+	for v in data:
+		if v:
+			any = true
+			break
+	_mat.set_shader_parameter("occ_on", any)
+	if any:
+		_mat.set_shader_parameter("tO", ImageTexture.create_from_image(Image.create_from_data(sqw * 2, sqh, false, Image.FORMAT_R8, data)))
+
+
 func focus_set(cids: Dictionary, edge_cps: bool = true) -> void:
 	if cids.keys() == focus_cids.keys() and edge_cps == TownLayer.edge_cps and _ovr_args.size():
 		return

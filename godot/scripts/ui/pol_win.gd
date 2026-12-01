@@ -563,3 +563,233 @@ func _my_bloc(body: VBoxContainer, A: Dictionary) -> void:
 				Ui.pill("санкції", "bad") if san else Windows._btn("Санкції", "sm", "lock", func(): w._do(PolDip.act_vote_open(sim, aid, "sanction", cc)), true,
 					Windows._tip("Санкції", "Якщо альянс проголосує «за», жоден член не торгуватиме з цією державою."))])])
 	body.add_child(Windows._table([["Держава", 0, false], ["Відносини", 80, true], ["Альянс", 160, false], ["", 210, false]], rr))
+
+
+# ====================================================================== the army
+func _pct(x: float) -> String:
+	return "%d%%" % int(round(x * 100))
+
+
+func army(body: VBoxContainer) -> void:
+	var P: Dictionary = sim.CO.pol
+	var me: int = int(P.me)
+	var A := PolWar.army(sim, me)
+	var S := Polity.of(sim, me)
+	var men := PolWar.men_of(A)
+	var eq := PolWar.eq_of(A)
+	var tone := func(v: float, good: float, bad: float) -> String:
+		return "good" if v >= good else ("bad" if v < bad else "")
+	var exp := 0.0
+	for u in A.units:
+		exp += u.exp * u.men
+	exp /= maxf(1.0, men)
+	body.add_child(Windows._grid(4, [
+		Windows._stat("Особовий склад", "%s тис." % Ui.grp(roundi(men)), "у резерві новобранців: %s тис." % Ui.grp(roundi(A.dmen))),
+		Windows._stat("Техніка", Ui.grp(roundi(eq)), "%.1f на 1000 осіб · потрібно %d" % [eq / maxf(1.0, men), int(PolWar.EQ_PER)], "", tone.call(eq / maxf(1.0, men) / PolWar.EQ_PER, .9, .5)),
+		Windows._stat("Військова сила", Ui.grp(roundi(PolWar.power(sim, me))), "", Windows._tip("Військова сила", "Не лише кількість: техніка та її стан, технології, досвід, мораль і постачання.")),
+		Windows._stat("Оборонний бюджет", _bn(A.spent), "на місяць · утримання %s" % _bn(men * PolWar.UPK_MEN + eq * PolWar.UPK_EQ)),
+		Windows._stat("Досвід", _pct(exp), "навчання до 45%, решта — у боях", "", tone.call(exp, .4, .15)),
+		Windows._stat("Мораль", "%d%%" % int(A.morale), "", Windows._tip("Мораль", "Залежить від стабільності країни, постачання, втоми від війни й окупації."), tone.call(A.morale / 100.0, .6, .4)),
+		Windows._stat("Постачання", _pct(A.supply), "пальне й продовольство", Windows._tip("Постачання", "Пальне й продукти зі складів країни, перевезені її транспортом. Дефіцит або перевантажений транспорт — армії бракує."), tone.call(A.supply, .9, .6)),
+		Windows._stat("Стан техніки", _pct(A.cond), "", "", tone.call(A.cond, .8, .5))]))
+	if A.weary > 5:
+		body.add_child(Ui.hint("Втома від війни: %d%%. Вона знижує стабільність, ріст економіки й мораль армії." % int(A.weary), "alert", Ui.WARN))
+	# the policy: mobilisation, what the money goes to
+	body.add_child(Windows._sect("Комплектування"))
+	var v := Ui.vbox(10)
+	var ml := Ui.vbox(2, [Windows._b("Мобілізація", 14), Ui.label("Набір утричі швидший, а армія може вирости вп'ятеро. Ціна: ріст ВВП −0,8%, стабільність падає.", 12, Ui.FG2)])
+	ml.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_child(Ui.hbox(10, [ml, Windows._toggle(A.mob, func(): w._do(PolWar.act_mob(sim)))]))
+	v.add_child(Windows._card_rule())
+	var fl := Ui.lbl("Пріоритет оборонного бюджету")
+	fl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var fh := Ui.hbox(6, [fl])
+	for f in PolWar.FOCUS:
+		var ff: String = f
+		fh.add_child(Windows._btn(PolWar.FOCUS_N[f], "pri sm" if A.focus == f else "sm", "", func(): w._do(PolWar.act_focus(sim, ff))))
+	v.add_child(fh)
+	var made: float = A.get("made", 0.0)
+	var bought: float = A.get("bought", 0.0)
+	v.add_child(Ui.label("Техніка за місяць: власне виробництво %d, закупівля за кордоном %d. Власна дешевша — для неї потрібне машинобудування." % [int(made), int(bought)], 12, Ui.FG2))
+	v.add_child(Windows._card_rule())
+	var al := Ui.vbox(2, [Windows._b("Автопоповнення", 14), Ui.label("Новобранці й нова техніка самі йдуть у наявні армії, першими — на фронт.", 12, Ui.FG2)])
+	al.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_child(Ui.hbox(10, [al, Windows._toggle(A.auto, func(): w._do(PolWar.act_auto(sim)))]))
+	v.add_child(Windows._btn("Сформувати армію з резерву (%s тис.)" % Ui.grp(roundi(A.dmen)), "", "plus", func(): w._do(PolWar.act_form(sim)), A.dmen >= 5.0))
+	body.add_child(Windows._blk(v))
+	# the formations
+	var ws := PolWar.wars_of(sim, me)
+	body.add_child(Windows._sect("Армії · %d" % A.units.size()))
+	var rows := []
+	for u in A.units:
+		var uid: int = u.id
+		var at: int = int(u.at)
+		var where := "у резерві, обороняє країну"
+		if at >= 0:
+			var wr: Variant = PolWar.war(sim, at)
+			if wr != null:
+				where = "фронт: %s" % sim.states[wr.b if PolWar.side_of(wr, me) == "a" else wr.a].name
+		var bs := Ui.hbox(6, [])
+		for wr in ws:
+			if wr.id != at:
+				var wid: int = wr.id
+				bs.add_child(Windows._btn("На фронт: %s" % sim.states[wr.b if PolWar.side_of(wr, me) == "a" else wr.a].name, "sm", "swords", func(): w._do(PolWar.act_send(sim, uid, wid))))
+		if at >= 0:
+			bs.add_child(Windows._btn("До резерву", "sm", "home", func(): w._do(PolWar.act_send(sim, uid, -1))))
+		else:
+			bs.add_child(Windows._btn("Розформувати", "sm", "close", func(): w._do(PolWar.act_disband(sim, uid))))
+		rows.append([Ui.vbox(0, [Windows._b(u.name, 12), Ui.label(where, 11, Ui.ACCENT if at >= 0 else Ui.MUTED)]), Ui.num("%s тис." % Ui.grp(roundi(u.men)), 12), Ui.num(Ui.grp(roundi(u.eq)), 12),
+			Ui.num(_pct(u.exp), 12), Ui.num(Ui.grp(roundi(PolWar.unit_power(sim, me, u))), 12), bs])
+	body.add_child(Windows._table([["Армія", 0, false], ["Особовий склад", 100, true], ["Техніка", 70, true], ["Досвід", 60, true], ["Сила", 60, true], ["", 280, false]], rows, "Армій немає: сформуйте їх із резерву."))
+	body.add_child(Ui.hint("Армії в резерві обороняють країну. Щоб наступати, відправте їх на фронт. Новобранці розбавляють досвід, бої його підвищують.", "shield"))
+
+
+# ====================================================================== the wars
+static var wpick := -1        # the state picked in «Війни» (to declare on)
+static var wgoal := "claim"
+
+
+func wars(body: VBoxContainer) -> void:
+	var P: Dictionary = sim.CO.pol
+	var me: int = int(P.me)
+	var mine := PolWar.wars_of(sim, me)
+	var calls: Array = P.war.wars.filter(func(x): return x.calls.has(me))
+	for c in calls:
+		var cid: int = c.id
+		var t := Ui.vbox(2, [Windows._b("%s кличе на допомогу" % sim.states[c.b].name, 14), Ui.label("На неї напала держава %s. Відмова розірве ваш договір і знизить довіру світу." % sim.states[c.a].name, 12, Ui.FG2)])
+		t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		body.add_child(Windows._blk(Ui.hbox(10, [t, Windows._btn("Вступити у війну", "pri sm", "swords", func(): w._do(PolWar.act_call(sim, cid, true))),
+			Windows._btn("Відмовитися", "sm", "close", func(): w._do(PolWar.act_call(sim, cid, false)))]), Ui.WARN))
+	body.add_child(Windows._sect("Ваші війни · %d" % mine.size()))
+	if mine.is_empty():
+		body.add_child(Ui.label("Країна живе в мирі.", 13, Ui.FG2))
+	for x in mine:
+		body.add_child(_war_card(x))
+	# the declaration
+	body.add_child(Windows._sect("Оголосити війну"))
+	body.add_child(_declare())
+	# the world's wars
+	var rest: Array = P.war.wars.filter(func(x): return not mine.has(x))
+	var rows := []
+	for x in rest:
+		rows.append([Ui.hbox(6, [_flag_name(x.a, 12), Ui.label("проти", 11, Ui.MUTED), _flag_name(x.b, 12)]), Ui.label(PolWar.GOALS[x.goal].n, 11, Ui.FG2),
+			Ui.num("%d міс." % (int(P.month) - int(x.from)), 12), Ui.label("перемир'я" if x.status == "truce" else "бойові дії", 11, Ui.WARN if x.status == "truce" else Ui.BAD)])
+	body.add_child(Windows._sect("Війни у світі · %d" % rest.size()))
+	body.add_child(Windows._table([["Сторони", 0, false], ["Мета", 200, false], ["Триває", 80, true], ["Стан", 100, false]], rows, "Інших воєн немає."))
+
+
+func _war_card(x: Dictionary) -> Control:
+	var P: Dictionary = sim.CO.pol
+	var me: int = int(P.me)
+	var side := PolWar.side_of(x, me)
+	var enemy: int = x.b if side == "a" else x.a
+	var v := Ui.vbox(10)
+	v.add_child(Ui.hbox(12, [Flags.rect(sim.states[enemy], 54, 36), Ui.vbox(2, [Windows._b("Війна з державою %s" % sim.states[enemy].name, 17),
+		Ui.label(("%s · ми нападаємо · %d міс." if side == "a" else "%s · ми обороняємося · %d міс.") % [PolWar.GOALS[x.goal].n, int(P.month) - int(x.from)], 13, Ui.FG2)])]))
+	if x.status == "truce":
+		v.add_child(Ui.hint("Перемир'я до %d-го місяця гри: бої зупинено, можна домовитися про мир." % int(x.until), "flag"))
+	var L: Dictionary = x.last
+	var s := PolWar.score(sim, x) * (1.0 if side == "a" else -1.0)
+	var ours := 0
+	var theirs := 0
+	for t in P.war.occ:
+		var o := PolWar.owner(sim, int(t))
+		var h: int = int(P.war.occ[t])
+		if (x.sa if side == "a" else x.sb).has(o) and (x.sb if side == "a" else x.sa).has(h):
+			ours += 1
+		elif (x.sb if side == "a" else x.sa).has(o) and (x.sa if side == "a" else x.sb).has(h):
+			theirs += 1
+	var pw_m: float = L.get("pa" if side == "a" else "pb", 0.0)
+	var pw_e: float = L.get("pb" if side == "a" else "pa", 0.0)
+	v.add_child(Windows._grid(4, [
+		Windows._stat("Рахунок війни", "%+d" % int(s), "від −100 до +100", Windows._tip("Рахунок війни", "Захоплені землі мети, перемоги й власні втрати. Від нього залежить, які умови миру приймуть."), "good" if s > 20 else ("bad" if s < -20 else "")),
+		Windows._stat("Сила на фронті", "%s : %s" % [Ui.grp(roundi(pw_m)), Ui.grp(roundi(pw_e))], "ми : супротивник", "", "good" if pw_m > pw_e * 1.2 else ("bad" if pw_m < pw_e * .8 else "")),
+		Windows._stat("Окуповано", "%d трикутників" % theirs, "наших у ворога: %d" % ours, "", "bad" if ours > theirs else ""),
+		Windows._stat("Втрати", "%s тис." % Ui.grp(roundi(x.loss_a if side == "a" else x.loss_b)), "ворога: %s тис." % Ui.grp(roundi(x.loss_b if side == "a" else x.loss_a)))]))
+	if L.size():
+		var g: int = L.took if side == "a" else L.lost
+		var l: int = L.lost if side == "a" else L.took
+		v.add_child(Ui.label("Минулого місяця: фронт %d трикутників, зайнято %d, втрачено %d." % [int(L.front), g, l], 12, Ui.FG2))
+	var sides := []
+	for c in (x.sa if side == "a" else x.sb):
+		if c != me:
+			sides.append(sim.states[c].name)
+	if sides.size():
+		v.add_child(Ui.label("Союзники: %s" % ", ".join(sides), 12, Ui.FG2))
+	if PolWar.power(sim, me, x.id) <= 0 and side == "a":
+		v.add_child(Ui.hint("На цьому фронті немає ваших армій: відправте їх у вікні «Армія».", "alert", Ui.WARN))
+	# a peace the enemy offers
+	if not x.offer.is_empty():
+		var wid: int = x.id
+		var t := Ui.vbox(2, [Windows._b("%s пропонує мир" % sim.states[x.offer.from].name, 14), Ui.label(PolWar.TERMS[x.offer.terms], 12, Ui.FG2)])
+		t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		v.add_child(Windows._blk(Ui.hbox(10, [t, Windows._btn("Прийняти", "pri sm", "check", func(): w._do(PolWar.act_offer(sim, wid, true))), Windows._btn("Відхилити", "sm", "close", func(): w._do(PolWar.act_offer(sim, wid, false)))]), Ui.LINE_HI))
+	# the peace talks
+	if me == x.a or me == x.b:
+		var fl := HFlowContainer.new()
+		fl.add_theme_constant_override("h_separation", 6)
+		fl.add_theme_constant_override("v_separation", 6)
+		for k in ["white", "goal", "rep", "truce", "yield"]:
+			var ch := PolWar.peace_chance(sim, x, me, k)
+			if ch <= 0:
+				continue
+			var kk: String = k
+			var wid: int = x.id
+			fl.add_child(Windows._btn("%s · %d%%" % [PolWar.TERMS[k], int(ch * 100)], "sm", "handshake", func(): w._do(PolWar.act_peace(sim, wid, kk))))
+		v.add_child(Ui.lbl("Мирні переговори"))
+		v.add_child(fl)
+	return Windows._blk(v, Ui.BAD if x.status == "war" else Ui.WARN)
+
+
+func _declare() -> Control:
+	var me: int = int(sim.CO.pol.me)
+	var v := Ui.vbox(10)
+	# the neighbours first (a front), then the others, the least liked first
+	var ids := range(sim.states.size()).filter(func(c): return c != me)
+	var G := Polity.geo(sim)
+	ids.sort_custom(func(a, b):
+		var na: bool = PolWar.has_front(sim, me, a)
+		var nb_: bool = PolWar.has_front(sim, me, b)
+		return na and not nb_ or (na == nb_ and PolDip.rel(sim, me, a) < PolDip.rel(sim, me, b)))
+	var fl := HFlowContainer.new()
+	fl.add_theme_constant_override("h_separation", 6)
+	fl.add_theme_constant_override("v_separation", 6)
+	for c in ids.slice(0, 14):
+		var cc: int = c
+		var b := Windows._btn("%s %+d" % [sim.states[c].name, int(PolDip.rel(sim, me, c))], "pri sm" if wpick == c else "sm", "flag" if PolWar.has_front(sim, me, c) else "ship", func():
+			wpick = -1 if wpick == cc else cc
+			w._do({}))
+		fl.add_child(b)
+	v.add_child(Ui.label("Сусіди (є фронт) — першими, далі решта: з ними лише війна на морі, без окупації.", 12, Ui.FG2))
+	v.add_child(fl)
+	if wpick >= 0 and wpick != me:
+		var gh := HFlowContainer.new()
+		gh.add_theme_constant_override("h_separation", 6)
+		for g in ["claim", "restore", "treaty", "bloc"]:
+			var gg: String = g
+			gh.add_child(Windows._btn(PolWar.GOALS[g].n, "pri sm" if wgoal == g else "sm", "", func():
+				wgoal = gg
+				w._do({})))
+		v.add_child(Windows._card_rule())
+		v.add_child(_head(wpick))
+		v.add_child(Ui.lbl("Мета війни"))
+		v.add_child(gh)
+		v.add_child(Ui.label(PolWar.GOALS[wgoal].d, 12, Ui.FG2))
+		var pv := PolWar.preview(sim, me, wpick, wgoal)
+		var pm := PolWar.power(sim, me)
+		var pe := PolWar.power(sim, wpick)
+		var pa := 0.0
+		for c in pv.allies:
+			pa += PolWar.power(sim, c)
+		v.add_child(Windows._grid(3, [
+			Windows._stat("Наша сила", Ui.grp(roundi(pm)), ""),
+			Windows._stat("Сила супротивника", Ui.grp(roundi(pe)), "", "", "bad" if pe > pm else ""),
+			Windows._stat("Його союзники", Ui.grp(roundi(pa)), "%d держав можуть вступити" % pv.allies.size(), "", "bad" if pa > 0 else "")]))
+		if pv.breaks.size():
+			v.add_child(Ui.hint("Буде розірвано: %s. Довіра світу впаде." % ", ".join(pv.breaks.map(func(k): return PolDip.KINDS[k].n.to_lower())), "alert", Ui.WARN))
+		if not pv.ok:
+			v.add_child(Ui.hint(pv.why, "info", Ui.BAD))
+		var pk: int = wpick
+		var gl: String = wgoal
+		v.add_child(Windows._btn("Оголосити війну", "pri", "swords", func(): w._do(PolWar.act_declare(sim, pk, gl)), pv.ok))
+	return Windows._blk(v)

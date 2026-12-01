@@ -190,13 +190,14 @@ static func month(sim: Variant) -> void:
 		var c_t: float = clampf(34.0 - a.edu * 90.0 - S.stab * .12 + (8.0 if sim.states[int(cid)].ideol == "jun" else 0.0), 3.0, 70.0)
 		S.corr += (c_t - S.corr) * .05
 		# stability: health and social programmes, jobs and honest government
-		var s_t: float = clampf(30.0 + a.med * 110.0 + a.soc * 110.0 - S.unemp * 1.4 - S.corr * .45 + (8.0 if left >= 0 else -6.0), 5.0, 98.0)
+		var s_t: float = clampf(30.0 + a.med * 110.0 + a.soc * 110.0 - S.unemp * 1.4 - S.corr * .45 + (8.0 if left >= 0 else -6.0) - float(S.get("war_s", 0.0)), 5.0, 98.0)
 		S.stab += (s_t - S.stab) * .1
 		# growth: roads and schools pay back, corruption and unrest hold back
-		S.growth = clampf(.6 + (a.inf - .15) * 18.0 + (a.edu - .12) * 12.0 - (S.corr - 15.0) * .05 - maxf(0.0, 45.0 - S.stab) * .06 + (1.0 - dev) * 1.2 + float(S.get("ec_g", 0.0)) + float(S.get("dip_g", 0.0)), -8.0, 9.0)
+		S.growth = clampf(.6 + (a.inf - .15) * 18.0 + (a.edu - .12) * 12.0 - (S.corr - 15.0) * .05 - maxf(0.0, 45.0 - S.stab) * .06 + (1.0 - dev) * 1.2 + float(S.get("ec_g", 0.0)) + float(S.get("dip_g", 0.0)) + float(S.get("war_g", 0.0)), -12.0, 9.0)
 		S.gdp *= 1.0 + S.growth / 1200.0
 		S.tech += a.edu * 2.4 / 12.0 * (1.0 + dev)
-		S.mil = S.mil * .985 + a.def * bud * .02
+		if not P.has("war"):   # with the armies (PolWar) the number is their strength
+			S.mil = S.mil * .985 + a.def * bud * .02
 		S.hist.gdp.append(S.gdp)
 		S.hist.stab.append(S.stab)
 		for k in ["gdp", "stab"]:
