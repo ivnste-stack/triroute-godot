@@ -146,18 +146,55 @@ func _draw() -> void:
 		return
 	var now: float = float(session.sim.day) + session.fraction()   # the game's clock, not the wall's
 	var r := clampf(28.0 / camera.dist, 2.2, 4.5)
+	var zf := clampf(11.0 / camera.dist, 1, 1.8)
 	var edge := Color(.02, .05, .08, .85)
 	for l in _lanes:
 		var col: Color = VehicleLayer.MODE_RGB.get(l.mode, Color.WHITE)
 		var L: float = l.len
+		var tail: bool = VehicleLayer.trails and (l.mode == "sea" or l.mode == "air")
+		# the trail, as the company's ships and planes leave it: 9 steps behind, fading
+		var step: float = (.08 if l.mode == "sea" else .12) * minf(1.0, camera.dist / 6.0 + .25) / 1.6
 		for i in int(l.n):
 			var f := fposmod(now * SPEED[l.mode] / L + l.phase + float(i) / l.n, 1.0)
-			var q := _at(l, f * L)
-			var w := Vector3(q.x, 0.0 if l.mode != "air" else .3 * sin(f * PI), q.y)   # on the ground, as the roads and towns
+			var d := f * L
+			var q := _at(l, d)
+			var w := Vector3(q.x, _alt(l, d), q.y)   # on the ground, as the roads and towns; planes on their arc
 			if camera.behind(w):
 				continue
 			var sp: Vector2 = camera.proj(w)
-			if sp.x < -10 or sp.y < -10 or sp.x > size.x + 10 or sp.y > size.y + 10:
+			if sp.x < -60 or sp.y < -60 or sp.x > size.x + 60 or sp.y > size.y + 60:
 				continue
+			if tail and d > 0:
+				var tp := PackedVector2Array([sp])
+				var tc := PackedColorArray([Color(col, .75)])
+				var n := 12   # along the way itself, through its bends
+				var len_ := minf(d, 9.0 * step)
+				for k in range(1, n + 1):
+					var d2 := d - len_ * k / n
+					var q2 := _at(l, d2)
+					var w2 := Vector3(q2.x, _alt(l, d2), q2.y)
+					if camera.behind(w2):
+						break
+					tp.append(camera.proj(w2))
+					tc.append(Color(col, .75 * (1.0 - .9 * float(k) / n)))
+				if tp.size() > 1:
+					draw_polyline_colors(tp, tc, maxf(2.0, (2.4 if l.mode == "sea" else 1.8) * zf * .8), true)
+			if l.mode == "air" and w.y > 0:   # its shadow on the ground under it
+				var sh := Vector3(q.x, 0, q.y)
+				if not camera.behind(sh):
+					var c: Vector2 = camera.proj(sh)
+					var pts := PackedVector2Array()
+					for k in 12:
+						var t := TAU * k / 12.0
+						pts.append(c + Vector2(cos(t) * 3.0 * zf, sin(t) * 1.6 * zf))
+					draw_colored_polygon(pts, Color(0, 0, 0, .35))
 			draw_circle(sp, r + 1.2, edge, true, -1.0, true)
 			draw_circle(sp, r, col, true, -1.0, true)
+
+
+## a plane's height on its way: an arc over the flight, higher for a longer one (as the company's planes)
+func _alt(l: Dictionary, d: float) -> float:
+	if l.mode != "air":
+		return 0.0
+	var L: float = l.len
+	return sin(PI * clampf(d / L, 0.0, 1.0)) * clampf(L * .22, .05, .9)
