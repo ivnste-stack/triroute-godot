@@ -788,6 +788,7 @@ func _on_world(w: Dictionary) -> void:
 		if _args.has("polmonths") and session.sim.CO.has("pol"):   # test: «Держава», a few months of the economy
 			for i in int(_args.polmonths):
 				PolDip.month(session.sim)
+				PolProd.month(session.sim)
 				PolEcon.month(session.sim)
 				Polity.month(session.sim)
 				PolWar.month(session.sim)
@@ -811,6 +812,23 @@ func _on_world(w: Dictionary) -> void:
 						Polity.month(sim)
 						PolWar.month(sim)
 				_licence_view()
+			if _args.has("polprod"):   # test: a sawmill and a quarry by the capital, joined to their deposits
+				var sm := session.sim
+				var me := int(sm.CO.pol.me)
+				var P := PolProd.of(sm)
+				var cap := -1
+				for p in sm.PL:
+					if int(p.cid) == me and p.type == "cap":
+						cap = int(p.id)
+				PolProd.act_build(sm, cap, "sawmill")
+				PolProd.act_build(sm, cap, "quarry")
+				for d in P.deps:
+					if d.cid == me and d.fac < 0 and (d.r == "wood" or d.r == "stone"):
+						PolProd.act_link(sm, d.id, P.facs[0 if d.r == "wood" else 1].id)
+				for i in 2:
+					PolProd.month(sm)
+				if _args.polprod == "town":
+					map_ui.show_pol_town(cap)
 			if _args.has("poltech"):   # test: some technologies done, one under way
 				var Rt := PolTech.of(session.sim, int(session.sim.CO.pol.me))
 				for id in ["mech", "geo", "grid", "plants", "drill", "roads", "rail", "health"]:
@@ -1678,6 +1696,7 @@ var _tut_hold := false   # a new game: the tutorial waits for the company's name
 ## the part of the world the licence opens lit, the rest dark like in the arcade: the country of the
 ## headquarters (its towns, roads and railways only), then its land, then — from the sea licence — the world
 var _occ_ver := -1
+var _zones_sim: Variant = null
 
 
 func _licence_view() -> void:
@@ -1691,6 +1710,9 @@ func _licence_view() -> void:
 		MapVis.off = off
 		MapVis.ver += 1
 		map.apply_vis()
+	if pol and sim.CO.pol.has("prod") and not is_same(_zones_sim, sim):   # «Держава»: the natural zones for the map's layer
+		_zones_sim = sim
+		map.set_zones(PolProd.zone_bytes(sim), int(sim.world_d.sqw), int(sim.world_d.sqh))
 	map.inc_base.visible = not pol   # «Держава»: no road situations, weather or pirates on the map
 	map.inc_top.visible = not pol
 	if sim.CO.get("tier", 1) < 5 and not pol:   # «Держава»: the whole world open
@@ -1839,7 +1861,7 @@ func _decision(spec: Dictionary) -> Dictionary:
 
 
 # ---------- windows ----------
-const WIN_HEAD := {"polState": ["flag", "Держава"], "polWorld": ["org", "Світ"], "polEcon": ["factory", "Економіка"], "polMarket": ["chart", "Світовий ринок"], "polDip": ["handshake", "Дипломатія"], "polAlly": ["shield", "Альянси"], "polArmy": ["fist", "Армія"], "polWar": ["swords", "Війни"], "polTech": ["atom", "Технології"], "polNews": ["news", "Новини світу"], "coHome": ["briefcase", "Компанія"], "coJobs": ["box", "Біржа вантажів"], "coTrips": ["road", "Рейси в дорозі"], "coFleet": ["truck", "Автопарк"],
+const WIN_HEAD := {"polState": ["flag", "Держава"], "polWorld": ["org", "Світ"], "polEcon": ["factory", "Економіка"], "polMarket": ["chart", "Світовий ринок"], "polDip": ["handshake", "Дипломатія"], "polAlly": ["shield", "Альянси"], "polArmy": ["fist", "Армія"], "polWar": ["swords", "Війни"], "polTech": ["atom", "Технології"], "polNews": ["news", "Новини світу"], "polProd": ["gear", "Виробництво"], "coHome": ["briefcase", "Компанія"], "coJobs": ["box", "Біржа вантажів"], "coTrips": ["road", "Рейси в дорозі"], "coFleet": ["truck", "Автопарк"],
 	"coNet": ["globe", "Мережа хабів"], "coStaff": ["users", "Персонал і менеджмент"], "coFin": ["coins", "Фінанси"], "news": ["news", "Стрічка новин"],
 	"coCargo": ["check", "Прийняті вантажі"]}
 

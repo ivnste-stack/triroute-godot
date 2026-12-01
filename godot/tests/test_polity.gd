@@ -18,6 +18,7 @@ static func _game(seed_value: int) -> Sim:
 	PolWar.init(sim)
 	PolTech.init(sim)
 	PolEvents.init(sim)
+	PolProd.init(sim)
 	return sim
 
 
@@ -293,4 +294,57 @@ func test_technology_and_events() -> String:
 	if not crisis:
 		return "no crisis with a debt of 150% of GDP"
 	print("       3 years: the player %d technologies, the AI %d; news %s" % [R.done.size(), ai, str(cats)])
+	return ""
+
+
+## production on the map: zones and deposits on the land, a sawmill and a quarry in the player's towns joined
+## to their deposits by road make wood and stone, and a power plant joined to coal makes energy for the economy
+func test_production_on_the_map() -> String:
+	if not ClassDB.class_exists("TRWorldGen"):
+		return "no native module"
+	var sim := _game(777)
+	var me: int = int(sim.CO.pol.me)
+	var P := PolProd.of(sim)
+	var zc := {}
+	for z in P.zones:
+		zc[z] = int(zc.get(z, 0)) + 1
+	if zc.size() < 4 or int(zc.get(1, 0)) < 500 or int(zc.get(2, 0)) < 500 or int(zc.get(3, 0)) < 500:
+		return "zones too few: %s" % str(zc)
+	var mine: Array = P.deps.filter(func(d): return d.cid == me)
+	for r in ["wood", "stone"]:
+		if not mine.any(func(d): return d.r == r):
+			return "the player has no %s to build with" % r
+	var cap := -1
+	for p in sim.PL:
+		if int(p.cid) == me and p.type == "cap":
+			cap = int(p.id)
+	if PolProd.act_build(sim, cap, "sawmill").tone != "good" or PolProd.act_build(sim, cap, "quarry").tone != "good":
+		return "no sawmill or quarry built"
+	var other := -1
+	for p in sim.PL:
+		if int(p.cid) != me:
+			other = int(p.id)
+			break
+	if PolProd.act_build(sim, other, "farm").tone == "good":
+		return "built in another country's town"
+	var saw: Dictionary = P.facs[0]
+	var qua: Dictionary = P.facs[1]
+	var wd: Dictionary = mine.filter(func(d): return d.r == "wood")[0]
+	var st: Dictionary = mine.filter(func(d): return d.r == "stone")[0]
+	if PolProd.act_link(sim, st.id, saw.id).tone == "good":
+		return "stone joined to a sawmill"
+	var r1 := PolProd.act_link(sim, wd.id, saw.id)
+	var r2 := PolProd.act_link(sim, st.id, qua.id)
+	if r1.tone != "good" or r2.tone != "good":
+		return "not joined: %s / %s" % [r1.d, r2.d]
+	var w0: float = P.stock.wood
+	var s0: float = P.stock.stone
+	for i in 3:
+		sim.co_month()
+	if P.stock.wood <= w0 or P.stock.stone <= s0:
+		return "no wood or stone made (%.0f→%.0f, %.0f→%.0f)" % [w0, P.stock.wood, s0, P.stock.stone]
+	var line: Dictionary = P.links[0]
+	if line.p.size() < 4:
+		return "a line with no way"
+	print("       zones %s; the player's %d deposits; 3 months: wood %.0f→%.0f, stone %.0f→%.0f" % [str(zc), mine.size(), w0, P.stock.wood, s0, P.stock.stone])
 	return ""

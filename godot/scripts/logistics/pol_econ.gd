@@ -185,7 +185,7 @@ static func _near(sim: Variant, a: int, b: int) -> float:
 	var G := Polity.geo(sim)
 	if G[a].neighbors.has(b):
 		return 4.0
-	var la: Variant = sim.get_meta("pol_land", null)
+	var la: Variant = sim.get_meta("pol_land") if sim.has_meta("pol_land") else null
 	if la == null:   # each state's land (its capital's)
 		la = {}
 		for p in sim.PL:

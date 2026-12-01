@@ -348,21 +348,7 @@ func economy(body: VBoxContainer) -> void:
 			Ui.num("%d" % e.lvl, 12), Ui.num("%s / %s" % [_q(e.made), _q(cap)], 12), Ui.num("%d%%" % int(e.wear * 100), 12, Ui.BAD if e.wear > .4 else Ui.FG2),
 			Ui.num(("+" if e.profit >= 0 else "−") + "$%s млн" % Ui.grp(roundi(absf(e.profit))), 12, Ui.GOOD if e.profit >= 0 else Ui.BAD), bs])
 	body.add_child(Windows._table([["Підприємство", 0, false], ["Рівень", 50, true], ["Випуск / потужність", 130, true], ["Знос", 50, true], ["Прибуток", 100, true], ["", 190, false]], er))
-	# building
-	body.add_child(Windows._sect("Побудувати"))
-	body.add_child(Ui.hint("Підприємство заробляє лише на тому, що виробить і продасть: йому потрібні сировина, енергія й транспорт. Будівництво — зі скарбниці держави ($%.1f млрд зараз)." % S.treasury, "factory"))
-	var fl := HFlowContainer.new()
-	fl.add_theme_constant_override("h_separation", 6)
-	fl.add_theme_constant_override("v_separation", 6)
-	for t in PolEcon.ENT:
-		var T: Dictionary = PolEcon.ENT[t]
-		var raw: Variant = PolEcon.GOODS[T.out].get("raw")
-		var ok: bool = raw == null or S.dep[Polity._ri(raw)] > 0
-		var tt: String = t
-		var b := Windows._btn("%s · $%.1f млрд" % [T.n, PolEcon.build_cost(t)], "sm", T.ic, func(): w._do(PolEcon.act_build(sim, tt)), ok and S.treasury >= PolEcon.build_cost(t),
-			Windows._tip(T.n, "Виробляє: %s" % PolEcon.GOODS[T.out].n.to_lower() if ok else "Немає родовища"))
-		fl.add_child(b)
-	body.add_child(fl)
+	body.add_child(Ui.hint("Нові виробництва будуються в містах: відкрийте вкладку «Виробництво» або клікніть на місто своєї країни на мапі.", "factory"))
 
 
 static func _q(x: float) -> String:
@@ -1131,3 +1117,49 @@ func news(body: VBoxContainer) -> void:
 		shown += 1
 		if shown >= 80:
 			break
+
+
+# ====================================================================== production on the map
+func production(body: VBoxContainer) -> void:
+	var P := PolProd.of(sim)
+	if P.is_empty():
+		return
+	var me: int = int(sim.CO.pol.me)
+	var mine: Array = P.deps.filter(func(d): return PolProd.mine(sim, d))
+	var linked: int = mine.filter(func(d): return int(d.fac) >= 0).size()
+	body.add_child(_stats([
+		_st("factory", "Виробництв", str(P.facs.size()), "у містах країни"),
+		_st("road", "Підключено родовищ", "%d з %d" % [linked, mine.size()], "лінії дорогою до заводів"),
+		_st("tree", "Деревина", Ui.grp(roundi(P.stock.wood)), "для будівництва"),
+		_st("layers", "Камінь", Ui.grp(roundi(P.stock.stone)), "для будівництва")]))
+	body.add_child(Ui.hint("Клікніть на місто своєї країни на мапі — там можна збудувати виробництво. Щоб воно запрацювало, клікніть на квадратик родовища й підключіть його дорогою до заводу. Деревину й камінь для будівництва дають лісопилка й каменоломня.", "info"))
+	# the plants
+	body.add_child(Windows._sect("Виробництва · %d" % P.facs.size()))
+	var rows := []
+	for f in P.facs:
+		var F: Dictionary = PolProd.FAC[f.k]
+		var ins := []
+		for l in P.links:
+			if l.fac == f.id:
+				var d: Variant = PolProd.dep(sim, int(l.dep))
+				if d != null:
+					ins.append(Ui.icon(PolProd.RN[d.r][1], 15, Color(PolProd.RN[d.r][2])))
+		var made := 0.0
+		for g in f.made:
+			made += f.made[g]
+		var pid: int = f.pid
+		var nm := Ui.vbox(0, [Ui.hbox(6, [Ui.icon(F.ic, 14, Ui.ACCENT), Windows._b(F.n, 12)]), Ui.label(sim.PL[f.pid].name, 11, Ui.MUTED)])
+		rows.append([nm, Ui.num(str(f.lvl), 12), Ui.hbox(4, ins) if ins.size() else Ui.label("не підключено", 11, Ui.WARN),
+			Ui.num(_q(made), 12, Ui.GOOD if made > 0 else Ui.MUTED),
+			Windows._btn("На мапі", "sm", "pin", func(): w.goto_place.emit(pid))])
+	body.add_child(Windows._table([["Виробництво", 0, false], ["Рівень", 50, true], ["Сировина", 110, false], ["За місяць", 80, true], ["", 110, false]], rows, "Виробництв ще немає: клікніть на місто своєї країни на мапі."))
+	# the deposits of the country
+	body.add_child(Windows._sect("Родовища країни · %d" % mine.size()))
+	var dr := []
+	mine.sort_custom(func(a, b): return String(a.r) < String(b.r))
+	for d in mine:
+		var rn: Array = PolProd.RN[d.r]
+		var f: Variant = PolProd.fac(sim, int(d.fac)) if int(d.fac) >= 0 else null
+		dr.append([Ui.hbox(6, [Ui.icon(rn[1], 14, Color(rn[2])), Ui.label(rn[0], 12, Ui.FG)]), Ui.label(["", "мале", "середнє", "велике"][clampi(int(d.size), 1, 3)], 11, Ui.FG2),
+			Ui.num(Ui.grp(roundi(d.left)), 12), Ui.label("%s · %s" % [PolProd.FAC[f.k].n, sim.PL[f.pid].name] if f != null else "—", 11, Ui.GOOD if f != null else Ui.MUTED)])
+	body.add_child(Windows._table([["Ресурс", 0, false], ["Розмір", 80, false], ["Запас", 80, true], ["Підключено до", 220, false]], dr))

@@ -205,7 +205,10 @@ func _process_t(_delta: float) -> void:
 		_build_card()
 	if _insp.visible and sim.day != _day:
 		_day = sim.day
-		_build_insp(true)
+		if _pol_panel.is_empty():
+			_build_insp(true)
+		else:   # «Держава»: the town's production or the deposit, not the logistics' card
+			_build_pol()
 	_hover()
 
 
@@ -501,6 +504,14 @@ func _on_click(mp: Vector2) -> void:
 	if course != null and course.on:
 		course.click(mp)
 		return
+	if sim.CO.has("pol") and map.deposits != null:   # «Держава»: a deposit or a plant under the pointer
+		var dh: Variant = map.deposits.hit(mp)
+		if dh != null:
+			if dh.kind == "dep":
+				show_pol_dep(int(dh.id))
+			else:
+				show_pol_town(int(dh.pid))
+			return
 	# a vehicle
 	# where the vehicles are now, not where they were drawn the frame before: at a high speed a moving
 	# one is a few pixels further on and the click would miss it
@@ -1030,6 +1041,156 @@ func build_card_for(j: Dictionary) -> void:
 	_card.reset_size()
 
 
+# ====================================================================== «Держава»: a town's production, a deposit
+var _pol_panel := {}   # {kind: "town" | "dep", id}
+
+
+func show_pol_town(pid: int) -> void:
+	_pol_panel = {"kind": "town", "id": pid}
+	_build_pol()
+
+
+func show_pol_dep(id: int) -> void:
+	_pol_panel = {"kind": "dep", "id": id}
+	_build_pol()
+
+
+func _pol_head(title: String, sub: String, ic: String, col: Color) -> void:
+	var vs := get_viewport_rect().size
+	_insp.position = Vector2(vs.x - 14 - 330, 84)
+	_insp.size = Vector2(330, vs.y - 170)
+	_insp.custom_minimum_size = _insp.size
+	_insp_title.text = title.to_upper()
+	_insp_sub.visible = sub != ""
+	_insp_sub.text = sub
+	for ch in _insp_ic.get_children():
+		ch.queue_free()
+	var i := Ui.icon(ic, 20, col)
+	i.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_insp_ic.add_child(i)
+	_insp_ic.queue_redraw()
+	for ch in _insp_body.get_children():
+		_insp_body.remove_child(ch)
+		ch.queue_free()
+
+
+func _pol_show() -> void:
+	_insp.visible = true
+	_fit_insp.call_deferred()
+	get_viewport().update_mouse_cursor_state()
+
+
+func _build_pol() -> void:
+	var P := PolProd.of(sim)
+	if P.is_empty():
+		return
+	if _pol_panel.kind == "town":
+		_pol_town(int(_pol_panel.id), P)
+	else:
+		_pol_dep(int(_pol_panel.id), P)
+	_pol_show()
+
+
+## a town of the player's country: what stands in it, the stores of wood and stone, what can be built here
+func _pol_town(pid: int, P: Dictionary) -> void:
+	var tp: Dictionary = sim.PL[pid]
+	sel_p = pid
+	sel_c = int(tp.cid)
+	_pol_head(tp.name, "%s · %s" % [TYPE_N.get(tp.type, ""), sim.states[tp.cid].name], "factory", Ui.ACCENT)
+	var B := _insp_body
+	var S := Polity.of(sim, int(sim.CO.pol.me))
+	var chip := func(ic: String, t: String, v: String) -> Control:
+		var c := Ui.vbox(2, [Ui.hbox(5, [Ui.icon(ic, 12, Ui.MUTED), Ui.lbl(t)]), Ui.num(v, 15)])
+		c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		return c
+	var sp := PanelContainer.new()
+	sp.add_theme_stylebox_override("panel", Ui.box(Ui.GLASS_LO, Ui.LINE, 1, Vector4(12, 9, 12, 9)))
+	sp.add_child(Ui.hbox(10, [chip.call("coins", "Скарбниця", "$%s млрд" % Ui._f(S.treasury, 1)), chip.call("tree", "Деревина", Ui.grp(roundi(P.stock.wood))), chip.call("layers", "Камінь", Ui.grp(roundi(P.stock.stone)))]))
+	B.add_child(sp)
+	var here := PolProd.fac_at(sim, pid)
+	B.add_child(W._sect("Виробництва · %d / %d" % [here.size(), PolProd.PER_TOWN]))
+	if here.is_empty():
+		B.add_child(W._note("Тут поки нічого немає. Збудуйте виробництво нижче, а потім підключіть до нього родовище: клікніть на квадратик ресурсу на мапі.", Ui.FG2, 12))
+	for f in here:
+		var F: Dictionary = PolProd.FAC[f.k]
+		var cnt := {}   # the deposits joined, by resource: «камінь ×3»
+		for l in P.links:
+			if l.fac == f.id:
+				var rr: String = PolProd.dep(sim, int(l.dep)).r
+				cnt[rr] = int(cnt.get(rr, 0)) + 1
+		var ins := []
+		for rr in cnt:
+			ins.append(("%s ×%d" % [PolProd.RN[rr][0].to_lower(), cnt[rr]]) if cnt[rr] > 1 else PolProd.RN[rr][0].to_lower())
+		var made := []
+		for g in f.made:
+			made.append("%s %s" % [Ui._f(f.made[g], 1), (PolEcon.GOODS[g].n.to_lower() if PolEcon.GOODS.has(g) else ("деревини" if g == "wood" else "каменю"))])
+		var v := Ui.vbox(4, [Ui.hbox(8, [Ui.icon(F.ic, 16, Ui.ACCENT), W._b("%s · рівень %d" % [F.n, f.lvl], 13)]),
+			W._note(("Підключено: %s" % ", ".join(ins)) if ins.size() else "Не підключено: клікніть на родовище (%s) на мапі" % ", ".join(F.in.map(func(r): return PolProd.RN[r][0].to_lower())), Ui.FG2 if ins.size() else Ui.WARN, 12),
+			W._note(("За місяць: %s" % ", ".join(made)) if made.size() else "За місяць нічого не вироблено", Ui.GOOD if made.size() else Ui.MUTED, 12)])
+		var c := PolProd.upgrade_cost(f)
+		var fid: int = f.id
+		v.add_child(Ui.hbox(6, [W._btn("Покращити", "sm", "up", func(): acted.emit(PolProd.act_upgrade(sim, fid)), f.lvl < PolProd.MAX_LVL,
+			W._tip("Покращити", "$%.1f млрд, деревина %d, камінь %d" % [c[0], int(c[1]), int(c[2])])),
+			W._btn("Розібрати", "sm", "trash", func(): acted.emit(PolProd.act_demolish(sim, fid)))]))
+		var pc := PanelContainer.new()
+		pc.add_theme_stylebox_override("panel", Ui.box(Ui.GLASS_LO, Ui.LINE_HI, 1, Vector4(12, 10, 12, 10)))
+		pc.add_child(v)
+		B.add_child(pc)
+	B.add_child(W._sect("Побудувати"))
+	for k in PolProd.FAC_ORDER:
+		var F: Dictionary = PolProd.FAC[k]
+		var why := PolProd.build_check(sim, pid, k)
+		var kk: String = k
+		var cost := Ui.label("$%s млрд · деревина %d · камінь %d" % [Ui._f(F.cost, 1), int(F.wood), int(F.stone)], 11, Ui.FG2)
+		var txt := Ui.vbox(1, [W._b(F.n, 13, Ui.FG if why == "" else Ui.MUTED), W._note(F.d, Ui.MUTED, 11),
+			W._note("Сировина: %s" % ", ".join(F.in.map(func(r): return PolProd.RN[r][0].to_lower())), Ui.MUTED, 11), cost])
+		txt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var b := W._btn("", "sm", "plus", func(): acted.emit(PolProd.act_build(sim, pid, kk)), why == "", W._tip(F.n, why if why != "" else "Побудувати"))
+		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		B.add_child(Ui.hbox(10, [Ui.icon(F.ic, 16, Ui.ACCENT if why == "" else Ui.MUTED), txt, b]))
+	_clip_labels(B)
+
+
+## a deposit: what it is, how much is left, which plant it feeds, and the plants it could feed
+func _pol_dep(id: int, P: Dictionary) -> void:
+	var d: Variant = PolProd.dep(sim, id)
+	if d == null:
+		return
+	var rn: Array = PolProd.RN[d.r]
+	sel_c = int(d.cid)
+	sel_p = -1
+	_pol_head(rn[0], "Родовище · %s" % sim.states[d.cid].name, rn[1], Color(rn[2]))
+	var B := _insp_body
+	var size_n: String = ["", "мале", "середнє", "велике"][clampi(int(d.size), 1, 3)]
+	B.add_child(W._grid(2, [W._stat("Розмір", size_n, ""), W._stat("Запас", "%s од." % Ui.grp(roundi(d.left)), "")], 6))
+	if not PolProd.mine(sim, d):
+		B.add_child(W._note("Родовище на землі іншої держави: використати його можна, лише коли ця земля стане вашою.", Ui.FG2, 12))
+		_clip_labels(B)
+		return
+	if int(d.fac) >= 0:
+		var f: Variant = PolProd.fac(sim, int(d.fac))
+		B.add_child(W._sect("Підключено"))
+		if f != null:
+			B.add_child(W._note("%s у місті %s" % [PolProd.FAC[f.k].n, sim.PL[f.pid].name], Ui.GOOD, 13))
+		B.add_child(W._btn("Від'єднати", "sm", "close", func(): acted.emit(PolProd.act_unlink(sim, id))))
+		_clip_labels(B)
+		return
+	B.add_child(W._sect("Підключити до заводу"))
+	var fs: Array = P.facs.filter(func(f): return PolProd.FAC[f.k].in.has(d.r))
+	if fs.is_empty():
+		var who: Array = PolProd.FAC_ORDER.filter(func(k): return PolProd.FAC[k].in.has(d.r)).map(func(k): return PolProd.FAC[k].n)
+		B.add_child(W._note("Немає заводу, що переробляє цей ресурс. Побудуйте в місті своєї країни: %s." % ", ".join(who), Ui.WARN, 12))
+	for f in fs:
+		var path: Variant = PolProd.link_path(sim, d, f)
+		var fid: int = f.id
+		var txt := Ui.vbox(1, [W._b("%s · %s" % [PolProd.FAC[f.k].n, sim.PL[f.pid].name], 13), W._note(("дорогою ≈ %s км" % Ui.grp(roundi(path.len * sim.CO_DU * GameData.KM))) if path != null else "немає дороги", Ui.FG2 if path != null else Ui.BAD, 11)])
+		txt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var b := W._btn("Підключити", "sm", "road", func(): acted.emit(PolProd.act_link(sim, id, fid)), path != null and PolProd.link_check(sim, d, f) == "")
+		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		B.add_child(Ui.hbox(8, [txt, b]))
+	_clip_labels(B)
+
+
 # ====================================================================== the card of a country / settlement
 func show_country(k: int) -> void:
 	if sim.CO.has("pol"):   # «Держава»: the state's card in «Світ», not the logistics' inspector
@@ -1041,8 +1202,11 @@ func show_country(k: int) -> void:
 
 
 func show_place(pid: int) -> void:
-	if sim.CO.has("pol"):
-		_pol_card(int(sim.PL[pid].cid))
+	if sim.CO.has("pol"):   # a town of the player's country: its production; another's: the state's card
+		if int(sim.PL[pid].cid) == int(sim.CO.pol.me):
+			show_pol_town(pid)
+		else:
+			_pol_card(int(sim.PL[pid].cid))
 		return
 	sel_p = pid
 	sel_c = sim.PL[pid].cid
@@ -1057,6 +1221,7 @@ func _pol_card(cid: int) -> void:
 
 
 func close_insp() -> void:
+	_pol_panel = {}
 	sel_c = -1
 	sel_p = -1
 	_insp.visible = false
@@ -1068,7 +1233,9 @@ func insp_open() -> bool:
 
 
 func refresh() -> void:
-	if _insp.visible:
+	if _insp.visible and not _pol_panel.is_empty():
+		_build_pol()
+	elif _insp.visible:
 		_build_insp(true)
 	if _card.visible:
 		_build_card()
@@ -1082,6 +1249,9 @@ func _draw_insp_icon() -> void:
 
 func _build_insp(keep: bool = false) -> void:
 	if sel_c < 0:
+		return
+	if not _pol_panel.is_empty():
+		_build_pol()
 		return
 	_day = sim.day
 	var scroll := _insp_scroll.scroll_vertical

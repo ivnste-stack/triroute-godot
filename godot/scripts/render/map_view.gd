@@ -39,6 +39,7 @@ var fuel: FuelLayer             # the filling stations
 var arc_lo: ArcadeLayer         # «Аркада»: the routes, under the towns' names
 var arc_hi: ArcadeLayer         # «Аркада»: the towns' levels, the hubs, the vehicles
 var vehicles: VehicleLayer
+var deposits: DepositLayer      # «Держава»: the deposits, the lines to the plants, the plants
 var trade: TradeLayer           # «Держава»: the world's trade, dots along the roads, sea lanes and air
 ## the map as a ball (Globe): the board bent onto a sphere, the open sea round it, the air at its edge
 var _gboard: MeshInstance3D
@@ -132,6 +133,9 @@ func _ready() -> void:
 	net.camera = camera
 	net.towns = towns
 	cl.add_child(net)
+	deposits = DepositLayer.new()
+	deposits.camera = camera
+	cl.add_child(deposits)
 	trade = TradeLayer.new()
 	trade.camera = camera
 	cl.add_child(trade)
@@ -515,6 +519,12 @@ func focus(cid: int) -> void:
 
 
 ## edge_cps: the checkpoints on the edge of the part in play shown (the licence's borders; the arcade has none)
+## «Держава»: the natural zones of the land (PolProd.zone_bytes: a byte a triangle)
+func set_zones(data: PackedByteArray, sqw: int, sqh: int) -> void:
+	if data.size() == sqw * sqh * 2:
+		_mat.set_shader_parameter("tZ", ImageTexture.create_from_image(Image.create_from_data(sqw * 2, sqh, false, Image.FORMAT_R8, data)))
+
+
 ## «Держава»: the occupied and annexed triangles (PolWar.occ_bytes: a byte a triangle, two a lattice square)
 func set_occupation(data: PackedByteArray, sqw: int, sqh: int) -> void:
 	var any := false
@@ -650,6 +660,7 @@ func attach_session(session: GameSession) -> void:
 		L.session = session
 	vehicles.session = session
 	trade.session = session
+	deposits.session = session
 	net.session = session
 	fuel.session = session
 	_session = session
@@ -670,6 +681,7 @@ func detach_session() -> void:
 		L.queue_redraw()
 	vehicles.session = null
 	trade.session = null
+	deposits.session = null
 	net.session = null
 	fuel.session = null
 	net.queue_redraw()
@@ -713,6 +725,7 @@ func set_glint(on: bool) -> void:
 
 func set_mode(m: String) -> void:
 	mode = m
+	_mat.set_shader_parameter("zones_on", m == "res")
 	company_colors()
 	inc_base.mode = m
 	inc_top.mode = m
@@ -729,6 +742,11 @@ func company_colors() -> void:
 		"pol":
 			for c in world.states:
 				cols.append(Color(c.color))
+			set_colors(cols)
+			return
+		"res":   # «Держава», the natural resources: a dark land under the zones' colours
+			for c in world.states:
+				cols.append(Color(.27, .3, .33))
 			set_colors(cols)
 			return
 		"grid":

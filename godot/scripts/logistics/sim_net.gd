@@ -1866,6 +1866,7 @@ func co_month() -> void:
 	super.co_month()
 	if CO.has("pol"):   # «Держава»: the treaties and blocs, the plants and the market, then the countries move by their budgets
 		PolDip.month(self)
+		PolProd.month(self)   # the player's plants first: what they make goes to the market this month
 		PolEcon.month(self)
 		Polity.month(self)
 		PolWar.month(self)

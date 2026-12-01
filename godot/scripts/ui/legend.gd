@@ -49,7 +49,7 @@ func _build(folded: bool) -> void:
 		_box.remove_child(c)
 		c.queue_free()
 	var title: String = {"co": "Мережа " + String(sim.CO.get("name", "")), "grid": "Логістичні шляхи", "risk": "Ризики перевезень",
-		"pol": "Політична карта", "dem": "Світовий попит на доставку"}.get(mode, "")
+		"pol": "Політична карта", "dem": "Світовий попит на доставку", "res": "Природні ресурси"}.get(mode, "")
 	# folded: the title and the button side by side, nothing between; open: the button at the right edge
 	var head := Ui.hbox(10, [Ui.lbl(title)] if folded else [Ui.lbl(title), Ui.spacer()])
 	var fold := Button.new()
@@ -255,6 +255,14 @@ func _entries() -> Array:
 			out.append([{"t": "line", "c": Color("#0b1520"), "h": 2.0, "b": Color(1, 1, 1, .25)}, "Кордони держав"])
 			out.append_array(_lg_set())
 			out.append(["note", "%d держав" % sim.states.size()])
+		"res":
+			out.append([_sq(Color(.18, .52, .27)), "Ліс"])
+			out.append([_sq(Color(.72, .74, .77)), "Кам'яні породи"])
+			out.append([_sq(Color(.27, .3, .33)), "Без особливих ресурсів"])
+			out.append([_sq(Color(.78, .63, .25)), "Родючі ґрунти"])
+			out.append([_sq(Color(.05, .08, .11), Color("#e8a04a"), Vector2(10, 10), 1.5), "Родовище (колір — ресурс)"])
+			out.append([{"t": "line", "c": Color("#e8a04a"), "h": 2.0, "b": Color(0, 0, 0, .45)}, "Лінія від родовища до заводу"])
+			out.append(["note", "Клік на квадратик — родовище: підключіть його до заводу дорогою"])
 		"dem":
 			var nm := ["Низький", "Середній", "Високий", "Дуже високий"]
 			for i in 4:
