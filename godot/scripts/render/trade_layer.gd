@@ -6,12 +6,13 @@ extends Control
 ## a pair trades, the more dots; the colours are the modes' own (as the vehicles').
 
 const MAX_PAIRS := 36
-const SPEED := {"road": .55, "rail": .7, "sea": .45, "air": 1.4}   # world units a second
+const SPEED := {"road": 1.6, "rail": 2.2, "sea": 1.3, "air": 5.0}   # world units a game day: still on a pause, slow at ×1
 
 var camera: MapCamera
 var session: GameSession
 var _lanes: Array = []      # [{p: PackedVector2Array, cum: PackedFloat32Array, len, mode, n, phase}]
 var _key := ""
+var _vkey := ""
 
 
 func _ready() -> void:
@@ -35,7 +36,9 @@ func _process(_d: float) -> void:
 	if k != _key:
 		_key = k
 		_build()
-	if not _lanes.is_empty():
+	var vk := "%.5f|%s|%s" % [float(session.sim.day) + session.fraction(), camera.global_transform, size]
+	if not _lanes.is_empty() and vk != _vkey:
+		_vkey = vk
 		queue_redraw()
 
 
@@ -141,7 +144,7 @@ func _at(l: Dictionary, d: float) -> Vector2:
 func _draw() -> void:
 	if _lanes.is_empty() or not _on():
 		return
-	var now := Time.get_ticks_msec() / 1000.0
+	var now: float = float(session.sim.day) + session.fraction()   # the game's clock, not the wall's
 	var r := clampf(28.0 / camera.dist, 2.2, 4.5)
 	var edge := Color(.02, .05, .08, .85)
 	for l in _lanes:
@@ -150,7 +153,7 @@ func _draw() -> void:
 		for i in int(l.n):
 			var f := fposmod(now * SPEED[l.mode] / L + l.phase + float(i) / l.n, 1.0)
 			var q := _at(l, f * L)
-			var w := Vector3(q.x, .02 if l.mode != "air" else .3 * sin(f * PI), q.y)
+			var w := Vector3(q.x, 0.0 if l.mode != "air" else .3 * sin(f * PI), q.y)   # on the ground, as the roads and towns
 			if camera.behind(w):
 				continue
 			var sp: Vector2 = camera.proj(w)
