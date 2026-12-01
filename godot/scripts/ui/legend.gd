@@ -253,16 +253,22 @@ func _entries() -> Array:
 	match mode:
 		"pol":
 			out.append([{"t": "line", "c": Color("#0b1520"), "h": 2.0, "b": Color(1, 1, 1, .25)}, "Кордони держав"])
-			out.append_array(_lg_set())
+			if sim.CO.has("pol"):   # «Держава»: the player's own towns and roads, the deposits
+				out.append([_sq(Color("#5cc8f2"), Color("#071420"), Vector2(8, 8), 1.5), "Ваші міста"])
+				out.append([{"t": "line", "c": Color("#f4b453"), "h": 3.0, "b": Color(6 / 255.0, 12 / 255.0, 18 / 255.0, .6)}, "Ваші дороги"])
+				out.append([_sq(Color("#e8a04a"), Color.TRANSPARENT, Vector2(10, 10), 0.0), "Родовище (колір — ресурс)"])
+				out.append(["note", "Клік на свою землю — заснувати місто"])
+			else:
+				out.append_array(_lg_set())
 			out.append(["note", "%d держав" % sim.states.size()])
 		"res":
 			out.append([_sq(Color(.18, .52, .27)), "Ліс"])
 			out.append([_sq(Color(.72, .74, .77)), "Кам'яні породи"])
 			out.append([_sq(Color(.27, .3, .33)), "Без особливих ресурсів"])
 			out.append([_sq(Color(.78, .63, .25)), "Родючі ґрунти"])
-			out.append([_sq(Color(.05, .08, .11), Color("#e8a04a"), Vector2(10, 10), 1.5), "Родовище (колір — ресурс)"])
+			out.append([_sq(Color("#e8a04a"), Color.TRANSPARENT, Vector2(10, 10), 0.0), "Родовище (колір — ресурс)"])
 			out.append([{"t": "line", "c": Color("#e8a04a"), "h": 2.0, "b": Color(0, 0, 0, .45)}, "Лінія від родовища до заводу"])
-			out.append(["note", "Клік на квадратик — родовище: підключіть його до заводу дорогою"])
+			out.append(["note", "Клік на квадратик — родовище: прокладіть до нього дорогу й підключіть до заводу"])
 		"dem":
 			var nm := ["Низький", "Середній", "Високий", "Дуже високий"]
 			for i in 4:

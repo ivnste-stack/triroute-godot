@@ -314,37 +314,97 @@ func test_production_on_the_map() -> String:
 	for r in ["wood", "stone"]:
 		if not mine.any(func(d): return d.r == r):
 			return "the player has no %s to build with" % r
+	# a town on the player's land (not on the sea, not abroad), roads to a wood and a stone deposit
+	var S := Polity.of(sim, me)
+	S.treasury = 20.0
 	var cap := -1
 	for p in sim.PL:
 		if int(p.cid) == me and p.type == "cap":
 			cap = int(p.id)
-	if PolProd.act_build(sim, cap, "sawmill").tone != "good" or PolProd.act_build(sim, cap, "quarry").tone != "good":
-		return "no sawmill or quarry built"
-	var other := -1
-	for p in sim.PL:
-		if int(p.cid) != me:
-			other = int(p.id)
+	var n := PolProd.node_at(sim, sim.PL[cap].x, sim.PL[cap].z)
+	var tid := -1
+	for dn in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1)]:
+		var r := PolProd.act_found(sim, n + dn, "Перше")
+		if r.has("town"):
+			tid = int(r.town)
 			break
-	if PolProd.act_build(sim, other, "farm").tone == "good":
-		return "built in another country's town"
+	if tid < 0:
+		return "no town founded by the capital"
+	var sea := -1
+	for t in sim.world_d.sql.size():
+		if int(sim.world_d.sql[t]) < 0:
+			sea = t
+			break
+	var sp := PolProd.tri_pos(sim, sea)
+	if PolProd.act_found(sim, PolProd.node_at(sim, sp.x, sp.z), "Морське").has("town"):
+		return "a town founded at sea"
+	if PolProd.act_build(sim, tid, "sawmill").tone != "good" or PolProd.act_build(sim, tid, "quarry").tone != "good":
+		return "no sawmill or quarry built"
 	var saw: Dictionary = P.facs[0]
 	var qua: Dictionary = P.facs[1]
-	var wd: Dictionary = mine.filter(func(d): return d.r == "wood")[0]
-	var st: Dictionary = mine.filter(func(d): return d.r == "stone")[0]
+	var near := func(r: String) -> Array:
+		var ds: Array = mine.filter(func(d): return d.r == r)
+		ds.sort_custom(func(a, b): return Vector2(a.x - sim.PL[cap].x, a.z - sim.PL[cap].z).length() < Vector2(b.x - sim.PL[cap].x, b.z - sim.PL[cap].z).length())
+		return ds
+	var wd: Variant = null
+	for d in near.call("wood"):
+		if PolProd.act_link(sim, d.id, saw.id).tone == "good":
+			return "joined with no road"
+		if PolProd.act_road(sim, "d%d" % d.id, "t%d" % tid).tone == "good":
+			wd = d
+			break
+	var st: Variant = null
+	for d in near.call("stone"):
+		if PolProd.act_road(sim, "d%d" % d.id, "t%d" % tid).tone == "good":
+			st = d
+			break
+	if wd == null or st == null:
+		return "no road to a wood or a stone deposit"
 	if PolProd.act_link(sim, st.id, saw.id).tone == "good":
 		return "stone joined to a sawmill"
 	var r1 := PolProd.act_link(sim, wd.id, saw.id)
 	var r2 := PolProd.act_link(sim, st.id, qua.id)
 	if r1.tone != "good" or r2.tone != "good":
 		return "not joined: %s / %s" % [r1.d, r2.d]
+	# the line runs along the road itself
+	var road: Dictionary = P.roads[0]
+	var line: Dictionary = P.links[0]
+	if line.p.size() != road.p.size():
+		return "the line does not follow the road"
 	var w0: float = P.stock.wood
 	var s0: float = P.stock.stone
 	for i in 3:
 		sim.co_month()
 	if P.stock.wood <= w0 or P.stock.stone <= s0:
 		return "no wood or stone made (%.0f→%.0f, %.0f→%.0f)" % [w0, P.stock.wood, s0, P.stock.stone]
-	var line: Dictionary = P.links[0]
-	if line.p.size() < 4:
-		return "a line with no way"
 	print("       zones %s; the player's %d deposits; 3 months: wood %.0f→%.0f, stone %.0f→%.0f" % [str(zc), mine.size(), w0, P.stock.wood, s0, P.stock.stone])
+	return ""
+
+
+
+## from scratch: no plants and little money anywhere; the AI builds its economy and the world holds together
+func test_world_from_scratch() -> String:
+	if not ClassDB.class_exists("TRWorldGen"):
+		return "no native module"
+	var sim := _game(512)
+	PolEcon.blank_start(sim)
+	var ec: Dictionary = sim.CO.pol.ec
+	for c in ec.st:
+		if ec.st[c].ents.size() > 0:
+			return "a country starts with plants"
+	if PolProd.of(sim).towns.size() > 0 or PolProd.of(sim).roads.size() > 0:
+		return "the map starts with towns or roads"
+	for i in 24:
+		sim.co_month()
+	var ents := 0
+	var stab := 0.0
+	for c in ec.st:
+		ents += ec.st[c].ents.size()
+		stab += Polity.of(sim, int(c)).stab
+	stab /= ec.st.size()
+	if ents < ec.st.size() * 2:
+		return "the AI built only %d plants in 2 years" % ents
+	if stab < 30:
+		return "the world fell apart: stability %d" % stab
+	print("       from scratch, 2 years: %d AI plants, average stability %d" % [ents, stab])
 	return ""

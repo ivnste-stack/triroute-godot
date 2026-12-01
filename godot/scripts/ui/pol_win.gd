@@ -1128,11 +1128,12 @@ func production(body: VBoxContainer) -> void:
 	var mine: Array = P.deps.filter(func(d): return PolProd.mine(sim, d))
 	var linked: int = mine.filter(func(d): return int(d.fac) >= 0).size()
 	body.add_child(_stats([
+		_st("building", "Міст", str(P.towns.size()), "доріг: %d" % P.roads.size()),
 		_st("factory", "Виробництв", str(P.facs.size()), "у містах країни"),
 		_st("road", "Підключено родовищ", "%d з %d" % [linked, mine.size()], "лінії дорогою до заводів"),
 		_st("tree", "Деревина", Ui.grp(roundi(P.stock.wood)), "для будівництва"),
 		_st("layers", "Камінь", Ui.grp(roundi(P.stock.stone)), "для будівництва")]))
-	body.add_child(Ui.hint("Клікніть на місто своєї країни на мапі — там можна збудувати виробництво. Щоб воно запрацювало, клікніть на квадратик родовища й підключіть його дорогою до заводу. Деревину й камінь для будівництва дають лісопилка й каменоломня.", "info"))
+	body.add_child(Ui.hint("Клікніть на точку сітки на своїй землі — заснуйте місто. У місті будуються виробництва, від нього прокладаються дороги. Щоб завод запрацював, прокладіть дорогу до родовища й підключіть його. Деревину й камінь для будівництва дають лісопилка й каменоломня.", "info"))
 	# the plants
 	body.add_child(Windows._sect("Виробництва · %d" % P.facs.size()))
 	var rows := []
@@ -1148,11 +1149,11 @@ func production(body: VBoxContainer) -> void:
 		for g in f.made:
 			made += f.made[g]
 		var pid: int = f.pid
-		var nm := Ui.vbox(0, [Ui.hbox(6, [Ui.icon(F.ic, 14, Ui.ACCENT), Windows._b(F.n, 12)]), Ui.label(sim.PL[f.pid].name, 11, Ui.MUTED)])
+		var nm := Ui.vbox(0, [Ui.hbox(6, [Ui.icon(F.ic, 14, Ui.ACCENT), Windows._b(F.n, 12)]), Ui.label(PolProd.town(sim, f.pid).name, 11, Ui.MUTED)])
 		rows.append([nm, Ui.num(str(f.lvl), 12), Ui.hbox(4, ins) if ins.size() else Ui.label("не підключено", 11, Ui.WARN),
 			Ui.num(_q(made), 12, Ui.GOOD if made > 0 else Ui.MUTED),
-			Windows._btn("На мапі", "sm", "pin", func(): w.goto_place.emit(pid))])
-	body.add_child(Windows._table([["Виробництво", 0, false], ["Рівень", 50, true], ["Сировина", 110, false], ["За місяць", 80, true], ["", 110, false]], rows, "Виробництв ще немає: клікніть на місто своєї країни на мапі."))
+			Windows._btn("На мапі", "sm", "pin", func(): w.pol_town.emit(pid))])
+	body.add_child(Windows._table([["Виробництво", 0, false], ["Рівень", 50, true], ["Сировина", 110, false], ["За місяць", 80, true], ["", 110, false]], rows, "Виробництв ще немає: заснуйте місто на своїй землі й збудуйте в ньому."))
 	# the deposits of the country
 	body.add_child(Windows._sect("Родовища країни · %d" % mine.size()))
 	var dr := []
@@ -1161,5 +1162,5 @@ func production(body: VBoxContainer) -> void:
 		var rn: Array = PolProd.RN[d.r]
 		var f: Variant = PolProd.fac(sim, int(d.fac)) if int(d.fac) >= 0 else null
 		dr.append([Ui.hbox(6, [Ui.icon(rn[1], 14, Color(rn[2])), Ui.label(rn[0], 12, Ui.FG)]), Ui.label(["", "мале", "середнє", "велике"][clampi(int(d.size), 1, 3)], 11, Ui.FG2),
-			Ui.num(Ui.grp(roundi(d.left)), 12), Ui.label("%s · %s" % [PolProd.FAC[f.k].n, sim.PL[f.pid].name] if f != null else "—", 11, Ui.GOOD if f != null else Ui.MUTED)])
+			Ui.num(Ui.grp(roundi(d.left)), 12), Ui.label("%s · %s" % [PolProd.FAC[f.k].n, PolProd.town(sim, f.pid).name] if f != null else "—", 11, Ui.GOOD if f != null else Ui.MUTED)])
 	body.add_child(Windows._table([["Ресурс", 0, false], ["Розмір", 80, false], ["Запас", 80, true], ["Підключено до", 220, false]], dr))

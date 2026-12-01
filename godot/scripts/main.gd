@@ -812,23 +812,38 @@ func _on_world(w: Dictionary) -> void:
 						Polity.month(sim)
 						PolWar.month(sim)
 				_licence_view()
-			if _args.has("polprod"):   # test: a sawmill and a quarry by the capital, joined to their deposits
+			if _args.has("polprod"):   # test: a town by the old capital, roads to a wood and a stone deposit, a sawmill and a quarry joined
 				var sm := session.sim
 				var me := int(sm.CO.pol.me)
 				var P := PolProd.of(sm)
-				var cap := -1
+				var cap := 0
 				for p in sm.PL:
 					if int(p.cid) == me and p.type == "cap":
 						cap = int(p.id)
-				PolProd.act_build(sm, cap, "sawmill")
-				PolProd.act_build(sm, cap, "quarry")
-				for d in P.deps:
-					if d.cid == me and d.fac < 0 and (d.r == "wood" or d.r == "stone"):
-						PolProd.act_link(sm, d.id, P.facs[0 if d.r == "wood" else 1].id)
-				for i in 2:
-					PolProd.month(sm)
-				if _args.polprod == "town":
-					map_ui.show_pol_town(cap)
+				Polity.of(sm, me).treasury += 5.0
+				var n := PolProd.node_at(sm, sm.PL[cap].x, sm.PL[cap].z)
+				var tid := -1
+				for dn in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1), Vector2i(-1, 0)]:
+					var r := PolProd.act_found(sm, n + dn, sm.PL[cap].name)
+					if r.has("town"):
+						tid = int(r.town)
+						break
+				if tid >= 0:
+					PolProd.act_build(sm, tid, "sawmill")
+					PolProd.act_build(sm, tid, "quarry")
+					for rr in ["wood", "stone"]:
+						var ds: Array = P.deps.filter(func(d): return d.cid == me and d.r == rr)
+						ds.sort_custom(func(a, b): return Vector2(a.x - sm.PL[cap].x, a.z - sm.PL[cap].z).length() < Vector2(b.x - sm.PL[cap].x, b.z - sm.PL[cap].z).length())
+						for d in ds:
+							if PolProd.act_road(sm, "d%d" % d.id, "t%d" % tid).tone == "good":
+								PolProd.act_link(sm, d.id, P.facs[0 if rr == "wood" else 1].id)
+								break
+					for i in 2:
+						PolProd.month(sm)
+					if _args.polprod == "town":
+						map_ui.show_pol_town(tid)
+				if _args.polprod == "node":
+					map_ui.show_pol_node(n + Vector2i(4, 3))
 			if _args.has("poltech"):   # test: some technologies done, one under way
 				var Rt := PolTech.of(session.sim, int(session.sim.CO.pol.me))
 				for id in ["mech", "geo", "grid", "plants", "drill", "roads", "rail", "health"]:
@@ -1705,7 +1720,10 @@ func _licence_view() -> void:
 	var sim := session.sim
 	var cids := {}
 	var pol: bool = sim.CO.has("pol")
-	var off := {"hub": true, "v_road": true, "v_rail": true, "v_sea": true, "v_air": true, "mark": true, "fuel": true} if pol else {}
+	var off := {}   # «Держава»: no company, and none of the world's towns and ways — the player builds its own
+	if pol:
+		for k in ["hub", "v_road", "v_rail", "v_sea", "v_air", "mark", "fuel", "s_city", "s_town", "cp", "r2", "r3", "roads", "rail", "rails", "port", "air", "toll", "hban"]:
+			off[k] = true
 	if MapVis.off.size() != off.size():   # «Держава»: no company on the map
 		MapVis.off = off
 		MapVis.ver += 1
@@ -1807,6 +1825,14 @@ func _play(hq: int, auto_decisions: bool, loaded: bool = false) -> void:
 	wins.acted.connect(_on_act)
 	wins.open_win.connect(func(id): if hud.open_window != id: _toggle_window(id))
 	wins.goto_place.connect(_goto_place)
+	wins.pol_town.connect(func(id):
+		var t: Variant = PolProd.town(session.sim, id)
+		if t == null:
+			return
+		if win.visible:
+			_toggle_window("")
+		map_ui.show_pol_town(id)
+		map.camera.look_at_point(Vector2(t.x, t.z + .3), 5.0))
 	wins.select_job.connect(func(j): map_ui.select_job(j, true))
 	map_ui.attach(session, map)
 	map_ui.planner = planner

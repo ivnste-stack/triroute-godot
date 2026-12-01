@@ -175,6 +175,19 @@ static func init(sim: Variant) -> void:
 			E.stock[g] = demand(sim, S, E, g) * (1.0 + R.next())
 
 
+## «Держава» from scratch: no state has a plant yet and its treasury is small (the scale of the plants, the
+## transport and a couple of months of stocks stay as they were made); the AI builds its own from here, the
+## player on the map (PolProd)
+static func blank_start(sim: Variant) -> void:
+	var ec: Dictionary = sim.CO.pol.ec
+	for cid in ec.st:
+		ec.st[cid].ents = []
+		var S: Dictionary = Polity.of(sim, int(cid))
+		S.treasury = clampf(S.gdp * .015, .5, 3.0)
+		S.debt = 0.0
+	ec.blank = true
+
+
 ## a country's own use of a good in a month (households, building, transport)
 static func _need(S: Dictionary, g: String) -> float:   # with the army's fuel and food (PolWar sets S.arm)
 	return S.gdp * 1000.0 / 12.0 * USE.get(g, 0.0) / GOODS[g].p + float(S.get("arm", {}).get(g, 0.0))
@@ -387,8 +400,19 @@ static func month(sim: Variant) -> void:
 		short[cid] = sh
 		# what shortages and trade do to the country
 		var gm: float = S.gdp * 1000.0 / 12.0
-		S.ec_g = clampf(E.trade / gm * 8.0, -1.5, 1.5) - (sh.fuel + sh.energy) * 3.0 - sh.mach * 1.2   # Polity.month adds it
-		S.stab -= sh.food * 6.0 + sh.pharma * 3.0 + sh.energy * 2.0
+		# from scratch, people miss only what they have come to have: the weight of a shortage grows with the
+		# country's own industry (what it made against what it needs, by value)
+		var kk := 1.0
+		if ec.get("blank", false):
+			var mv := 0.0
+			var nv := 0.0
+			for g in ORDER:
+				mv += float(made[cid][g]) * GOODS[g].p
+				nv += _need(S, g) * GOODS[g].p
+			kk = clampf(mv / maxf(1.0, nv), 0.0, 1.0)
+			E.ind = kk
+		S.ec_g = clampf(E.trade / gm * 8.0, -1.5, 1.5) - ((sh.fuel + sh.energy) * 3.0 + sh.mach * 1.2) * kk   # Polity.month adds it
+		S.stab -= (sh.food * 6.0 + sh.pharma * 3.0 + sh.energy * 2.0) * kk
 		S.stab = clampf(S.stab, 3.0, 99.0)
 		var jobs := 0.0
 		for e in E.ents:
@@ -406,7 +430,7 @@ static func month(sim: Variant) -> void:
 				"Попит перевищує пропозицію: експортери не встигають за ним." if ch > 0 else "На ринку надлишок: виробники знижують ціни.")
 	var my: Dictionary = short.get(me, {})
 	for g in ["food", "fuel", "energy", "pharma"]:
-		if my.get(g, 0.0) > .15:
+		if my.get(g, 0.0) > .15 and float(ec.st[me].get("ind", 1.0)) > .3:   # (from scratch: once there is industry to miss)
 			PolEvents.feed(sim, "econ", "bad", GOODS[g].ic, "%s: дефіцит — %s бракує %d%%" % [sim.states[int(P.me)].name, GOODS[g].n.to_lower(), int(my[g] * 100)])
 
 
@@ -427,6 +451,29 @@ static func _ai(sim: Variant, cid: String) -> void:
 			ws = E.bal[g].short
 			worst = g
 	if worst == "":
+		return
+	var none := ""   # the worst shortage nothing in the country makes yet (and it could): first a plant of it
+	var nw := .08
+	for g in E.bal:
+		var sh_: float = E.bal[g].get("short", 0.0)
+		if sh_ > nw and not E.ents.any(func(e): return ENT[e.t].out == g):
+			for t in ENT:
+				var rw: Variant = GOODS[ENT[t].out].get("raw")
+				if ENT[t].out == g and (rw == null or S.dep[Polity._ri(rw)] > 0):
+					nw = sh_
+					none = g
+					break
+	if none != "":
+		worst = none
+	if not E.ents.any(func(e): return ENT[e.t].out == worst):   # nothing makes it yet: a first plant of it
+		for t in ENT:
+			var raw: Variant = GOODS[ENT[t].out].get("raw")
+			if ENT[t].out == worst and (raw == null or S.dep[Polity._ri(raw)] > 0):
+				var c := build_cost(t)
+				if S.treasury > c * 1.1:
+					S.treasury -= c
+					E.ents.append({"t": t, "lvl": 1, "wear": 0.0, "stock": 0.0, "made": 0.0, "profit": 0.0})
+				return
 		return
 	for e in E.ents:
 		if ENT[e.t].out == worst and e.lvl < 10:

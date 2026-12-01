@@ -239,6 +239,11 @@ func _hover() -> void:
 	if no_hover or _over_ui() or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or not visible:
 		_show_tip("", null, mp)
 		return
+	if sim.CO.has("pol"):   # «Держава»: none of the logistics' cards (the world's towns are not on its map)
+		var dh: Variant = map.deposits.hit(mp) if map.deposits != null else null
+		Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if dh != null else Input.CURSOR_ARROW)
+		_show_tip("", null, mp)
+		return
 	# incidents on the map
 	var best: Variant = null
 	var bd := 1e9
@@ -512,6 +517,19 @@ func _on_click(mp: Vector2) -> void:
 			else:
 				show_pol_town(int(dh.pid))
 			return
+		# the player's own land: a lattice node for a new town; another country's: its card
+		var wp: Variant = map.camera.pick_plane(mp)
+		if wp == null:
+			return
+		if PolProd.my_land(sim, wp.x, wp.y):
+			show_pol_node(PolProd.node_at(sim, wp.x, wp.y))
+			return
+		var kk: int = map.state_at(wp)
+		if kk >= 0:
+			_pol_card(kk)
+		else:
+			close_insp()
+		return
 	# a vehicle
 	# where the vehicles are now, not where they were drawn the frame before: at a high speed a moving
 	# one is a few pixels further on and the click would miss it
@@ -1084,19 +1102,62 @@ func _build_pol() -> void:
 	var P := PolProd.of(sim)
 	if P.is_empty():
 		return
+	map.deposits.pick = _pol_panel.n if _pol_panel.kind == "node" else null
 	if _pol_panel.kind == "town":
 		_pol_town(int(_pol_panel.id), P)
+	elif _pol_panel.kind == "node":
+		_pol_node(_pol_panel.n, P)
 	else:
 		_pol_dep(int(_pol_panel.id), P)
 	_pol_show()
 
 
+func show_pol_node(n: Vector2i) -> void:
+	_pol_panel = {"kind": "node", "n": n, "name": PolProd.random_name(sim, _rng)}
+	_build_pol()
+
+
+
+
+## a point of the lattice on the player's land: a new town here, its name typed or drawn from the world's names
+func _pol_node(n: Vector2i, P: Dictionary) -> void:
+	sel_c = int(sim.CO.pol.me)
+	sel_p = -1
+	_pol_head("Нове місто", "Точка на сітці · %s" % sim.states[sim.CO.pol.me].name, "building", Ui.ACCENT)
+	var B := _insp_body
+	var why := PolProd.found_check(sim, n)
+	B.add_child(W._note("Місто — основа всього: у ньому будуються виробництва, від нього прокладаються дороги до родовищ та інших міст.", Ui.FG2, 12))
+	B.add_child(W._sect("Назва"))
+	var e := LineEdit.new()
+	e.text = String(_pol_panel.name)
+	e.text_changed.connect(func(x): _pol_panel.name = x)
+	e.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var dice := W._btn("", "sm", "dice", func():
+		_pol_panel.name = PolProd.random_name(sim, _rng)
+		_build_pol(), true, W._tip("Випадкова назва", "З бази назв світу"))
+	B.add_child(Ui.hbox(6, [e, dice]))
+	B.add_child(W._note("Вартість: $%.1f млрд зі скарбниці (зараз $%s млрд)" % [PolProd.TOWN_COST, Ui._f(Polity.of(sim, int(sim.CO.pol.me)).treasury, 1)], Ui.FG2, 12))
+	if why != "":
+		B.add_child(W._note(why, Ui.WARN, 12))
+	var b := W._btn("Заснувати місто", "pri", "flag", func():
+		var r := PolProd.act_found(sim, n, String(_pol_panel.name))
+		acted.emit(r)
+		if r.has("town"):
+			show_pol_town(int(r.town)), why == "")
+	b.size_flags_horizontal = Control.SIZE_FILL
+	B.add_child(b)
+	_clip_labels(B)
+
+
 ## a town of the player's country: what stands in it, the stores of wood and stone, what can be built here
 func _pol_town(pid: int, P: Dictionary) -> void:
-	var tp: Dictionary = sim.PL[pid]
-	sel_p = pid
+	var tp: Variant = PolProd.town(sim, pid)
+	if tp == null:
+		close_insp()
+		return
+	sel_p = -1
 	sel_c = int(tp.cid)
-	_pol_head(tp.name, "%s · %s" % [TYPE_N.get(tp.type, ""), sim.states[tp.cid].name], "factory", Ui.ACCENT)
+	_pol_head(tp.name, "Місто · %s" % sim.states[tp.cid].name, "building", Ui.ACCENT)
 	var B := _insp_body
 	var S := Polity.of(sim, int(sim.CO.pol.me))
 	var chip := func(ic: String, t: String, v: String) -> Control:
@@ -1125,7 +1186,7 @@ func _pol_town(pid: int, P: Dictionary) -> void:
 		for g in f.made:
 			made.append("%s %s" % [Ui._f(f.made[g], 1), (PolEcon.GOODS[g].n.to_lower() if PolEcon.GOODS.has(g) else ("деревини" if g == "wood" else "каменю"))])
 		var v := Ui.vbox(4, [Ui.hbox(8, [Ui.icon(F.ic, 16, Ui.ACCENT), W._b("%s · рівень %d" % [F.n, f.lvl], 13)]),
-			W._note(("Підключено: %s" % ", ".join(ins)) if ins.size() else "Не підключено: клікніть на родовище (%s) на мапі" % ", ".join(F.in.map(func(r): return PolProd.RN[r][0].to_lower())), Ui.FG2 if ins.size() else Ui.WARN, 12),
+			W._note(("Підключено: %s" % ", ".join(ins)) if ins.size() else "Не підключено: прокладіть дорогу до родовища (%s) і підключіть його" % ", ".join(F.in.map(func(r): return PolProd.RN[r][0].to_lower())), Ui.FG2 if ins.size() else Ui.WARN, 12),
 			W._note(("За місяць: %s" % ", ".join(made)) if made.size() else "За місяць нічого не вироблено", Ui.GOOD if made.size() else Ui.MUTED, 12)])
 		var c := PolProd.upgrade_cost(f)
 		var fid: int = f.id
@@ -1136,6 +1197,21 @@ func _pol_town(pid: int, P: Dictionary) -> void:
 		pc.add_theme_stylebox_override("panel", Ui.box(Ui.GLASS_LO, Ui.LINE_HI, 1, Vector4(12, 10, 12, 10)))
 		pc.add_child(v)
 		B.add_child(pc)
+	# the roads: from here to the other towns and to the deposits near
+	B.add_child(W._sect("Дороги"))
+	var key := "t%d" % pid
+	var cands := []
+	for t in P.towns:
+		if t.id != pid:
+			cands.append(["t%d" % t.id, String(t.name), "building", Ui.ACCENT, Vector2(t.x - tp.x, t.z - tp.z).length()])
+	for d in P.deps:
+		if PolProd.mine(sim, d):
+			cands.append(["d%d" % d.id, PolProd.RN[d.r][0], PolProd.RN[d.r][1], Color(PolProd.RN[d.r][2]), Vector2(d.x - tp.x, d.z - tp.z).length()])
+	cands.sort_custom(func(a, b): return a[4] < b[4])
+	if cands.is_empty():
+		B.add_child(W._note("Поруч немає ні міст, ні родовищ вашої країни.", Ui.MUTED, 12))
+	for c in cands.slice(0, 8):
+		B.add_child(_road_row(key, c))
 	B.add_child(W._sect("Побудувати"))
 	for k in PolProd.FAC_ORDER:
 		var F: Dictionary = PolProd.FAC[k]
@@ -1171,24 +1247,56 @@ func _pol_dep(id: int, P: Dictionary) -> void:
 		var f: Variant = PolProd.fac(sim, int(d.fac))
 		B.add_child(W._sect("Підключено"))
 		if f != null:
-			B.add_child(W._note("%s у місті %s" % [PolProd.FAC[f.k].n, sim.PL[f.pid].name], Ui.GOOD, 13))
+			B.add_child(W._note("%s у місті %s" % [PolProd.FAC[f.k].n, PolProd.town(sim, f.pid).name], Ui.GOOD, 13))
 		B.add_child(W._btn("Від'єднати", "sm", "close", func(): acted.emit(PolProd.act_unlink(sim, id))))
 		_clip_labels(B)
 		return
+	# the roads from it: to the player's towns, nearest first
+	B.add_child(W._sect("Дороги"))
+	var key := "d%d" % id
+	var ts: Array = P.towns.map(func(t): return ["t%d" % t.id, String(t.name), "building", Ui.ACCENT, Vector2(t.x - d.x, t.z - d.z).length()])
+	ts.sort_custom(func(a, b): return a[4] < b[4])
+	if ts.is_empty():
+		B.add_child(W._note("Спершу заснуйте місто: клікніть на точку сітки на своїй землі.", Ui.WARN, 12))
+	for c in ts.slice(0, 6):
+		B.add_child(_road_row(key, c))
 	B.add_child(W._sect("Підключити до заводу"))
 	var fs: Array = P.facs.filter(func(f): return PolProd.FAC[f.k].in.has(d.r))
 	if fs.is_empty():
 		var who: Array = PolProd.FAC_ORDER.filter(func(k): return PolProd.FAC[k].in.has(d.r)).map(func(k): return PolProd.FAC[k].n)
-		B.add_child(W._note("Немає заводу, що переробляє цей ресурс. Побудуйте в місті своєї країни: %s." % ", ".join(who), Ui.WARN, 12))
+		B.add_child(W._note("Немає заводу, що переробляє цей ресурс. Побудуйте в своєму місті: %s." % ", ".join(who), Ui.WARN, 12))
 	for f in fs:
 		var path: Variant = PolProd.link_path(sim, d, f)
 		var fid: int = f.id
-		var txt := Ui.vbox(1, [W._b("%s · %s" % [PolProd.FAC[f.k].n, sim.PL[f.pid].name], 13), W._note(("дорогою ≈ %s км" % Ui.grp(roundi(path.len * sim.CO_DU * GameData.KM))) if path != null else "немає дороги", Ui.FG2 if path != null else Ui.BAD, 11)])
+		var tn: String = PolProd.town(sim, f.pid).name
+		var txt := Ui.vbox(1, [W._b("%s · %s" % [PolProd.FAC[f.k].n, tn], 13), W._note(("дорогами ≈ %s км" % Ui.grp(roundi(path.len * sim.CO_DU * GameData.KM))) if path != null else "немає дороги до міста %s" % tn, Ui.FG2 if path != null else Ui.BAD, 11)])
 		txt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var b := W._btn("Підключити", "sm", "road", func(): acted.emit(PolProd.act_link(sim, id, fid)), path != null and PolProd.link_check(sim, d, f) == "")
 		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		B.add_child(Ui.hbox(8, [txt, b]))
 	_clip_labels(B)
+
+
+## a road from a node to another: its name, the length and the price, or that it is there already
+func _road_row(from: String, c: Array) -> Control:
+	var to: String = c[0]
+	var nm := Ui.label(c[1], 13, Ui.FG)
+	nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var row := Ui.hbox(8, [Ui.icon(c[2], 15, c[3]), nm])
+	if PolProd.has_road(sim, from, to):
+		row.add_child(Ui.pill("дорога є", "good", "check"))
+		return row
+	var r: Variant = PolProd.road_way(sim, from, to)
+	if r == null or r.has("err"):
+		var x := Ui.label("не проїхати", 11, Ui.MUTED)
+		x.tooltip_text = r.err if r != null else ""
+		x.mouse_filter = Control.MOUSE_FILTER_PASS
+		row.add_child(x)
+		return row
+	row.add_child(Ui.label("%s км" % Ui.grp(roundi(r.len * sim.CO_DU * GameData.KM)), 11, Ui.FG2))
+	row.add_child(W._btn("$%.2f млрд" % r.cost, "sm", "road", func(): acted.emit(PolProd.act_road(sim, from, to)),
+		Polity.of(sim, int(sim.CO.pol.me)).treasury >= r.cost, W._tip("Прокласти дорогу", "%s — %s" % [PolProd.node_of(sim, from).name, c[1]])))
+	return row
 
 
 # ====================================================================== the card of a country / settlement
@@ -1222,6 +1330,8 @@ func _pol_card(cid: int) -> void:
 
 func close_insp() -> void:
 	_pol_panel = {}
+	if map != null and map.deposits != null:
+		map.deposits.pick = null
 	sel_c = -1
 	sel_p = -1
 	_insp.visible = false
