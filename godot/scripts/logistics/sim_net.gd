@@ -1748,6 +1748,8 @@ func _auto0(st: Dictionary) -> void:
 
 func co_day_begin() -> Dictionary:
 	var st := super.co_day_begin()
+	if CO.has("pol"):   # «Держава»: the player's settlements live by the day
+		PolProd.day(self)
 	if alt() and not over:
 		net_day()
 	return st
@@ -1866,7 +1868,6 @@ func co_month() -> void:
 	super.co_month()
 	if CO.has("pol"):   # «Держава»: the treaties and blocs, the plants and the market, then the countries move by their budgets
 		PolDip.month(self)
-		PolProd.month(self)   # the player's plants first: what they make goes to the market this month
 		PolEcon.month(self)
 		Polity.month(self)
 		PolWar.month(self)

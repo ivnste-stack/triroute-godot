@@ -121,7 +121,7 @@ func build(id: String, body: VBoxContainer, slice := false) -> void:
 		"polAlly": PolWin.new(self).alliances(body)
 		"polArmy": PolWin.new(self).army(body)
 		"polWar": PolWin.new(self).wars(body)
-		"polTech": PolWin.new(self).tech(body)
+		"polTech": PolWin.new(self).tree(body)
 		"polNews": PolWin.new(self).news(body)
 		"polProd": PolWin.new(self).production(body)
 	sim.plan_batch(false)

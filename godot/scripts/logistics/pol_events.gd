@@ -52,6 +52,8 @@ static func month(sim: Variant) -> void:
 	var G := Polity.geo(sim)
 	for cid in P.st:
 		var c := int(cid)
+		if c == me:   # the player's country lives its own life, from nothing (PolProd)
+			continue
 		var S: Dictionary = P.st[cid]
 		var nm: String = sim.states[c].name
 		var E: Dictionary = P.ec.st.get(str(cid), {}) if P.has("ec") else {}

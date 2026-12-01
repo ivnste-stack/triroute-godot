@@ -21,12 +21,182 @@ static func _bn(x: float) -> String:   # billions of dollars
 
 
 # ====================================================================== the player's country
+static var tree_open := false   # the tree of development beside the window «Держава»
+static var tree_era := 0        # the era shown in it (0: the current one)
+
+
 func state(body: VBoxContainer) -> void:
 	var cid: int = int(sim.CO.pol.me)
-	body.add_child(_head(cid))
-	_card(body, cid)
-	body.add_child(Windows._sect("Державний бюджет"))
-	body.add_child(_budget(cid))
+	var P := PolProd.of(sim)
+	var T := PolTech.st(sim)
+	var era: int = int(T.era)
+	var st: Dictionary = sim.states[cid]
+	var fl := Flags.rect(st, 54, 36)
+	fl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var nm := Ui.vbox(2, [Windows._b(st.name, 17), Ui.label("Епоха %s · %s" % [PolTech.ERA_R[era - 1], PolTech.ERA_N[era - 1]], 13, Ui.FG2)])
+	nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var tb := Windows._btn("Закрити дерево" if tree_open else "Дерево розвитку", "sm" if tree_open else "pri", "atom", func():
+		tree_open = not tree_open
+		w._do({}))
+	tb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	body.add_child(Ui.hbox(12, [fl, nm, tb]))
+	var pop := PolProd.population(sim)
+	var house := 0.0
+	for t in P.towns:
+		house += PolProd.housing(sim, t)
+	var org := PolProd.org_cap(sim)
+	body.add_child(_stats([
+		_st("users", "Населення", Ui.grp(roundi(pop)), "мета епохи: %s" % Ui.grp(PolTech.ERA_GOAL[era - 1])),
+		_st("house", "Житло", Ui.grp(roundi(house)), "місць у поселеннях", Windows._tip("Житло", "Поселення росте, поки є де жити: будуйте хати й нові поселення."), "bad" if P.get("blocked", "") == "house" else ""),
+		_st("gavel", "Організованість", Ui.grp(roundi(org)), "скільки людей утримує лад", Windows._tip("Організованість", "Більше людей, ніж може втримати устрій, не буде: розвивайте лінію «Устрій»."), "bad" if P.get("blocked", "") == "org" else ""),
+		_st("atom", "Очки розвитку", Ui.grp(roundi(float(T.pts))), "+%s на місяць" % Ui.grp(roundi(PolTech.points(sim, cid))))]))
+	if P.get("blocked", "") == "house":
+		body.add_child(Ui.hint("Людям ніде жити: збудуйте хати в поселенні або заснуйте нове.", "house", Ui.WARN))
+	elif P.get("blocked", "") == "org":
+		body.add_child(Ui.hint("Народ не втримати в ладу: відкрийте наступний ромб лінії «Устрій» у дереві розвитку.", "gavel", Ui.WARN))
+	if int(P.get("hunger", 0)) > 0:
+		body.add_child(Ui.hint("Голод: їжі не вистачає. Збудуйте збиральників або поле й підключіть до нього родючі ґрунти.", "alert", Ui.BAD))
+	# the stores
+	var fw: Dictionary = P.get("flow", {})
+	var rows := []
+	for r in ["food", "wood", "stone"]:
+		var f: float = float(fw.get(r, 0.0)) * 30.0
+		rows.append([{"food": "wheat", "wood": "tree", "stone": "layers"}[r], {"food": "Їжа", "wood": "Деревина", "stone": "Камінь"}[r],
+			"%s  (%s%s/міс)" % [Ui.grp(roundi(float(P.stock.get(r, 0.0)))), "+" if f >= 0 else "−", Ui.grp(roundi(absf(f)))], Ui.GOOD if f > 0 else (Ui.BAD if f < 0 else Ui.FG)])
+	# the next era
+	var goal: int = PolTech.ERA_GOAL[era - 1]
+	var ln := PolTech.line_done(sim, era)
+	var adv := Ui.vbox(8)
+	adv.add_child(Ui.hbox(8, [Ui.icon("star", 14, Ui.ACCENT), Ui.lbl("Шлях до епохи %s" % PolTech.ERA_R[mini(era, 2)], Ui.FG2)]))
+	adv.add_child(_check_row(ln, "Повністю відкрита хоча б одна лінія розвитку"))
+	adv.add_child(_check_row(pop >= goal, "Населення %s з %s" % [Ui.grp(roundi(pop)), Ui.grp(goal)]))
+	if era < PolTech.ERA_R.size():
+		var ab := Windows._btn("Перейти до епохи %s" % PolTech.ERA_R[era], "pri", "star", func(): w._do(PolTech.act_advance(sim)), PolTech.advance_why(sim) == "")
+		ab.size_flags_horizontal = Control.SIZE_FILL
+		adv.add_child(ab)
+	body.add_child(Windows._grid(2, [_list("Запаси", "box", rows), Windows._blk(adv)]))
+	# the settlements
+	body.add_child(Windows._sect("Поселення · %d" % P.towns.size()))
+	var tr := []
+	for t in P.towns:
+		var tid: int = t.id
+		tr.append([Ui.hbox(6, [Ui.icon("house", 14, Ui.ACCENT), Windows._b(t.name, 12)]), Ui.num("%s / %s" % [Ui.grp(roundi(t.pop)), Ui.grp(roundi(PolProd.housing(sim, t)))], 12),
+			Ui.num(str(PolProd.fac_at(sim, tid).size()), 12), Windows._btn("На мапі", "sm", "pin", func(): w.pol_town.emit(tid))])
+	body.add_child(Windows._table([["Поселення", 0, false], ["Люди / житло", 120, true], ["Будівель", 80, true], ["", 110, false]], tr))
+
+
+func _check_row(ok: bool, text: String) -> Control:
+	var l := Ui.label(text, 12, Ui.FG if ok else Ui.FG2)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return Ui.hbox(8, [Ui.icon("check" if ok else "close", 14, Ui.GOOD if ok else Ui.MUTED), l])
+
+
+## the tree of development: the eras as tabs, the lines of the shown era as rows of diamonds
+func tree(body: VBoxContainer) -> void:
+	var T := PolTech.st(sim)
+	var era: int = int(T.era)
+	var show: int = tree_era if tree_era > 0 else era
+	var tabs := Ui.hbox(6)
+	for e in PolTech.ERA_R.size():
+		var ee: int = e + 1
+		var b := Windows._btn(PolTech.ERA_R[e], "pri sm" if show == ee else "sm", "lock" if ee > era else "", func():
+			tree_era = ee
+			w._do({}), true, Windows._tip("Епоха %s" % PolTech.ERA_R[e], PolTech.ERA_N[e] if ee <= era else "%s · ще закрита" % PolTech.ERA_N[e]))
+		b.custom_minimum_size.x = 64
+		tabs.add_child(b)
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tabs.add_child(sp)
+	tabs.add_child(Ui.num("%s очок" % Ui.grp(roundi(float(T.pts))), 15, Ui.ACCENT))
+	body.add_child(tabs)
+	body.add_child(Ui.label(("Епоха %s · %s" if show <= era else "Епоха %s · %s — відкриється, коли буде пройдено попередню") % [PolTech.ERA_R[show - 1], PolTech.ERA_N[show - 1]], 13, Ui.FG2))
+	for L in PolTech.LINES[show - 1]:
+		var all_: bool = L.nodes.all(func(n): return PolTech.has(sim, n.id))
+		var head := Ui.hbox(8, [Ui.icon(L.ic, 15, Ui.GOOD if all_ else Ui.ACCENT), Windows._b(L.n, 14)])
+		if all_:
+			head.add_child(Ui.pill("лінію пройдено", "good", "check"))
+		body.add_child(head)
+		body.add_child(_tree_row(L))
+	body.add_child(Ui.hint("Наведіть на ромб — що він дає і скільки коштує. Клік по відкритому — відкрити. Щоб перейти до наступної епохи, пройдіть повністю хоча б одну лінію й виростіть населення до мети епохи.", "info"))
+
+
+func _tree_row(L: Dictionary) -> Control:
+	var ids: Array = L.nodes.map(func(n): return n.id)
+	var row := Control.new()
+	row.custom_minimum_size.y = 104
+	var hb := HBoxContainer.new()
+	hb.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hb.add_theme_constant_override("separation", 0)
+	row.add_child(hb)
+	var dias := []
+	for id in ids:
+		var cell := Ui.vbox(6)
+		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var d := _diamond(id)
+		d.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		cell.add_child(d)
+		dias.append(d)
+		var cap := Ui.label(PolTech.node(id).n, 11, Ui.FG if PolTech.has(sim, id) or PolTech.available(sim, 0, id) else Ui.MUTED)
+		cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		cap.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		cap.custom_minimum_size.x = 76
+		cell.add_child(cap)
+		hb.add_child(cell)
+	row.draw.connect(func():
+		for i in dias.size() - 1:
+			var a: Control = dias[i]
+			var b: Control = dias[i + 1]
+			var pa := a.get_global_rect().get_center() - row.get_global_rect().position
+			var pb := b.get_global_rect().get_center() - row.get_global_rect().position
+			var r := a.size.x / 2.0
+			var on: bool = PolTech.has(sim, ids[i])
+			var col := Ui.GOOD if on and PolTech.has(sim, ids[i + 1]) else (Ui.ACCENT if on else Ui.LINE_HI)
+			row.draw_line(pa + Vector2(r, 0), pb - Vector2(r, 0), col, 2.0 if on else 1.5, true))
+	hb.sort_children.connect(func(): row.queue_redraw())
+	return row
+
+
+func _diamond(id: String) -> Control:
+	var n := PolTech.node(id)
+	var done := PolTech.has(sim, id)
+	var open := PolTech.available(sim, 0, id)
+	var why := PolTech.why_not(sim, id)
+	var can: bool = why == ""
+	var d := Control.new()
+	d.custom_minimum_size = Vector2(56, 56)
+	d.mouse_filter = Control.MOUSE_FILTER_STOP
+	var lines := [PolTech.effects(id).replace(" · ", "\n"), "Ціна: %s" % PolTech.cost_text(id)]
+	lines.append("Відкрито" if done else ("Клік — відкрити" if can else why))
+	d.tooltip_text = Windows._tip(n.n, "\n".join(lines))
+	if can:
+		d.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		d.gui_input.connect(func(e): if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+			w._do(PolTech.act_research(sim, id)))
+	var hover := [false]
+	d.mouse_entered.connect(func():
+		hover[0] = true
+		d.queue_redraw())
+	d.mouse_exited.connect(func():
+		hover[0] = false
+		d.queue_redraw())
+	var edge := Ui.GOOD if done else (Ui.ACCENT if can else (Ui.LINE_HI if open else Ui.LINE))
+	var fill := Color(Ui.GOOD, .16) if done else (Color(Ui.ACCENT, .14) if can else (Color(1, 1, 1, .05) if open else Color(0, 0, 0, .3)))
+	var icol := Ui.GOOD if done else (Ui.ACCENT if can else (Ui.FG if open else Ui.MUTED))
+	d.draw.connect(func():
+		var c := d.size / 2.0
+		var r := minf(d.size.x, d.size.y) / 2.0 - 2.0
+		var poly := PackedVector2Array([c + Vector2(0, -r), c + Vector2(r, 0), c + Vector2(0, r), c + Vector2(-r, 0)])
+		var f: Color = fill
+		if hover[0] and (can or done):
+			f = Color(f, f.a + .1)
+		d.draw_colored_polygon(poly, f)
+		var loop := poly.duplicate()
+		loop.append(poly[0])
+		d.draw_polyline(loop, edge, 2.0 if hover[0] or can else 1.5, true)
+		var sz := 22.0
+		d.draw_texture_rect(Icons.tex(String(n.ic), icol, sz, 1.7), Rect2(c - Vector2(sz, sz) / 2.0, Vector2(sz, sz)), false))
+	return d
 
 
 func _head(cid: int) -> Control:
@@ -951,131 +1121,6 @@ func _wrap(text: String, size: int, col: Color) -> Label:
 	return l
 
 
-func tech(body: VBoxContainer) -> void:
-	var me: int = int(sim.CO.pol.me)
-	var R := PolTech.of(sim, me)
-	var S := Polity.of(sim, me)
-	var pts := PolTech.points(sim, me)
-	var cur: String = R.cur
-	var eta := "—"
-	if cur != "":
-		eta = "≈ %d міс." % int(ceil(maxf(0.0, PolTech.T[cur].cost - R.prog) / maxf(.1, pts)))
-	body.add_child(_stats([
-		_st("atom", "Очки досліджень", "%.1f" % pts, "на місяць", Windows._tip("Очки досліджень", "Від видатків на освіту й науку, технологічного рівня, договорів про наукову співпрацю й наукового альянсу.")),
-		_st("bulb", "Досліджується", PolTech.T[cur].n if cur != "" else "нічого", eta, "", "" if cur != "" else "bad"),
-		_st("check", "Досліджено", "%d з %d" % [R.done.size(), PolTech.T.size()], ""),
-		_st("cpu", "Технологічний рівень", "%d" % int(S.tech), "кожна технологія +2")]))
-	if cur != "":
-		var c: Dictionary = PolTech.T[cur]
-		body.add_child(Windows._blk(Ui.vbox(6, [Ui.hbox(8, [Ui.icon(PolTech.BR[c.br][1], 16, Ui.ACCENT), Windows._b(c.n, 14)]),
-			Windows._meter(minf(1.0, R.prog / c.cost)), Ui.label("%d / %d очок · %s" % [int(R.prog), int(c.cost), PolTech.effects(cur)], 12, Ui.FG2)]), Ui.ACCENT))
-	else:
-		body.add_child(Ui.hint("Оберіть технологію: очки без дослідження накопичуються лише до 60.", "atom", Ui.WARN))
-	for br in PolTech.BR_ORDER:
-		body.add_child(Windows._sect(PolTech.BR[br][0]))
-		body.add_child(_tech_row(br, R))
-	body.add_child(Ui.hint("Наведіть на ромб — що дає технологія й що для неї потрібно. Клік по відкритій — почати дослідження.", "info"))
-
-
-## a branch: its five technologies as diamonds on a line, the done part of the line lit
-func _tech_row(br: String, R: Dictionary) -> Control:
-	var ids := PolTech.T.keys().filter(func(id): return PolTech.T[id].br == br)
-	ids.sort_custom(func(a, b): return PolTech.T[a].tier < PolTech.T[b].tier)
-	var row := Control.new()
-	row.custom_minimum_size.y = 112
-	var hb := HBoxContainer.new()
-	hb.set_anchors_preset(Control.PRESET_FULL_RECT)
-	hb.add_theme_constant_override("separation", 0)
-	row.add_child(hb)
-	var dias := []
-	for id in ids:
-		var cell := Ui.vbox(6)
-		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		cell.alignment = BoxContainer.ALIGNMENT_BEGIN
-		var d := _diamond(id, R)
-		d.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		cell.add_child(d)
-		dias.append(d)
-		var cap := Ui.label(PolTech.T[id].n, 11, Ui.FG if R.done.has(id) or PolTech.available(sim, int(sim.CO.pol.me), id) else Ui.MUTED)
-		cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		cap.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		cap.custom_minimum_size.x = 80
-		cell.add_child(cap)
-		hb.add_child(cell)
-	# the line between the diamonds, under them: lit where the one before is done
-	row.draw.connect(func():
-		for i in dias.size() - 1:
-			var a: Control = dias[i]
-			var b: Control = dias[i + 1]
-			var pa := a.get_global_rect().get_center() - row.get_global_rect().position
-			var pb := b.get_global_rect().get_center() - row.get_global_rect().position
-			var r := a.size.x / 2.0
-			var on: bool = R.done.has(ids[i])
-			var col := Ui.GOOD if on and R.done.has(ids[i + 1]) else (Ui.ACCENT if on else Ui.LINE_HI)
-			row.draw_line(pa + Vector2(r, 0), pb - Vector2(r, 0), col, 2.0 if on else 1.5, true))
-	hb.sort_children.connect(func(): row.queue_redraw())
-	return row
-
-
-func _diamond(id: String, R: Dictionary) -> Control:
-	var me: int = int(sim.CO.pol.me)
-	var t: Dictionary = PolTech.T[id]
-	var done: bool = R.done.has(id)
-	var now: bool = R.cur == id
-	var open := PolTech.available(sim, me, id)
-	var d := Control.new()
-	d.custom_minimum_size = Vector2(60, 60)
-	d.mouse_filter = Control.MOUSE_FILTER_STOP
-	# the tooltip: what it gives, what it costs, what it needs
-	var lines := ["Рівень %d · %d очок" % [t.tier, t.cost], PolTech.effects(id).replace(" · ", "\n")]
-	if done:
-		lines.append("Досліджено")
-	elif now:
-		lines.append("Досліджується: %d / %d очок" % [int(R.prog), int(t.cost)])
-	elif open:
-		lines.append("Клік — почати дослідження")
-	else:
-		var need := []
-		for q in t.req:
-			if not R.done.has(q):
-				need.append(PolTech.T[q].n)
-		lines.append("Потрібно: %s" % ", ".join(need))
-	d.tooltip_text = Windows._tip(t.n, "\n".join(lines))
-	if open and not now:
-		d.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		d.gui_input.connect(func(e): if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
-			w._do(PolTech.act_research(sim, id)))
-	var hover := [false]
-	d.mouse_entered.connect(func():
-		hover[0] = true
-		d.queue_redraw())
-	d.mouse_exited.connect(func():
-		hover[0] = false
-		d.queue_redraw())
-	var edge := Ui.GOOD if done else (Ui.ACCENT if now else (Ui.LINE_HI if open else Ui.LINE))
-	var fill := Color(Ui.GOOD, .16) if done else (Color(Ui.ACCENT, .12) if now else (Color(1, 1, 1, .05) if open else Color(0, 0, 0, .3)))
-	var icol := Ui.GOOD if done else (Ui.ACCENT if now else (Ui.FG if open else Ui.MUTED))
-	d.draw.connect(func():
-		var c := d.size / 2.0
-		var r := minf(d.size.x, d.size.y) / 2.0 - 2.0
-		var poly := PackedVector2Array([c + Vector2(0, -r), c + Vector2(r, 0), c + Vector2(0, r), c + Vector2(-r, 0)])
-		var f: Color = fill
-		if hover[0] and (open or done or now):
-			f = Color(f, f.a + .1)
-		d.draw_colored_polygon(poly, f)
-		if now:   # the progress fills the diamond from below
-			var k := clampf(R.prog / float(t.cost), 0.0, 1.0)
-			var cut := c.y + r - 2.0 * r * k
-			for part in Geometry2D.intersect_polygons(poly, PackedVector2Array([Vector2(0, cut), Vector2(d.size.x, cut), Vector2(d.size.x, d.size.y), Vector2(0, d.size.y)])):
-				d.draw_colored_polygon(part, Color(Ui.ACCENT, .32))
-		var loop := poly.duplicate()
-		loop.append(poly[0])
-		d.draw_polyline(loop, Color(edge, 1.0) if hover[0] else edge, 2.0 if now or hover[0] else 1.5, true)
-		var s := 24.0
-		d.draw_texture_rect(Icons.tex(t.get("ic", "atom"), icol, s, 1.7), Rect2(c - Vector2(s, s) / 2.0, Vector2(s, s)), false))
-	return d
-
-
 # ====================================================================== the world's news
 static var ncat := ""    # the category shown ("" all)
 
@@ -1124,18 +1169,15 @@ func production(body: VBoxContainer) -> void:
 	var P := PolProd.of(sim)
 	if P.is_empty():
 		return
-	var me: int = int(sim.CO.pol.me)
 	var mine: Array = P.deps.filter(func(d): return PolProd.mine(sim, d))
 	var linked: int = mine.filter(func(d): return int(d.fac) >= 0).size()
 	body.add_child(_stats([
-		_st("building", "Міст", str(P.towns.size()), "доріг: %d" % P.roads.size()),
-		_st("factory", "Виробництв", str(P.facs.size()), "у містах країни"),
-		_st("road", "Підключено родовищ", "%d з %d" % [linked, mine.size()], "лінії дорогою до заводів"),
-		_st("tree", "Деревина", Ui.grp(roundi(P.stock.wood)), "для будівництва"),
-		_st("layers", "Камінь", Ui.grp(roundi(P.stock.stone)), "для будівництва")]))
-	body.add_child(Ui.hint("Клікніть на точку сітки на своїй землі — заснуйте місто. У місті будуються виробництва, від нього прокладаються дороги. Щоб завод запрацював, прокладіть дорогу до родовища й підключіть його. Деревину й камінь для будівництва дають лісопилка й каменоломня.", "info"))
-	# the plants
-	body.add_child(Windows._sect("Виробництва · %d" % P.facs.size()))
+		_st("house", "Поселень", str(P.towns.size()), "ділянок доріг: %d" % P.edges.size()),
+		_st("factory", "Будівель", str(P.facs.size()), "у поселеннях"),
+		_st("road", "Підключено родовищ", "%d з %d" % [linked, mine.size()], "дорогою до будівель"),
+		_st("users", "Робочі руки", "%d%%" % int(_hands() * 100), "скільки робіт закрито людьми")]))
+	body.add_child(Ui.hint("Клікніть на поселення на мапі — там будуються будівлі. Лісорубам, полю й каменярам потрібне родовище: прокладіть до нього дорогу (клік за кліком по сітці) і підключіть.", "info"))
+	body.add_child(Windows._sect("Будівлі · %d" % P.facs.size()))
 	var rows := []
 	for f in P.facs:
 		var F: Dictionary = PolProd.FAC[f.k]
@@ -1149,18 +1191,27 @@ func production(body: VBoxContainer) -> void:
 		for g in f.made:
 			made += f.made[g]
 		var pid: int = f.pid
-		var nm := Ui.vbox(0, [Ui.hbox(6, [Ui.icon(F.ic, 14, Ui.ACCENT), Windows._b(F.n, 12)]), Ui.label(PolProd.town(sim, f.pid).name, 11, Ui.MUTED)])
-		rows.append([nm, Ui.num(str(f.lvl), 12), Ui.hbox(4, ins) if ins.size() else Ui.label("не підключено", 11, Ui.WARN),
-			Ui.num(_q(made), 12, Ui.GOOD if made > 0 else Ui.MUTED),
+		var t: Variant = PolProd.town(sim, f.pid)
+		var nm := Ui.vbox(0, [Ui.hbox(6, [Ui.icon(F.ic, 14, Ui.ACCENT), Windows._b(F.n, 12)]), Ui.label(t.name if t != null else "—", 11, Ui.MUTED)])
+		var src: Control = Ui.hbox(4, ins) if ins.size() else Ui.label("не підключено" if F.in.size() else "—", 11, Ui.WARN if F.in.size() else Ui.MUTED)
+		rows.append([nm, Ui.num(str(f.lvl), 12), src, Ui.num(_q(made) if F.out != "" else "+%d житла" % int(F.get("house", 0) * f.lvl), 12, Ui.GOOD if made > 0 or F.out == "" else Ui.MUTED),
 			Windows._btn("На мапі", "sm", "pin", func(): w.pol_town.emit(pid))])
-	body.add_child(Windows._table([["Виробництво", 0, false], ["Рівень", 50, true], ["Сировина", 110, false], ["За місяць", 80, true], ["", 110, false]], rows, "Виробництв ще немає: заснуйте місто на своїй землі й збудуйте в ньому."))
-	# the deposits of the country
+	body.add_child(Windows._table([["Будівля", 0, false], ["Рівень", 50, true], ["Родовище", 110, false], ["За місяць", 100, true], ["", 110, false]], rows, "Будівель ще немає."))
 	body.add_child(Windows._sect("Родовища країни · %d" % mine.size()))
 	var dr := []
 	mine.sort_custom(func(a, b): return String(a.r) < String(b.r))
 	for d in mine:
 		var rn: Array = PolProd.RN[d.r]
 		var f: Variant = PolProd.fac(sim, int(d.fac)) if int(d.fac) >= 0 else null
+		var tn: Variant = PolProd.town(sim, f.pid) if f != null else null
 		dr.append([Ui.hbox(6, [Ui.icon(rn[1], 14, Color(rn[2])), Ui.label(rn[0], 12, Ui.FG)]), Ui.label(["", "мале", "середнє", "велике"][clampi(int(d.size), 1, 3)], 11, Ui.FG2),
-			Ui.num(Ui.grp(roundi(d.left)), 12), Ui.label("%s · %s" % [PolProd.FAC[f.k].n, PolProd.town(sim, f.pid).name] if f != null else "—", 11, Ui.GOOD if f != null else Ui.MUTED)])
+			Ui.num(Ui.grp(roundi(d.left)), 12), Ui.label("%s · %s" % [PolProd.FAC[f.k].n, tn.name] if f != null and tn != null else "—", 11, Ui.GOOD if f != null else Ui.MUTED)])
 	body.add_child(Windows._table([["Ресурс", 0, false], ["Розмір", 80, false], ["Запас", 80, true], ["Підключено до", 220, false]], dr))
+
+
+func _hands() -> float:
+	var P := PolProd.of(sim)
+	var demand := 0.0
+	for f in P.facs:
+		demand += float(PolProd.FAC[f.k].work) * f.lvl
+	return minf(1.0, PolProd.population(sim) * .6 / maxf(1.0, demand))

@@ -892,6 +892,8 @@ static func _ai_declare(sim: Variant, R: Mulberry) -> void:
 	var best := -1
 	var bs := 0.0
 	for b in Polity.geo(sim)[a].neighbors:
+		if b == me:   # the player's young country is left alone (for now)
+			continue
 		var rel := PolDip.rel(sim, a, b)
 		if rel > (-15 if aggr else -35) or PolDip.has_treaty(sim, a, b, "nap") or PolDip.has_treaty(sim, a, b, "peace") or PolDip.has_treaty(sim, a, b, "truce"):
 			continue

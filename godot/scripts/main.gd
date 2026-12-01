@@ -444,6 +444,84 @@ func _company_dialog(done: Callable = Callable()) -> void:
 	e.call_deferred("select_all")
 
 
+## «Держава»: the new country's name and its flag (a few drawn, more on demand); then its first settlement
+func _country_dialog() -> void:
+	var sim := session.sim
+	var me := int(sim.CO.pol.me)
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	var pal := ["#c8102e", "#ffffff", "#0b3d91", "#ffd100", "#1e8a3c", "#000000", "#ff7a00", "#6b2fa0", "#5cc8f2", "#8b5a2b"]
+	var pick := {"flag": sim.states[me].flag}
+	var e := LineEdit.new()
+	e.text = sim.states[me].name
+	e.max_length = 32
+	e.custom_minimum_size = Vector2(300, 38)
+	e.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	e.add_theme_font_size_override("font_size", 15)
+	e.select_all_on_focus = true
+	var big := Control.new()
+	big.custom_minimum_size = Vector2(72, 48)
+	big.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	var show_big := func() -> void:
+		for c in big.get_children():
+			c.queue_free()
+		var f := Flags.rect({"flag": pick.flag}, 72, 48)
+		big.add_child(f)
+	var fill := func() -> void:
+		for c in grid.get_children():
+			c.queue_free()
+		for i in 8:
+			var cs := []
+			while cs.size() < 4:
+				var c: String = pal[rng.randi() % pal.size()]
+				if not cs.has(c):
+					cs.append(c)
+			var f := {"cols": cs, "type": rng.randi() % 9, "emblem": rng.randi() % 4 - 1}
+			var tile := Flags.rect({"flag": f}, 84, 56)
+			var holder := PanelContainer.new()
+			holder.add_theme_stylebox_override("panel", Ui.box(Color.TRANSPARENT, Ui.LINE, 1, Vector4(3, 3, 3, 3)))
+			holder.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			holder.mouse_filter = Control.MOUSE_FILTER_STOP
+			holder.add_child(tile)
+			holder.gui_input.connect(func(ev): if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+				pick.flag = f
+				for h in grid.get_children():
+					h.add_theme_stylebox_override("panel", Ui.box(Color.TRANSPARENT, Ui.LINE, 1, Vector4(3, 3, 3, 3)))
+				holder.add_theme_stylebox_override("panel", Ui.box(Color.TRANSPARENT, Ui.ACCENT, 2, Vector4(3, 3, 3, 3)))
+				show_big.call())
+			grid.add_child(holder)
+	fill.call()
+	show_big.call()
+	var ok := func() -> void:
+		var n := e.text.strip_edges()
+		if n == "":
+			return
+		modals.clear()
+		sim.states[me].name = n
+		sim.states[me].full = n
+		sim.states[me].flag = pick.flag
+		var tid := PolProd.first_town(sim, PolProd.random_name(sim, rng))
+		_licence_view()
+		var t: Variant = PolProd.town(sim, tid)
+		if t != null:
+			map_ui.show_pol_town(tid)
+			map.camera.look_at_point(Vector2(t.x, t.z + .3), 4.0)
+		toasts.push("good", "Державу %s засновано" % n, "Одне поселення, 100 людей. Відкрийте «Державу» → «Дерево розвитку».")
+	e.text_submitted.connect(func(_t): ok.call())
+	var go := Ui.btn("Заснувати державу", "pri", "check", ok)
+	e.text_changed.connect(func(t): go.disabled = t.strip_edges() == "")
+	var more := Ui.btn("Інші прапори", "", "refresh", func(): fill.call())
+	var c := Ui.vbox(14, [Ui.note("Назва й прапор вашого народу. Ними вас знатиме світ."), Ui.hbox(12, [big, e]),
+		Ui.lbl("Прапор"), grid, Ui.hbox(10, [more, Ui.spacer(), go])])
+	modals.push({"icon": "flag", "eyebrow": "Нова держава", "title": "Ваша держава", "content": c, "width": 520})
+	e.call_deferred("grab_focus")
+	e.call_deferred("select_all")
+
+
 func _new_game_dialog() -> void:
 	if not _args.has("seed"):   # every new game a world of its own (the same one only when asked for by --seed)
 		_ng.seed = randi() % 1000000000
@@ -785,10 +863,12 @@ func _on_world(w: Dictionary) -> void:
 	elif _args.has("company"):
 		var hq := int(_args.get("hq", str(session.choices[0].id))) if _args.get("hq", "") != "center" else _central_choice()
 		_play(hq, true)
+		if session.pol and PolProd.of(session.sim).towns.is_empty():   # test: «Держава» skips the name and the flag
+			PolProd.first_town(session.sim, "Перше")
+			_licence_view()
 		if _args.has("polmonths") and session.sim.CO.has("pol"):   # test: «Держава», a few months of the economy
 			for i in int(_args.polmonths):
 				PolDip.month(session.sim)
-				PolProd.month(session.sim)
 				PolEcon.month(session.sim)
 				Polity.month(session.sim)
 				PolWar.month(session.sim)
@@ -812,45 +892,41 @@ func _on_world(w: Dictionary) -> void:
 						Polity.month(sim)
 						PolWar.month(sim)
 				_licence_view()
-			if _args.has("polprod"):   # test: a town by the old capital, roads to a wood and a stone deposit, a sawmill and a quarry joined
+			if _args.has("polprod"):   # test: lumberjacks, a road laid to the nearest forest and joined; a few days
 				var sm := session.sim
 				var me := int(sm.CO.pol.me)
 				var P := PolProd.of(sm)
-				var cap := 0
-				for p in sm.PL:
-					if int(p.cid) == me and p.type == "cap":
-						cap = int(p.id)
-				Polity.of(sm, me).treasury += 5.0
-				var n := PolProd.node_at(sm, sm.PL[cap].x, sm.PL[cap].z)
-				var tid := -1
-				for dn in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1), Vector2i(-1, 0)]:
-					var r := PolProd.act_found(sm, n + dn, sm.PL[cap].name)
-					if r.has("town"):
-						tid = int(r.town)
-						break
-				if tid >= 0:
-					PolProd.act_build(sm, tid, "sawmill")
-					PolProd.act_build(sm, tid, "quarry")
-					for rr in ["wood", "stone"]:
-						var ds: Array = P.deps.filter(func(d): return d.cid == me and d.r == rr)
-						ds.sort_custom(func(a, b): return Vector2(a.x - sm.PL[cap].x, a.z - sm.PL[cap].z).length() < Vector2(b.x - sm.PL[cap].x, b.z - sm.PL[cap].z).length())
-						for d in ds:
-							if PolProd.act_road(sm, "d%d" % d.id, "t%d" % tid).tone == "good":
-								PolProd.act_link(sm, d.id, P.facs[0 if rr == "wood" else 1].id)
-								break
-					for i in 2:
-						PolProd.month(sm)
-					if _args.polprod == "town":
-						map_ui.show_pol_town(tid)
-				if _args.polprod == "node":
-					map_ui.show_pol_node(n + Vector2i(4, 3))
-			if _args.has("poltech"):   # test: some technologies done, one under way
-				var Rt := PolTech.of(session.sim, int(session.sim.CO.pol.me))
-				for id in ["mech", "geo", "grid", "plants", "drill", "roads", "rail", "health"]:
-					Rt.done.append(id)
-				PolTech._sum(session.sim, int(session.sim.CO.pol.me))
-				Rt.cur = "auto"
-				Rt.prog = 27.0
+				var t: Dictionary = P.towns[0]
+				PolTech.st(sm).pts = 200.0
+				P.stock.wood = 200.0
+				P.stock.stone = 60.0
+				for id in ["g1", "w1", "h1", "a1", "s1", "a2"]:
+					PolTech.act_research(sm, id)
+				PolProd.act_build(sm, t.id, "woodcut")
+				PolProd.act_build(sm, t.id, "house")
+				PolProd.act_build(sm, t.id, "field")
+				for pair in [["woodcut", "wood"], ["field", "soil"]]:
+					var f: Variant = null
+					for x in P.facs:
+						if x.k == pair[0]:
+							f = x
+					var ds: Array = P.deps.filter(func(d): return d.cid == me and d.r == pair[1])
+					ds.sort_custom(func(a, b): return Vector2(a.x - t.x, a.z - t.z).length() < Vector2(b.x - t.x, b.z - t.z).length())
+					if f != null and ds.size():
+						for rn in PolProd.two_runs(Vector2i(t.i, t.j), PolProd.dep_node(sm, ds[0])):
+							PolProd.act_run(sm, rn)
+						PolProd.act_link(sm, ds[0].id, f.id)
+				for i in 20:
+					PolProd.day(sm)
+				if _args.polprod == "town":
+					map_ui.show_pol_town(t.id)
+				elif _args.polprod == "node":
+					map_ui.show_pol_node(Vector2i(t.i + 5, t.j + 3))
+				elif _args.polprod == "road":
+					map_ui.road_start(Vector2i(t.i, t.j))
+					map_ui.road_hover_at(Vector2i(t.i + 4, t.j - 4))
+			if _args.has("poltree"):   # test: the window «Держава» with the tree of development open
+				PolWin.tree_open = true
 			if _args.has("dippick"):   # test: the treaties the picked state would sign
 				PolWin.dpick = int(_args.dippick)
 			if _args.has("bloc"):   # test: the player's own bloc with a vote open
@@ -1562,7 +1638,15 @@ func _pick_hq() -> void:
 	if not map.camera.clicked.is_connected(_pick_click):
 		map.camera.clicked.connect(_pick_click)
 	var D_ := ["Навчальна складність", "Звичайна складність", "Жорстка складність"]
-	if session.arcade:   # «Аркада»: what the choice means there
+	if session.pol:   # «Держава»: a dark map with the borders only — a land to found a people on
+		_pick_dark(true)
+		modals.push({"icon": "globe", "eyebrow": "Держава", "title": "Оберіть територію",
+			"body": "Темна мапа: лише кордони земель. Клікніть на територію — тут постане ваш народ: одне поселення на 100 людей. Далі — від хатин і стежок до сучасних технологій.",
+			"hint": "[b]Велика[/b] територія — більше лісів, каменю й родючих ґрунтів. [b]Мала[/b] — швидше освоїти.",
+			"choices": [{"t": "Обрати на мапі", "d": "Камера покаже весь світ", "f": func():
+				var ws: Vector2 = map.camera.world_size
+				map.camera.look_at_point(Vector2(0, .55), ws.x * 1.03)}]})
+	elif session.arcade:   # «Аркада»: what the choice means there
 		modals.push({"icon": "globe", "eyebrow": "Аркада", "title": "Оберіть країну",
 			"body": "Клікніть на мапі на будь-яку державу. Решта світу згасне, її столиця стане головним хабом, а міста приєднуватимуться до мережі одне за одним.",
 			"hint": "[b]Мала[/b] держава — коротка гра на кілька міст. [b]Велика[/b] — довга гонка: міст і замовлень дедалі більше.",
@@ -1579,7 +1663,7 @@ func _pick_hq() -> void:
 				map.camera.look_at_point(Vector2(0, .55), ws.x * 1.03)}]})
 	_pick_bar = Ui.glass(Ui.GLASS_HI, Ui.LINE_HI)
 	_pick_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_pick_bar.add_child(Ui.margin(Ui.hbox(10, [Ui.icon("pin", 16, Ui.ACCENT), Ui.label("Клікніть на державу, щоб грати в ній" if session.arcade else "Клікніть на державу, щоб відкрити в ній штаб", 13)]), 16, 10))
+	_pick_bar.add_child(Ui.margin(Ui.hbox(10, [Ui.icon("pin", 16, Ui.ACCENT), Ui.label("Клікніть на територію для свого народу" if session.pol else ("Клікніть на державу, щоб грати в ній" if session.arcade else "Клікніть на державу, щоб відкрити в ній штаб"), 13)]), 16, 10))
 	_ui.add_child(_pick_bar)
 	_pick_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_pick_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 24)
@@ -1588,6 +1672,36 @@ func _pick_hq() -> void:
 	_pick_tip.visible = false
 	_pick_tip.custom_minimum_size.x = 300
 	_ui.add_child(_pick_tip)
+
+
+## «Держава»: the dark map of the choice (the borders only), or back to the colours of the states
+func _pick_dark(on: bool) -> void:
+	var off := {}
+	if on:
+		for k in ["hub", "v_road", "v_rail", "v_sea", "v_air", "mark", "fuel", "s_city", "s_town", "cp", "r2", "r3", "roads", "rail", "rails", "port", "air", "toll", "hban"]:
+			off[k] = true
+	MapVis.off = off
+	MapVis.ver += 1
+	map.apply_vis()
+	if on:
+		var cols := []
+		for c in map.world.states:
+			cols.append(Color(.17, .2, .23))
+		map.set_colors(cols)
+
+
+## «Держава»: what a land is like, without the resources (they are found once it is settled)
+func _pick_land(cid: int) -> Control:
+	var sim := session.sim
+	var w: Dictionary = sim.world_d
+	var area: float = float(w.countries[cid].area) if cid < w.countries.size() else 0.0
+	var tri := maxi(1, roundi(area / (float(w.tri_s) * float(w.tri_s) / 2.0)))
+	var nb: Array = w.countries[cid].get("neighbors", []) if cid < w.countries.size() else []
+	var v := Ui.vbox(4)
+	v.add_child(Windows._b(sim.states[cid].name, 15))
+	v.add_child(Ui.label("Територія: %s трикутників" % Ui.grp(tri), 12, Ui.FG2))
+	v.add_child(Ui.label(("Сусідів: %d" % nb.size()) if nb.size() else "Острів: сусідів немає", 12, Ui.FG2))
+	return v
 
 
 ## the capital of a state (or its largest town)
@@ -1666,6 +1780,8 @@ func _pick_process() -> void:
 		var w: Variant = map.camera.pick_plane(mp)
 		cid = map.state_at(w) if w != null else -1
 	var p: Variant = _pick_cap(cid) if cid >= 0 else null
+	if session.pol:
+		map._mat.set_shader_parameter("hov", cid)
 	if p == null:
 		_pick_tip.visible = false
 		_pick_cid = -2
@@ -1676,8 +1792,8 @@ func _pick_process() -> void:
 			if not (c is ColorRect):   # the glass background stays
 				_pick_tip.remove_child(c)
 				c.queue_free()
-		var v := _pick_info(cid, p)
-		v.add_child(Ui.label("Клік — відкрити штаб тут", 12, Ui.MUTED))
+		var v := _pick_land(cid) if session.pol else _pick_info(cid, p)
+		v.add_child(Ui.label("Клік — обрати цю територію" if session.pol else "Клік — відкрити штаб тут", 12, Ui.MUTED))
 		_pick_tip.add_child(Ui.margin(v, 12, 10))
 		_pick_tip.reset_size()
 	_pick_tip.visible = true
@@ -1700,6 +1816,11 @@ func _pick_click(mp: Vector2) -> void:
 		toasts.push("warn", "У цій державі немає міст", "Оберіть іншу")
 		return
 	var pid: int = p.id
+	if session.pol:
+		modals.push({"icon": "flag", "eyebrow": "Територія", "title": "Заснувати тут свій народ?", "content": _pick_land(cid), "width": 440,
+			"choices": [{"t": "Заснувати", "d": "Далі — назва й прапор держави", "hl": true, "f": func(): _pick_done(pid)},
+				{"t": "Обрати іншу", "d": "Повернутися до мапи", "f": func(): pass}]})
+		return
 	modals.push({"icon": "building", "eyebrow": "Країна старту", "title": "%s, %s" % [p.name, session.sim.states[cid].name],
 		"choices": [{"t": "Відкрити штаб тут", "d": "Компанія стартує в цій столиці", "hl": true, "f": func(): _pick_done(pid)},
 			{"t": "Обрати іншу країну", "d": "Повернутися до мапи", "f": func(): pass}]})
@@ -1790,13 +1911,10 @@ func _pick_done(pid: int) -> void:
 	_tut_hold = true   # the tutorial starts once the company has its name
 	_play(pid, false)
 	_tut_hold = false
-	if session.pol:   # «Держава»: no company to name, no tutorial of the logistics
+	if session.pol:   # «Держава»: no company, no tutorial of the logistics — the country's name and flag, its first settlement
 		session.sim.CO.tut = -1
 		tutorial.visible = false
-		var hs: Dictionary = session.sim.PL[pid]
-		for i in 3:
-			await get_tree().process_frame
-		map.camera.look_at_point(Vector2(hs.x, hs.z + .3), 9.0)
+		_country_dialog()
 		return
 	_company_dialog(func():
 		var CO: Dictionary = session.sim.CO
@@ -1899,6 +2017,7 @@ func _toggle_window(id: String) -> void:
 	if hud.open_window == id or id == "":
 		hud.open_window = ""
 		win.visible = false
+		_tree_tick()
 		return
 	if ruler.on:   # a window and the ruler stand in the same place: the window takes it
 		ruler.close("")
@@ -1995,6 +2114,7 @@ func _win_tick(force: bool = false) -> void:
 		if not force:
 			_restore_scroll(keep)
 	off.free()
+	_tree_tick()
 	get_viewport().update_mouse_cursor_state()   # the button under the pointer lights up again
 	if _args.has("perf"):
 		print("PERF window %s %s: build %.1f ms%s (plans %.1f) · until shown %.1f ms" % [id, "swapped" if smooth else "built", t_build / 1000.0,
@@ -2002,6 +2122,36 @@ func _win_tick(force: bool = false) -> void:
 
 
 var _win_id := ""
+var tree_win: WindowPanel   # «Держава»: the tree of development, to the right of the window «Держава»
+
+
+## the tree of development beside the window «Держава» while it is asked for
+func _tree_tick() -> void:
+	var on: bool = session != null and session.sim != null and session.sim.CO.has("pol") and hud.open_window == "polState" and PolWin.tree_open and win.visible
+	if tree_win == null:
+		if not on:
+			return
+		tree_win = WindowPanel.new()
+		tree_win.theme = Ui.theme()
+		tree_win.close_requested.connect(func():
+			PolWin.tree_open = false
+			_win_tick(true))
+		win.get_parent().add_child(tree_win)
+	tree_win.visible = on
+	if not on:
+		return
+	var vs := get_viewport().get_visible_rect().size
+	tree_win.position = Vector2(win.position.x + win.size.x + 10, win.position.y)
+	tree_win.size = Vector2(clampf(vs.x - tree_win.position.x - 14, 420, 640), win.size.y)
+	tree_win.custom_minimum_size = tree_win.size
+	tree_win.set_head("atom", "%s · %s" % [session.sim.states[int(session.sim.CO.pol.me)].name, Ui.date_str(session.sim.date)], "Дерево розвитку")
+	var keep := tree_win.scroll.scroll_vertical
+	tree_win.clear_body()
+	PolWin.new(wins).tree(tree_win.body)
+	await get_tree().process_frame
+	tree_win.scroll.scroll_vertical = keep
+
+
 var _build_gen := 0
 var _swap_gen := 0
 var _swap_t := 0

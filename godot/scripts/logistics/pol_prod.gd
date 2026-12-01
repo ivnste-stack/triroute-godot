@@ -1,6 +1,6 @@
 class_name PolProd
 extends RefCounted
-## «Держава», production on the map. The land has its natural resources where they are: zones of forest,
+## «Держава», the player's land from scratch. The land has its natural resources where they are: zones of forest,
 ## of stone and of fertile soil over the triangles (a layer of the map paints them), and deposits — small
 ## squares on the map — of what lies in each country's ground (oil, gas, coal, uranium, ores, rare metals),
 ## the ores in the mountains, oil and gas in the lowlands. The player builds production in the towns of the
@@ -19,19 +19,22 @@ const RN := {"wood": ["Ліс", "tree", "#46b060"], "stone": ["Камінь", "l
 const DEP_RES := ["oil", "gas", "coal", "uranium", "iron", "copper", "lithium", "rare"]
 ## the production: what it takes from the deposits joined to it (any of them, or all), what it makes, what
 ## building it costs ($B, wood, stone)
+## the buildings of a settlement (era I): what they make, from which deposit joined by road, how many hands
+## they take, what they cost to build, which diamond of the tree opens them
 const FAC := {
-	"sawmill": {"n": "Лісопилка", "ic": "tree", "in": ["wood"], "out": "wood", "cost": .2, "wood": 0, "stone": 10, "d": "Ліс на деревину для будівництва."},
-	"quarry": {"n": "Каменоломня", "ic": "layers", "in": ["stone"], "out": "stone", "cost": .2, "wood": 10, "stone": 0, "d": "Кам'яні породи на камінь для будівництва."},
-	"farm": {"n": "Агрокомплекс", "ic": "wheat", "in": ["soil"], "out": "grain", "cost": .6, "wood": 20, "stone": 10, "d": "Родючі ґрунти дають зерно."},
-	"refinery": {"n": "Нафтопереробний завод", "ic": "fuel", "in": ["oil"], "out": "fuel", "cost": 1.5, "wood": 20, "stone": 40, "d": "Нафта на пальне."},
-	"power": {"n": "Теплова електростанція", "ic": "bolt", "in": ["coal", "gas"], "any": true, "out": "energy", "cost": 1.2, "wood": 15, "stone": 40, "d": "Вугілля або газ на електроенергію."},
-	"smelter": {"n": "Металургійний завод", "ic": "beam", "in": ["iron", "coal"], "out": "steel", "cost": 2.0, "wood": 20, "stone": 60, "d": "Залізна руда й вугілля на сталь: потрібні обидва."},
-	"ore": {"n": "Збагачувальна фабрика", "ic": "ore", "in": ["iron", "copper", "lithium", "rare"], "any": true, "out": "*", "cost": 1.0, "wood": 20, "stone": 30, "d": "Руди й рідкісні метали на продаж і для промисловості."},
-	"nuclear": {"n": "Атомна електростанція", "ic": "atom", "in": ["uranium"], "out": "energy", "cost": 4.0, "wood": 30, "stone": 120, "d": "Уран на електроенергію: багато й стабільно."}}
-const FAC_ORDER := ["sawmill", "quarry", "farm", "refinery", "power", "smelter", "ore", "nuclear"]
-const BUILD_UNIT := 12.0   # wood or stone a month from a sawmill or a quarry of level 1
-const PER_TOWN := 3        # production sites in one town
-const MAX_LVL := 5
+	"gather": {"n": "Збиральники", "ic": "leaf", "in": [], "out": "food", "q": 100.0, "work": 15, "cost": {"wood": 10}, "tech": "", "d": "Збирають ягоди, коріння й дичину біля поселення."},
+	"woodcut": {"n": "Лісоруби", "ic": "tree", "in": ["wood"], "out": "wood", "q": 40.0, "work": 10, "cost": {"food": 20}, "tech": "b_woodcut", "d": "Рубають ліс на родовищі, з'єднаному дорогою з поселенням."},
+	"quarry": {"n": "Каменярі", "ic": "layers", "in": ["stone"], "out": "stone", "q": 30.0, "work": 12, "cost": {"wood": 15}, "tech": "b_quarry", "d": "Ламають камінь на родовищі, з'єднаному дорогою."},
+	"field": {"n": "Поле", "ic": "wheat", "in": ["soil"], "out": "food", "q": 260.0, "work": 20, "cost": {"wood": 20}, "tech": "b_field", "d": "Обробляють родючі ґрунти, з'єднані дорогою з поселенням."},
+	"house": {"n": "Хати", "ic": "house", "in": [], "out": "", "house": 80, "work": 0, "cost": {"wood": 25}, "tech": "b_house", "d": "Житло для 80 людей."},
+	"stonehouse": {"n": "Кам'яні будинки", "ic": "building", "in": [], "out": "", "house": 220, "work": 0, "cost": {"wood": 15, "stone": 40}, "tech": "b_stonehouse", "d": "Міцне житло для 220 людей."}}
+const FAC_ORDER := ["gather", "woodcut", "field", "quarry", "house", "stonehouse"]
+const PER_TOWN := 12       # buildings in one settlement
+const MAX_LVL := 3
+const START_POP := 100.0
+const BASE_HOUSE := 120.0  # the people a settlement shelters with no houses built
+const BASE_ORG := 150.0    # the people the country can keep in order with no rule at all
+const ROAD_WOOD := 1.0     # wood a step of the lattice
 
 
 static func of(sim: Variant) -> Dictionary:
@@ -107,7 +110,7 @@ static func init(sim: Variant) -> void:
 		elif hv < .74 and mv <= 0 and n3 > .45:
 			z = 3
 		zones[t] = z
-	var P := {"zones": zones, "deps": [], "facs": [], "links": [], "towns": [], "roads": [], "stock": {"wood": 40.0, "stone": 40.0}, "uid": 1}
+	var P := {"zones": zones, "deps": [], "facs": [], "links": [], "towns": [], "edges": {}, "stock": {"food": 200.0, "wood": 40.0, "stone": 0.0}, "flow": {}, "uid": 1}
 	sim.CO.pol.prod = P
 	var R := Mulberry.new((sd * 7349 + 0x5d) & 0xFFFFFFFF)
 	for c in by:
@@ -142,7 +145,7 @@ static func _place(sim: Variant, P: Dictionary, cid: int, tris: Array, R: Mulber
 	for z in ZN:
 		var zt: Array = tris.filter(func(t): return P.zones[t] == z)
 		var n := clampi(int(zt.size() / 70.0) + (1 if zt.size() >= 8 else 0), 0, 3)
-		if n == 0 and z != 3:   # every country has a little wood and stone to build with
+		if n == 0:   # every country has a little wood and stone to build with, and soil to feed it
 			n = 1
 			if zt.is_empty():
 				zt = tris
@@ -172,8 +175,6 @@ static func _place(sim: Variant, P: Dictionary, cid: int, tris: Array, R: Mulber
 
 
 # ====================================================================== towns and roads of the player
-const TOWN_COST := .3      # $B a town
-const ROAD_COST := .04     # $B a step of the lattice (≈ 40 km)
 const SQ := .125           # a lattice square in world units
 
 
@@ -182,6 +183,24 @@ static func town(sim: Variant, id: int) -> Variant:
 		if t.id == id:
 			return t
 	return null
+
+
+static func population(sim: Variant) -> float:
+	var x := 0.0
+	for t in of(sim).get("towns", []):
+		x += float(t.pop)
+	return x
+
+
+static func housing(sim: Variant, t: Dictionary) -> float:
+	var h := BASE_HOUSE + PolTech.k(Polity.of(sim, int(sim.CO.pol.me)), "house")
+	for f in fac_at(sim, t.id):
+		h += float(FAC[f.k].get("house", 0)) * f.lvl
+	return h
+
+
+static func org_cap(sim: Variant) -> float:
+	return BASE_ORG + PolTech.k(Polity.of(sim, int(sim.CO.pol.me)), "org")
 
 
 ## the lattice node nearest to a point of the world
@@ -220,36 +239,57 @@ static func my_land(sim: Variant, x: float, z: float) -> bool:
 	return (PolWar.ctrl(sim, t) if sim.CO.pol.has("war") else int(sim.world_d.sql[t])) == me
 
 
-static func found_check(sim: Variant, n: Vector2i) -> String:
+static func node_mine(sim: Variant, n: Vector2i) -> bool:
 	var c := node_xz(sim, n)
 	for o in [Vector2(.02, .02), Vector2(-.02, .02), Vector2(.02, -.02), Vector2(-.02, -.02)]:
 		if not my_land(sim, c.x + o.x, c.y + o.y):
-			return "Місто можна заснувати лише на суші своєї країни"
-	for t in of(sim).get("towns", []):
-		if absi(t.i - n.x) + absi(t.j - n.y) < 3:
-			return "Занадто близько до міста %s" % t.name
-	if Polity.of(sim, int(sim.CO.pol.me)).treasury < TOWN_COST:
-		return "Бракує коштів у скарбниці"
+			return false
+	return true
+
+
+static func found_check(sim: Variant, n: Vector2i) -> String:
+	var P := of(sim)
+	if P.towns.size() > 0 and not PolTech.k(Polity.of(sim, int(sim.CO.pol.me)), "towns") > 0:
+		return "Нові поселення відкриває «Нові поселення» в дереві розвитку"
+	if not node_mine(sim, n):
+		return "Поселення можна заснувати лише на суші своєї країни"
+	for t in P.towns:
+		if absi(t.i - n.x) + absi(t.j - n.y) < 4:
+			return "Занадто близько до поселення %s" % t.name
+	if P.towns.size() > 0:
+		if float(P.stock.wood) < 30:
+			return "Потрібно 30 деревини"
+		if population(sim) < 60:
+			return "Замало людей, щоб відселити 30"
 	return ""
 
 
-static func act_found(sim: Variant, n: Vector2i, name: String) -> Dictionary:
-	var why := found_check(sim, n)
+static func act_found(sim: Variant, n: Vector2i, name: String, free: bool = false) -> Dictionary:
+	var why := "" if free else found_check(sim, n)
 	name = name.strip_edges()
+	var P := of(sim)
 	if why == "" and name == "":
 		why = "Потрібна назва"
-	if why == "" and of(sim).towns.any(func(t): return t.name == name):
-		why = "Місто з такою назвою вже є"
+	if why == "" and P.towns.any(func(t): return t.name == name):
+		why = "Поселення з такою назвою вже є"
 	if why != "":
-		return {"tone": "warn", "t": "Місто не засновано", "d": why}
-	var P := of(sim)
+		return {"tone": "warn", "t": "Поселення не засновано", "d": why}
 	var c := node_xz(sim, n)
-	Polity.of(sim, int(sim.CO.pol.me)).treasury -= TOWN_COST
-	var t := {"id": P.uid, "name": name, "i": n.x, "j": n.y, "x": c.x, "z": c.y, "cid": int(sim.CO.pol.me)}
+	var pop := START_POP
+	if P.towns.size() > 0:   # the settlers come from the biggest settlement
+		P.stock.wood = float(P.stock.wood) - 30.0
+		var big: Dictionary = P.towns[0]
+		for t in P.towns:
+			if t.pop > big.pop:
+				big = t
+		big.pop = float(big.pop) - 30.0
+		pop = 30.0
+	var t := {"id": P.uid, "name": name, "i": n.x, "j": n.y, "x": c.x, "z": c.y, "cid": int(sim.CO.pol.me), "pop": pop}
 	P.uid += 1
 	P.towns.append(t)
-	PolEvents.feed(sim, "soc", "good", "building", "Засновано місто %s" % name, "Збудуйте в ньому виробництво й прокладіть дороги до родовищ.")
-	return {"tone": "good", "t": "Засновано місто %s" % name, "d": "−$%.1f млрд зі скарбниці" % TOWN_COST, "town": t.id}
+	if not free:
+		PolEvents.feed(sim, "soc", "good", "house", "Засновано поселення %s" % name, "Сюди переселилися 30 людей.")
+	return {"tone": "good", "t": "Засновано поселення %s" % name, "d": "", "town": t.id}
 
 
 ## a name from the world's names nobody uses yet
@@ -259,127 +299,177 @@ static func random_name(sim: Variant, rng: RandomNumberGenerator) -> String:
 		used[t.name] = true
 	var pool: Array = sim.PL.filter(func(p): return not used.has(String(p.name)))
 	if pool.is_empty():
-		return "Місто %d" % (used.size() + 1)
+		return "Поселення %d" % (used.size() + 1)
 	return String(pool[rng.randi() % pool.size()].name)
 
 
-## a road node: a town ("t<id>") or a deposit ("d<id>"); its point and its lattice node
-static func node_of(sim: Variant, key: String) -> Dictionary:
-	var id := int(key.substr(1))
-	var o: Variant = town(sim, id) if key.begins_with("t") else dep(sim, id)
-	if o == null:
-		return {}
-	return {"x": float(o.x), "z": float(o.z), "n": node_at(sim, o.x, o.z), "name": String(o.name) if key.begins_with("t") else RN[o.r][0]}
-
-
-## a road's way over the lattice from a to b (as straight as the lattice lets it), on the player's land only
-static func road_way(sim: Variant, a: String, b: String) -> Variant:
-	var A := node_of(sim, a)
-	var B := node_of(sim, b)
-	if A.is_empty() or B.is_empty():
-		return null
-	var pts: Array = [Vector2(A.x, A.z)]
-	var n0: Vector2i = A.n
-	var n1: Vector2i = B.n
-	var dx := n1.x - n0.x
-	var dy := n1.y - n0.y
-	var steps := maxi(absi(dx), absi(dy))
-	var diag := mini(absi(dx), absi(dy))
-	var cur := n0
-	var acc := 0
-	if node_xz(sim, cur).distance_to(pts[0]) > .001:
-		pts.append(node_xz(sim, cur))
-	for k in steps:   # the diagonal steps spread evenly among the straight ones
-		acc += diag
-		var dg := acc >= steps
-		if dg:
-			acc -= steps
-		if absi(dx) >= absi(dy):
-			cur += Vector2i(signi(dx), signi(dy) if dg else 0)
-		else:
-			cur += Vector2i(signi(dx) if dg else 0, signi(dy))
-		pts.append(node_xz(sim, cur))
-	var end := Vector2(B.x, B.z)
-	if pts[pts.size() - 1].distance_to(end) > .001:
-		pts.append(end)
-	var p := PackedFloat32Array()
-	var L := 0.0
-	for i in pts.size():
-		if i > 0:
-			var m: Vector2 = (pts[i] + pts[i - 1]) / 2.0
-			if not my_land(sim, m.x, m.y):
-				return {"err": "Дорога пройшла б морем або чужою землею: прокладіть її через інше місто"}
-			L += pts[i].distance_to(pts[i - 1])
-		p.append_array([pts[i].x, pts[i].y])
-	return {"p": p, "len": L, "cost": snappedf(ROAD_COST * L / SQ, .01)}
-
-
-static func has_road(sim: Variant, a: String, b: String) -> bool:
-	return of(sim).get("roads", []).any(func(r): return (r.a == a and r.b == b) or (r.a == b and r.b == a))
-
-
-static func act_road(sim: Variant, a: String, b: String) -> Dictionary:
-	if a == b or has_road(sim, a, b):
-		return {"tone": "warn", "t": "Дорогу не прокладено", "d": "Ця дорога вже є"}
-	var r: Variant = road_way(sim, a, b)
-	if r == null:
-		return {}
-	if r.has("err"):
-		return {"tone": "warn", "t": "Дорогу не прокладено", "d": r.err}
-	var S := Polity.of(sim, int(sim.CO.pol.me))
-	if S.treasury < r.cost:
-		return {"tone": "warn", "t": "Дорогу не прокладено", "d": "Потрібно $%.2f млрд" % r.cost}
-	S.treasury -= r.cost
+## the first settlement of a new country: a node of its land near a forest (and fertile soil if there is)
+static func first_town(sim: Variant, name: String) -> int:
+	var me := int(sim.CO.pol.me)
 	var P := of(sim)
-	P.roads.append({"id": P.uid, "a": a, "b": b, "p": r.p, "len": r.len})
-	P.uid += 1
-	return {"tone": "good", "t": "Прокладено дорогу: %s — %s" % [node_of(sim, a).name, node_of(sim, b).name], "d": "−$%.2f млрд" % r.cost}
+	var R := Mulberry.new((sim.seed_value * 811 + me * 97) & 0xFFFFFFFF)
+	var woods: Array = P.deps.filter(func(d): return d.cid == me and d.r == "wood")
+	var tries := []
+	for d in woods:
+		var a := node_at(sim, d.x, d.z)
+		for o in [Vector2i(3, 2), Vector2i(-3, 2), Vector2i(2, -3), Vector2i(-2, -3), Vector2i(4, 0), Vector2i(0, 4)]:
+			tries.append(a + o)
+	for i in range(tries.size() - 1, 0, -1):   # in a random order
+		var j := int(R.next() * (i + 1))
+		var x: Vector2i = tries[i]
+		tries[i] = tries[j]
+		tries[j] = x
+	var land: Array = []
+	for t in sim.world_d.sql.size():
+		if int(sim.world_d.sql[t]) == me:
+			land.append(t)
+	for k in 40:
+		var tp := tri_pos(sim, land[int(R.next() * land.size())])
+		tries.append(node_at(sim, tp.x, tp.z))
+	for n in tries:
+		if node_mine(sim, n) and not P.deps.any(func(d): return node_at(sim, d.x, d.z) == n):
+			var r := act_found(sim, n, name, true)
+			if r.has("town"):
+				P.facs.append({"id": P.uid, "k": "gather", "pid": int(r.town), "lvl": 1, "made": {}})
+				P.uid += 1
+				return int(r.town)
+	return -1
 
 
-## the way by the roads from one node to another (the roads' own lines joined), null when they do not meet
-static func road_path(sim: Variant, from: String, to: String) -> Variant:
-	var adj := {}
-	for r in of(sim).get("roads", []):
-		if not adj.has(r.a):
-			adj[r.a] = []
-		if not adj.has(r.b):
-			adj[r.b] = []
-		adj[r.a].append([r.b, r, false])
-		adj[r.b].append([r.a, r, true])
-	if not adj.has(from):
+# ---------------------------------------------------------------------- roads: steps of the lattice laid by hand
+static func _ek(a: Vector2i, b: Vector2i) -> String:
+	if a.x > b.x or (a.x == b.x and a.y > b.y):
+		var x := a
+		a = b
+		b = x
+	return "%d,%d,%d,%d" % [a.x, a.y, b.x, b.y]
+
+
+static func has_edge(sim: Variant, a: Vector2i, b: Vector2i) -> bool:
+	return of(sim).get("edges", {}).has(_ek(a, b))
+
+
+## the road's nodes from a to b along one of the lattice's eight directions (a straight or a diagonal run)
+static func run(a: Vector2i, b: Vector2i) -> Array:
+	var d := b - a
+	if d == Vector2i.ZERO:
+		return [a]
+	if d.x != 0 and d.y != 0 and absi(d.x) != absi(d.y):
+		return []
+	var st := Vector2i(signi(d.x), signi(d.y))
+	var out := [a]
+	var c := a
+	while c != b:
+		c += st
+		out.append(c)
+	return out
+
+
+## the end of a run from a towards a point: the direction of the eight nearest to it, as far as the point
+static func snap(a: Vector2i, toward: Vector2) -> Vector2i:
+	var v := toward - Vector2(a)
+	if v.length() < .5:
+		return a
+	var ang := snappedf(v.angle(), PI / 4.0)
+	var dir := Vector2i(roundi(cos(ang)), roundi(sin(ang)))
+	var n := roundi(v.length() / Vector2(dir).length())
+	return a + dir * maxi(1, n)
+
+
+## (tests and hooks) the two runs that join a to b: the diagonal one, then the straight one
+static func two_runs(a: Vector2i, b: Vector2i) -> Array:
+	var d := b - a
+	var n := mini(absi(d.x), absi(d.y))
+	var m := a + Vector2i(signi(d.x), signi(d.y)) * n
+	var out := []
+	if n > 0:
+		out.append(run(a, m))
+	if m != b:
+		out.append(run(m, b))
+	return out
+
+
+static func road_cost(sim: Variant, steps: int) -> float:
+	return ceilf(steps * ROAD_WOOD * (1.0 - minf(.8, PolTech.k(Polity.of(sim, int(sim.CO.pol.me)), "road"))))
+
+
+## what a run would cost and whether it can be laid: [new steps, wood, why not]
+static func run_check(sim: Variant, nodes: Array) -> Array:
+	if nodes.size() < 2:
+		return [0, 0.0, "Оберіть точку по прямій або діагоналі сітки"]
+	var n := 0
+	for i in range(1, nodes.size()):
+		var m := (node_xz(sim, nodes[i]) + node_xz(sim, nodes[i - 1])) / 2.0
+		if not my_land(sim, m.x, m.y):
+			return [0, 0.0, "Дорога може йти лише по суші своєї країни"]
+		if not has_edge(sim, nodes[i - 1], nodes[i]):
+			n += 1
+	var c := road_cost(sim, n)
+	if n == 0:
+		return [0, 0.0, "Тут дорога вже є"]
+	if float(of(sim).stock.wood) < c:
+		return [n, c, "Бракує деревини: потрібно %d" % int(c)]
+	return [n, c, ""]
+
+
+static func act_run(sim: Variant, nodes: Array) -> Dictionary:
+	var ck := run_check(sim, nodes)
+	if ck[2] != "":
+		return {"tone": "warn", "t": "Дорогу не прокладено", "d": ck[2]}
+	var P := of(sim)
+	P.stock.wood = float(P.stock.wood) - float(ck[1])
+	for i in range(1, nodes.size()):
+		P.edges[_ek(nodes[i - 1], nodes[i])] = true
+	P.ver = int(P.get("ver", 0)) + 1
+	return {"tone": "", "t": "", "d": ""}
+
+
+## a deposit's node on the lattice: the nearest corner of its square, where a road reaches it
+static func dep_node(sim: Variant, d: Dictionary) -> Vector2i:
+	return node_at(sim, d.x, d.z)
+
+
+## the way by the roads from one node to another (the nodes in order), null when they do not meet
+static func road_nodes(sim: Variant, from: Vector2i, to: Vector2i) -> Variant:
+	if from == to:
+		return [from]
+	var E: Dictionary = of(sim).get("edges", {})
+	if E.is_empty():
 		return null
-	var prev := {from: null}
+	var adj := {}
+	for k in E:
+		var v: PackedStringArray = String(k).split(",")
+		var a := Vector2i(int(v[0]), int(v[1]))
+		var b := Vector2i(int(v[2]), int(v[3]))
+		if not adj.has(a):
+			adj[a] = []
+		if not adj.has(b):
+			adj[b] = []
+		adj[a].append(b)
+		adj[b].append(a)
+	if not adj.has(from) or not adj.has(to):
+		return null
+	var prev := {from: from}
 	var q := [from]
 	while q.size():
-		var u: String = q.pop_front()
+		var u: Vector2i = q.pop_front()
 		if u == to:
 			break
-		for e in adj.get(u, []):
-			if not prev.has(e[0]):
-				prev[e[0]] = [u, e[1], e[2]]
-				q.append(e[0])
+		for w in adj[u]:
+			if not prev.has(w):
+				prev[w] = u
+				q.append(w)
 	if not prev.has(to):
 		return null
-	var legs := []
-	var v := to
-	while prev[v] != null:
-		legs.push_front(prev[v])
-		v = prev[v][0]
-	var p := PackedFloat32Array()
-	var L := 0.0
-	for lg in legs:
-		var rp: PackedFloat32Array = lg[1].p
-		var n := rp.size() / 2
-		for k in n:
-			var i: int = (n - 1 - k) if lg[2] else k
-			if p.size() >= 2 and k == 0:
-				continue   # the joint is the end of the leg before
-			p.append_array([rp[i * 2], rp[i * 2 + 1]])
-		L += float(lg[1].len)
-	return {"p": p, "len": L}
+	var out := [to]
+	var c := to
+	while c != from:
+		c = prev[c]
+		out.push_front(c)
+	return out
 
 
-# ====================================================================== the player's production
+# ====================================================================== the player's buildings
 static func fac_at(sim: Variant, tid: int) -> Array:
 	return of(sim).get("facs", []).filter(func(f): return f.pid == tid)
 
@@ -406,20 +496,32 @@ static func mine(sim: Variant, d: Dictionary) -> bool:
 	return int(d.cid) == me
 
 
+static func open_(sim: Variant, k: String) -> bool:
+	var t: String = FAC[k].tech
+	return t == "" or PolTech.k(Polity.of(sim, int(sim.CO.pol.me)), t) > 0
+
+
+static func cost_text(c: Dictionary) -> String:
+	if c.is_empty():
+		return "безкоштовно"
+	var parts := []
+	for r in c:
+		parts.append("%s %d" % [PolTech.RES_N[r], int(c[r])])
+	return ", ".join(parts)
+
+
 static func build_check(sim: Variant, tid: int, k: String) -> String:
-	var me := int(sim.CO.pol.me)
 	var F: Dictionary = FAC[k]
 	var P := of(sim)
 	if town(sim, tid) == null:
-		return "Немає такого міста"
+		return "Немає такого поселення"
+	if not open_(sim, k):
+		return "Відкривається в дереві розвитку"
 	if fac_at(sim, tid).size() >= PER_TOWN:
-		return "У місті вже %d виробництва" % PER_TOWN
-	if Polity.of(sim, me).treasury < F.cost:
-		return "Бракує коштів у скарбниці"
-	if P.stock.wood < F.wood:
-		return "Бракує деревини"
-	if P.stock.stone < F.stone:
-		return "Бракує каменю"
+		return "У поселенні вже %d будівель" % PER_TOWN
+	for r in F.cost:
+		if float(P.stock.get(r, 0.0)) < float(F.cost[r]):
+			return "Бракує: %s" % PolTech.RES_N[r]
 	return ""
 
 
@@ -429,18 +531,22 @@ static func act_build(sim: Variant, tid: int, k: String) -> Dictionary:
 		return {"tone": "warn", "t": "Не збудовано", "d": why}
 	var F: Dictionary = FAC[k]
 	var P := of(sim)
-	Polity.of(sim, int(sim.CO.pol.me)).treasury -= F.cost
-	P.stock.wood -= F.wood
-	P.stock.stone -= F.stone
+	for r in F.cost:
+		P.stock[r] = float(P.stock[r]) - float(F.cost[r])
 	P.facs.append({"id": P.uid, "k": k, "pid": tid, "lvl": 1, "made": {}})
 	P.uid += 1
-	PolEvents.feed(sim, "econ", "good", F.ic, "Збудовано: %s у місті %s" % [F.n, town(sim, tid).name], "Прокладіть дорогу до родовища й підключіть його до заводу.")
-	return {"tone": "good", "t": "Збудовано: %s" % F.n, "d": "Тепер прокладіть дорогу до родовища й підключіть його"}
+	var need: Array = F.in
+	return {"tone": "good", "t": "Збудовано: %s" % F.n, "d": ("Прокладіть дорогу до родовища (%s) і підключіть його" % ", ".join(need.map(func(r): return RN[r][0].to_lower()))) if need.size() else ""}
 
 
-static func upgrade_cost(f: Dictionary) -> Array:   # $B, wood, stone
+static func upgrade_cost(f: Dictionary) -> Dictionary:
 	var F: Dictionary = FAC[f.k]
-	return [F.cost * .8 * f.lvl, ceilf(F.wood * .5 * f.lvl), ceilf(F.stone * .5 * f.lvl)]
+	var c := {"wood": 20.0 * f.lvl}
+	if f.lvl >= 2:
+		c.stone = 20.0 * f.lvl
+	for r in F.cost:
+		c[r] = float(c.get(r, 0.0)) + float(F.cost[r]) * f.lvl
+	return c
 
 
 static func act_upgrade(sim: Variant, id: int) -> Dictionary:
@@ -449,14 +555,13 @@ static func act_upgrade(sim: Variant, id: int) -> Dictionary:
 		return {}
 	var c := upgrade_cost(f)
 	var P := of(sim)
-	var S := Polity.of(sim, int(sim.CO.pol.me))
-	if S.treasury < c[0] or P.stock.wood < c[1] or P.stock.stone < c[2]:
-		return {"tone": "warn", "t": "Бракує ресурсів", "d": "Потрібно $%.1f млрд, деревина %d, камінь %d" % [c[0], int(c[1]), int(c[2])]}
-	S.treasury -= c[0]
-	P.stock.wood -= c[1]
-	P.stock.stone -= c[2]
+	for r in c:
+		if float(P.stock.get(r, 0.0)) < float(c[r]):
+			return {"tone": "warn", "t": "Бракує ресурсів", "d": "Потрібно: %s" % cost_text(c)}
+	for r in c:
+		P.stock[r] = float(P.stock[r]) - float(c[r])
 	f.lvl += 1
-	return {"tone": "good", "t": "%s — рівень %d" % [FAC[f.k].n, f.lvl], "d": "Потужність зросла"}
+	return {"tone": "good", "t": "%s — рівень %d" % [FAC[f.k].n, f.lvl], "d": "Віддача зросла"}
 
 
 static func act_demolish(sim: Variant, id: int) -> Dictionary:
@@ -471,16 +576,30 @@ static func act_demolish(sim: Variant, id: int) -> Dictionary:
 	return {"tone": "", "t": "Розібрано: %s" % FAC[f.k].n, "d": ""}
 
 
-## the way of a line: only by the player's roads, from the deposit to the plant's town
+## the way of a line: only by the player's roads, from the deposit's node to the building's settlement
 static func link_path(sim: Variant, d: Dictionary, f: Dictionary) -> Variant:
-	return road_path(sim, "d%d" % d.id, "t%d" % f.pid)
+	var t: Variant = town(sim, f.pid)
+	if t == null:
+		return null
+	var ns: Variant = road_nodes(sim, dep_node(sim, d), Vector2i(t.i, t.j))
+	if ns == null:
+		return null
+	var p := PackedFloat32Array([d.x, d.z])
+	var L := 0.0
+	var last := Vector2(d.x, d.z)
+	for n in ns:
+		var q := node_xz(sim, n)
+		p.append_array([q.x, q.y])
+		L += q.distance_to(last)
+		last = q
+	return {"p": p, "len": L}
 
 
 static func link_check(sim: Variant, d: Dictionary, f: Dictionary) -> String:
 	if not mine(sim, d):
 		return "Родовище не на вашій землі"
 	if not FAC[f.k].in.has(d.r):
-		return "%s не переробляє цей ресурс" % FAC[f.k].n
+		return "%s не бере цей ресурс" % FAC[f.k].n
 	if int(d.fac) >= 0:
 		return "Родовище вже підключене"
 	if d.left <= 0:
@@ -498,12 +617,12 @@ static func act_link(sim: Variant, dep_id: int, fac_id: int) -> Dictionary:
 		return {"tone": "warn", "t": "Не підключено", "d": why}
 	var path: Variant = link_path(sim, d, f)
 	if path == null:
-		return {"tone": "warn", "t": "Не підключено", "d": "Немає дороги від родовища до міста заводу: прокладіть її"}
+		return {"tone": "warn", "t": "Не підключено", "d": "Немає дороги від родовища до поселення: прокладіть її"}
 	var P := of(sim)
 	P.links.append({"id": P.uid, "dep": d.id, "fac": f.id, "p": path.p, "len": path.len})
 	P.uid += 1
 	d.fac = f.id
-	return {"tone": "good", "t": "Підключено: %s → %s" % [RN[d.r][0], FAC[f.k].n], "d": "Ресурс іде дорогою до міста %s" % town(sim, f.pid).name}
+	return {"tone": "good", "t": "Підключено: %s → %s" % [RN[d.r][0], FAC[f.k].n], "d": "Ресурс іде дорогою до поселення %s" % town(sim, f.pid).name}
 
 
 static func _unlink(sim: Variant, l: Dictionary) -> void:
@@ -521,84 +640,72 @@ static func act_unlink(sim: Variant, dep_id: int) -> Dictionary:
 	return {}
 
 
-## a plant's capacity a month at its level, in the units of what it makes
-static func cap(sim: Variant, f: Dictionary, g: String) -> float:
-	if g == "wood" or g == "stone":
-		return BUILD_UNIT * f.lvl
-	var kc: float = float(sim.CO.pol.ec.get("kc", {}).get(g, 1.0)) if sim.CO.pol.has("ec") else 1.0
-	return PolEcon.LVL_VALUE / PolEcon.GOODS[g].p * kc * f.lvl * .6
-
-
-## the month: every plant takes from its deposits what it can work and puts what it makes in the stores
-static func month(sim: Variant) -> void:
+# ====================================================================== the day of the settlements
+## the hands, the work of every building (its deposit joined), the food eaten, the people born or lost,
+## the points of development
+static func day(sim: Variant) -> void:
 	var P := of(sim)
-	if P.is_empty():
+	if P.is_empty() or P.towns.is_empty():
 		return
-	var me := int(sim.CO.pol.me)
-	var S := Polity.of(sim, me)
-	var E: Dictionary = sim.CO.pol.ec.st.get(str(me), {}) if sim.CO.pol.has("ec") else {}
+	var S := Polity.of(sim, int(sim.CO.pol.me))
+	var pop := population(sim)
+	var demand := 0.0
+	for f in P.facs:
+		demand += float(FAC[f.k].work) * f.lvl
+	var hands := minf(1.0, pop * .6 / maxf(1.0, demand))
+	P.flow = {"food": 0.0, "wood": 0.0, "stone": 0.0}
 	for f in P.facs:
 		var F: Dictionary = FAC[f.k]
 		f.made = {}
-		S.treasury -= F.cost * .01 * f.lvl   # the upkeep
-		var ls: Array = P.links.filter(func(l): return l.fac == f.id)
-		var ds := []
-		for l in ls:
-			var d: Variant = dep(sim, int(l.dep))
-			if d != null and d.left > 0 and mine(sim, d):
-				ds.append(d)
-		if ds.is_empty():
+		if F.out == "":
 			continue
-		if F.out == "*":   # each ore to its own good
+		var q: float = float(F.q) / 30.0 * f.lvl * hands * (1.0 + PolTech.k(S, F.out))
+		if F.in.size():
+			var ds := []
+			for l in P.links:
+				if l.fac == f.id:
+					var d: Variant = dep(sim, int(l.dep))
+					if d != null and d.left > 0 and mine(sim, d):
+						ds.append(d)
+			if ds.is_empty():
+				continue
+			q *= minf(2.0, .7 + .3 * ds.size())
 			for d in ds:
-				var q := minf(d.left, cap(sim, f, d.r) * (.5 + .25 * d.size))
-				d.left -= q
-				_put(sim, P, E, d.r, q)
-				f.made[d.r] = float(f.made.get(d.r, 0.0)) + q
-			continue
-		var out: String = "grain" if F.out == "grain" else F.out
-		var c := cap(sim, f, out)
-		var av := {}    # deposit id → what it can give this month
-		var got := {}   # resource → what all its deposits can give
-		for d in ds:
-			av[d.id] = minf(d.left, c * (.5 + .25 * d.size))
-			got[d.r] = float(got.get(d.r, 0.0)) + av[d.id]
-		var any_: bool = F.get("any", false)
-		var q := 0.0
-		if any_:
-			q = _sum(got)
-		else:
-			q = 1e9
-			for r in F.in:
-				q = minf(q, float(got.get(r, 0.0)))
-		q = minf(q, c)
-		if q <= 0:
-			continue
-		# what was taken, from each deposit by its share: of the whole (any input) or of its own input (all of them)
-		var tot := _sum(got)
-		for d in ds:
-			var take: float = q * av[d.id] / maxf(.001, tot if any_ else float(got[d.r]))
-			d.left = maxf(0.0, d.left - take)
-			if d.left <= 0:
-				PolEvents.feed(sim, "econ", "warn", RN[d.r][1], "Родовище вичерпане: %s" % RN[d.r][0], "Підключіть до заводу інше родовище.")
-		_put(sim, P, E, out, q)
-		f.made[out] = q
+				d.left = maxf(0.0, float(d.left) - q / ds.size() * .5)
+				if d.left <= 0:
+					PolEvents.feed(sim, "econ", "warn", RN[d.r][1], "Родовище вичерпане: %s" % RN[d.r][0], "Підключіть інше родовище.")
+		P.stock[F.out] = float(P.stock.get(F.out, 0.0)) + q
+		P.flow[F.out] += q
+		f.made[F.out] = q * 30.0
+	# the food: everyone eats; with food in store the settlements grow (up to their houses and the country's order)
+	var eat := pop / 30.0
+	P.flow.food -= eat
+	P.stock.food = float(P.stock.food) - eat
+	var org := org_cap(sim)
+	if P.stock.food < 0:   # hunger
+		P.stock.food = 0.0
+		for t in P.towns:
+			t.pop = maxf(5.0, float(t.pop) * .992)
+		if int(P.get("hunger", 0)) % 15 == 0:
+			PolEvents.feed(sim, "soc", "bad", "alert", "Голод: їжі не вистачає", "Люди гинуть і тікають. Збудуйте збиральників чи поле.")
+		P.hunger = int(P.get("hunger", 0)) + 1
+	else:
+		P.hunger = 0
+		for t in P.towns:
+			var room := minf(housing(sim, t) - float(t.pop), (org - pop) * float(t.pop) / maxf(1.0, pop))
+			if room > 0 and (P.flow.food >= 0 or P.stock.food > eat * 20.0):   # fed now, or with three weeks in store
+				var g := minf(room, maxf(.25, float(t.pop) * .006))
+				t.pop = float(t.pop) + g
+	P.blocked = "house" if P.towns.all(func(t): return float(t.pop) >= housing(sim, t) - .5) else ("org" if population(sim) >= org - .5 else "")
+	# the points of development: the people think
+	var T := PolTech.st(sim)
+	T.pts = float(T.pts) + population(sim) / 150.0 * (1.0 + PolTech.k(S, "pts"))
 
 
-static func _sum(d: Dictionary) -> float:
-	var x := 0.0
-	for k in d:
-		x += d[k]
-	return x
+## (the world's monthly turn: nothing more here, the settlements live by the day)
+static func month(_sim: Variant) -> void:
+	pass
 
 
-static func _put(sim: Variant, P: Dictionary, E: Dictionary, g: String, q: float) -> void:
-	if g == "wood" or g == "stone":
-		P.stock[g] = float(P.stock.get(g, 0.0)) + q
-	elif E.size() and E.stock.has(g):
-		E.stock[g] += q
-
-
-## the zones for the map: a byte a triangle (0 none, 1 forest, 2 stone, 3 fertile soil)
 static func zone_bytes(sim: Variant) -> PackedByteArray:
 	return of(sim).get("zones", PackedByteArray())

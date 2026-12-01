@@ -259,7 +259,7 @@ static func month(sim: Variant) -> void:
 	# the world: now and then a state offers the player a treaty, and the others sign among themselves
 	var me: int = int(P.me)
 	var n: int = sim.states.size()
-	if R.next() < .45:
+	if R.next() < .45 and false:   # (the player's country starts from nothing: no offers for now)
 		var who := int(R.next() * n)
 		if who != me:
 			var kind: String = ["nap", "fta", "science", "transit", "energy", "resource", "loan"][int(R.next() * 7)]

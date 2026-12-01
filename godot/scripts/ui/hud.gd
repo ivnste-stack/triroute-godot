@@ -31,6 +31,7 @@ const RAIL := [["polState", "flag", "Держава", "Ваша країна: п
 	["|"],
 	["ruler", "ruler", "Виміряти відстань", "Точки на мапі (міста чи будь-яке місце на дорозі): відстань по дорогах, час і пальне для обраної техніки."],
 	["news", "news", "Стрічка новин", "Що відбувається у світі."]]
+const POL_RAIL := ["polState", "polProd", "polWorld", "polNews"]   # «Держава» from nothing: the rest opens in later eras
 const SPEED := [["pause", "Пауза (пробіл)"], ["play", "Звичайна швидкість"], ["ff", "Швидко"], ["fff", "Дуже швидко"]]
 
 var session: GameSession
@@ -157,7 +158,7 @@ func _build_pol_top() -> void:
 	var row := Ui.hbox(0)
 	kp.add_child(row)
 	top.add_child(kp)
-	var names := ["ВВП", "Бюджет / рік", "Скарбниця", "Стабільність", "Безробіття", "Військова сила", "Довіра світу", "Дослідження"]
+	var names := ["Населення", "Їжа", "Деревина", "Камінь", "Очки розвитку", "Епоха"]
 	for i in names.size():
 		var cell := PanelContainer.new()
 		cell.add_theme_stylebox_override("panel", _cell_box(i < names.size() - 1))
@@ -171,11 +172,9 @@ func _build_pol_top() -> void:
 
 func _pol_refresh() -> void:
 	var sim := session.sim
-	var P: Dictionary = sim.CO.pol
-	var me: int = int(P.me)
+	var me: int = int(sim.CO.pol.me)
 	var st: Dictionary = sim.states[me]
-	var S := Polity.of(sim, me)
-	var key := "%d|%s|%s" % [me, st.name, st.leader]
+	var key := "%d|%s|%s" % [me, st.name, hash(st.flag)]
 	if key != _pol_key:
 		_pol_key = key
 		for c in _pol_flag.get_children():
@@ -183,17 +182,21 @@ func _pol_refresh() -> void:
 		var f := Flags.rect(st, 46, 30)
 		_pol_flag.add_child(f)
 		_pol_name.text = st.full
-		_pol_sub.text = "%s · %s" % [Polity.gov(sim, me), st.leader]
-	var bn := func(x: float) -> String: return "$%s млрд" % (Ui._f(x, 1) if absf(x) < 100 else Ui.grp(roundi(x)))
-	_put(_pol_vals[0], [[bn.call(S.gdp)], ["%s%.1f%%" % ["+" if S.growth >= 0 else "", S.growth], Ui.GOOD if S.growth >= 0 else Ui.BAD, 11]])
-	_put(_pol_vals[1], [[bn.call(Polity.budget(S))]])
-	_put(_pol_vals[2], [[bn.call(S.treasury), Ui.FG if S.treasury >= 0 else Ui.BAD]])
-	_put(_pol_vals[3], [["%d%%" % int(S.stab), Ui.GOOD if S.stab >= 65 else (Ui.BAD if S.stab < 35 else Ui.FG)]])
-	_put(_pol_vals[4], [["%.1f%%" % S.unemp, Ui.GOOD if S.unemp <= 5 else (Ui.BAD if S.unemp >= 12 else Ui.FG)]])
-	_put(_pol_vals[5], [[Ui.grp(roundi(PolWar.power(sim, me))) if P.has("war") else "—"], ["⚔", Ui.BAD, 11] if P.has("war") and PolWar.wars_of(sim, me).size() else ["", Ui.FG, 11]])
-	_put(_pol_vals[6], [["%d%%" % int(PolDip.trust(sim, me)) if P.has("dip") else "—"]])
-	var cur: String = PolTech.of(sim, me).get("cur", "") if P.has("tech") else ""
-	_put(_pol_vals[7], [["%d%%" % int(minf(99.0, PolTech.of(sim, me).prog / float(PolTech.T[cur].cost) * 100)) if cur != "" else "—", Ui.FG if cur != "" else Ui.WARN]])
+		_pol_sub.text = "Ваш народ"
+	# the people and the stores of the settlements (and what a day adds to them), the points, the era
+	var P := PolProd.of(sim)
+	var T := PolTech.st(sim)
+	var era: int = int(T.get("era", 1))
+	var fl: Dictionary = P.get("flow", {})
+	var pop := PolProd.population(sim)
+	var goal: int = PolTech.ERA_GOAL[era - 1]
+	_put(_pol_vals[0], [[Ui.grp(roundi(pop))], ["/ %s" % Ui.grp(goal), Ui.MUTED, 11]])
+	for i in 3:
+		var r: String = ["food", "wood", "stone"][i]
+		var f: float = float(fl.get(r, 0.0)) * 30.0
+		_put(_pol_vals[1 + i], [[Ui.grp(roundi(float(P.get("stock", {}).get(r, 0.0))))], ["%s%s/міс" % ["+" if f >= 0 else "−", Ui.grp(roundi(absf(f)))], Ui.GOOD if f > 0 else (Ui.BAD if f < 0 else Ui.MUTED), 11]])
+	_put(_pol_vals[4], [[Ui.grp(roundi(float(T.get("pts", 0.0))))], ["+%s/міс" % Ui.grp(roundi(PolTech.points(sim, me))), Ui.MUTED, 11]])
+	_put(_pol_vals[5], [[PolTech.ERA_R[era - 1]], [PolTech.ERA_N[era - 1], Ui.MUTED, 11]])
 
 
 ## the right border of a cell (border-right: 1px solid var(--line))
@@ -817,7 +820,7 @@ func _rail_state() -> void:
 		var on: bool = id == open_window or id == tool_on
 		var b: Button = _rail_btns[id][0]
 		if _rail_btns[id][2] != "":
-			b.visible = pol if _rail_btns[id][2] == "pol" else (alt and not pol)
+			b.visible = (pol and id in POL_RAIL) if _rail_btns[id][2] == "pol" else (alt and not pol)
 		elif id.begins_with("co") or id == "news" or id == "ruler":   # the company's windows and tools: not in «Держава»
 			b.visible = not pol
 		if id == "coNet":   # the alternative balance calls the hubs terminals

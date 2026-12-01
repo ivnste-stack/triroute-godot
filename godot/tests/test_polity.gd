@@ -141,8 +141,8 @@ func test_diplomacy_and_blocs() -> String:
 		offers += maxi(0, dip.offers.size() - n0)
 	if dip.treaties.size() < 5:
 		return "the world signed only %d treaties in 2 years" % dip.treaties.size()
-	if offers == 0:
-		return "nobody offered the player anything"
+	if offers > 0:   # the player's young country gets no offers for now (it starts from nothing)
+		return "the world made offers to a country of one settlement"
 	# the player: the friendliest neighbour takes a non-aggression pact (a sure one forced by the relations)
 	var best := -1
 	for c in sim.states.size():
@@ -256,130 +256,94 @@ func test_armies_and_wars() -> String:
 	return ""
 
 
-## technologies and events: the player's research is done and works in the economy, the AI researches its own,
-## and the world's news comes in its categories — a crisis where the debt has outgrown the economy
-func test_technology_and_events() -> String:
+## the world's events: the news comes in its categories — a crisis where the debt has outgrown the economy
+func test_world_events() -> String:
 	if not ClassDB.class_exists("TRWorldGen"):
 		return "no native module"
 	var sim := _game(512)
 	var me: int = int(sim.CO.pol.me)
-	var S := Polity.of(sim, me)
-	if PolTech.act_research(sim, "geo").tone != "warn":
-		return "a technology researched before the one it needs"
-	PolTech.act_research(sim, "mech")
+	var other := (me + 1) % sim.states.size()
+	var S := Polity.of(sim, other)
 	S.debt = S.gdp * 1.5   # a debt over the economy: a crisis is coming
-	var cats := {}
 	for i in 36:
 		sim.co_month()
-		if PolTech.of(sim, me).cur == "":
-			var open := PolTech.T.keys().filter(func(id): return PolTech.available(sim, me, id))
-			if open.size():
-				PolTech.act_research(sim, open[0])
-	var R := PolTech.of(sim, me)
-	if not R.done.has("mech") or PolTech.k(S, "out") < .05:
-		return "mechanisation not done or not working (%s)" % str(R.done)
-	if PolTech.out_k(S, "steel") <= 1.0:
-		return "no output bonus"
-	var ai := 0
-	for cid in sim.CO.pol.tech.st:
-		if int(cid) != me:
-			ai += sim.CO.pol.tech.st[cid].done.size()
-	if ai < 20:
-		return "the AI researched only %d technologies in 3 years" % ai
+	var cats := {}
 	for x in sim.CO.pol.feed:
 		cats[x.cat] = int(cats.get(x.cat, 0)) + 1
 	if cats.size() < 3:
 		return "the news of only %s" % str(cats)
-	var crisis: bool = sim.CO.pol.feed.any(func(x): return x.t.begins_with("Фінансова криза") and x.t.ends_with(sim.states[me].name))
-	if not crisis:
+	if not sim.CO.pol.feed.any(func(x): return x.t.begins_with("Фінансова криза") and x.t.ends_with(sim.states[other].name)):
 		return "no crisis with a debt of 150% of GDP"
-	print("       3 years: the player %d technologies, the AI %d; news %s" % [R.done.size(), ai, str(cats)])
+	if sim.CO.pol.feed.any(func(x): return x.t.ends_with(sim.states[me].name) and (x.t.begins_with("Фінансова криза") or x.t.begins_with("Епідемія"))):
+		return "the player's young country got the world's crises"
+	print("       3 years of news %s" % str(cats))
 	return ""
 
 
-## production on the map: zones and deposits on the land, a sawmill and a quarry in the player's towns joined
-## to their deposits by road make wood and stone, and a power plant joined to coal makes energy for the economy
-func test_production_on_the_map() -> String:
+## from nothing: one settlement of 100, the tree's first diamonds, lumberjacks joined to a forest by a road laid
+## by hand (and not before the road), the people growing with food, houses and order
+func test_settlement_from_nothing() -> String:
 	if not ClassDB.class_exists("TRWorldGen"):
 		return "no native module"
 	var sim := _game(777)
+	PolEcon.blank_start(sim)
 	var me: int = int(sim.CO.pol.me)
 	var P := PolProd.of(sim)
-	var zc := {}
-	for z in P.zones:
-		zc[z] = int(zc.get(z, 0)) + 1
-	if zc.size() < 4 or int(zc.get(1, 0)) < 500 or int(zc.get(2, 0)) < 500 or int(zc.get(3, 0)) < 500:
-		return "zones too few: %s" % str(zc)
-	var mine: Array = P.deps.filter(func(d): return d.cid == me)
-	for r in ["wood", "stone"]:
-		if not mine.any(func(d): return d.r == r):
-			return "the player has no %s to build with" % r
-	# a town on the player's land (not on the sea, not abroad), roads to a wood and a stone deposit
-	var S := Polity.of(sim, me)
-	S.treasury = 20.0
-	var cap := -1
-	for p in sim.PL:
-		if int(p.cid) == me and p.type == "cap":
-			cap = int(p.id)
-	var n := PolProd.node_at(sim, sim.PL[cap].x, sim.PL[cap].z)
-	var tid := -1
-	for dn in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1)]:
-		var r := PolProd.act_found(sim, n + dn, "Перше")
-		if r.has("town"):
-			tid = int(r.town)
-			break
-	if tid < 0:
-		return "no town founded by the capital"
-	var sea := -1
-	for t in sim.world_d.sql.size():
-		if int(sim.world_d.sql[t]) < 0:
-			sea = t
-			break
-	var sp := PolProd.tri_pos(sim, sea)
-	if PolProd.act_found(sim, PolProd.node_at(sim, sp.x, sp.z), "Морське").has("town"):
-		return "a town founded at sea"
-	if PolProd.act_build(sim, tid, "sawmill").tone != "good" or PolProd.act_build(sim, tid, "quarry").tone != "good":
-		return "no sawmill or quarry built"
-	var saw: Dictionary = P.facs[0]
-	var qua: Dictionary = P.facs[1]
-	var near := func(r: String) -> Array:
-		var ds: Array = mine.filter(func(d): return d.r == r)
-		ds.sort_custom(func(a, b): return Vector2(a.x - sim.PL[cap].x, a.z - sim.PL[cap].z).length() < Vector2(b.x - sim.PL[cap].x, b.z - sim.PL[cap].z).length())
-		return ds
-	var wd: Variant = null
-	for d in near.call("wood"):
-		if PolProd.act_link(sim, d.id, saw.id).tone == "good":
-			return "joined with no road"
-		if PolProd.act_road(sim, "d%d" % d.id, "t%d" % tid).tone == "good":
-			wd = d
-			break
-	var st: Variant = null
-	for d in near.call("stone"):
-		if PolProd.act_road(sim, "d%d" % d.id, "t%d" % tid).tone == "good":
-			st = d
-			break
-	if wd == null or st == null:
-		return "no road to a wood or a stone deposit"
-	if PolProd.act_link(sim, st.id, saw.id).tone == "good":
-		return "stone joined to a sawmill"
-	var r1 := PolProd.act_link(sim, wd.id, saw.id)
-	var r2 := PolProd.act_link(sim, st.id, qua.id)
-	if r1.tone != "good" or r2.tone != "good":
-		return "not joined: %s / %s" % [r1.d, r2.d]
-	# the line runs along the road itself
-	var road: Dictionary = P.roads[0]
+	if P.towns.size() > 0 or not P.edges.is_empty():
+		return "the land does not start empty"
+	var tid := PolProd.first_town(sim, "Перше")
+	var t: Variant = PolProd.town(sim, tid)
+	if t == null or int(t.pop) != 100 or not PolProd.node_mine(sim, Vector2i(t.i, t.j)):
+		return "no first settlement of 100 on the player's land"
+	if PolProd.found_check(sim, Vector2i(t.i + 6, t.j)) == "":
+		return "a second settlement before the tree allows it"
+	if PolProd.act_build(sim, tid, "woodcut").tone == "good":
+		return "lumberjacks before the stone axe"
+	for i in 40:   # the points of the first days
+		sim.co_day_begin()
+	if PolTech.act_research(sim, "w1").tone != "good":
+		return "the stone axe not researched (%.1f points)" % PolTech.st(sim).pts
+	if PolTech.act_research(sim, "w3").tone == "good":
+		return "a diamond opened out of its order"
+	if PolProd.act_build(sim, tid, "woodcut").tone != "good":
+		return "no lumberjacks built"
+	var wc: Dictionary = P.facs.filter(func(f): return f.k == "woodcut")[0]
+	var ds: Array = P.deps.filter(func(d): return d.cid == me and d.r == "wood")
+	ds.sort_custom(func(a, b): return Vector2(a.x - t.x, a.z - t.z).length() < Vector2(b.x - t.x, b.z - t.z).length())
+	var d: Dictionary = ds[0]
+	if PolProd.act_link(sim, d.id, wc.id).tone == "good":
+		return "a deposit joined with no road"
+	if not PolProd.run(Vector2i(0, 0), Vector2i(2, 1)).is_empty():
+		return "a road run off the lattice's eight directions"
+	P.stock.wood = 200.0
+	for rn in PolProd.two_runs(Vector2i(t.i, t.j), PolProd.dep_node(sim, d)):
+		var r := PolProd.act_run(sim, rn)
+		if r.tone == "warn":
+			return "the road not laid: %s" % r.d
+	if PolProd.act_link(sim, d.id, wc.id).tone != "good":
+		return "the forest not joined after the road"
 	var line: Dictionary = P.links[0]
-	if line.p.size() != road.p.size():
-		return "the line does not follow the road"
 	var w0: float = P.stock.wood
-	var s0: float = P.stock.stone
-	for i in 3:
-		sim.co_month()
-	if P.stock.wood <= w0 or P.stock.stone <= s0:
-		return "no wood or stone made (%.0f→%.0f, %.0f→%.0f)" % [w0, P.stock.wood, s0, P.stock.stone]
-	print("       zones %s; the player's %d deposits; 3 months: wood %.0f→%.0f, stone %.0f→%.0f" % [str(zc), mine.size(), w0, P.stock.wood, s0, P.stock.stone])
+	for i in 60:
+		sim.co_day_begin()
+	if P.stock.wood <= w0:
+		return "no wood from the lumberjacks"
+	var p0 := PolProd.population(sim)
+	# order and houses: the people grow to what the land feeds
+	for id in ["g1", "g2", "h1"]:
+		PolTech.st(sim).pts = 999.0
+		P.stock.food = 999.0
+		PolTech.act_research(sim, id)
+	PolProd.act_build(sim, tid, "house")
+	for i in 120:
+		sim.co_day_begin()
+	var p1 := PolProd.population(sim)
+	if p1 <= p0 + 20:
+		return "the people did not grow (%d → %d)" % [p0, p1]
+	if PolTech.advance_why(sim) == "":
+		return "the next era open too early"
+	print("       a settlement of %d, a road of %d steps, wood %d → %d, people %d → %d" % [100, line.p.size() / 2 - 1, w0, P.stock.wood, p0, p1])
 	return ""
-
 
 
 ## from scratch: no plants and little money anywhere; the AI builds its economy and the world holds together
@@ -392,7 +356,7 @@ func test_world_from_scratch() -> String:
 	for c in ec.st:
 		if ec.st[c].ents.size() > 0:
 			return "a country starts with plants"
-	if PolProd.of(sim).towns.size() > 0 or PolProd.of(sim).roads.size() > 0:
+	if PolProd.of(sim).towns.size() > 0 or PolProd.of(sim).edges.size() > 0:
 		return "the map starts with towns or roads"
 	for i in 24:
 		sim.co_month()

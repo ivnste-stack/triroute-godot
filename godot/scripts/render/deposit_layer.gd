@@ -9,6 +9,9 @@ var camera: MapCamera
 var session: GameSession
 var hits: Array = []    # {kind: "dep" | "fac" | "town", id, p: Vector2}
 var pick: Variant = null   # a lattice node picked for a new town (Vector2i), ringed on the map
+var draft: Array = []         # the road being laid: its nodes so far
+var draft_hover: Array = []   # the run the pointer points at
+var draft_ok := true
 var _key := ""
 
 
@@ -30,7 +33,7 @@ func _process(_d: float) -> void:
 		return
 	var P := PolProd.of(session.sim)
 	var k := "%s|%s|%d|%d|%d|%d|%d|%d|%s|%d" % [camera.global_transform, size, P.facs.size(), P.links.size(), MapVis.ver, int(session.sim.CO.pol.month),
-		P.get("towns", []).size(), P.get("roads", []).size(), pick, P.deps.reduce(func(a, d): return a + (1 if d.fac >= 0 else 0), 0)]
+		P.get("towns", []).size(), P.get("edges", {}).size(), pick, P.deps.reduce(func(a, d): return a + (1 if d.fac >= 0 else 0), 0)] + "|%s|%s|%s" % [draft.size(), draft_hover, draft_ok]
 	if k != _key:
 		_key = k
 		queue_redraw()
@@ -43,6 +46,11 @@ func _proj(x: float, z: float) -> Variant:
 	return camera.proj(w)
 
 
+func _proj_n(n: Vector2i) -> Variant:
+	var c := PolProd.node_xz(session.sim, n)
+	return _proj(c.x, c.y)
+
+
 func _draw() -> void:
 	hits = []
 	if not _on() or camera.dist > 40:
@@ -52,16 +60,36 @@ func _draw() -> void:
 	var s := clampf(100.0 / camera.dist, 11.0, 19.0)   # as the checkpoints
 	# the player's roads: as the game's own roads, an amber line on a dark casing
 	var rw := clampf(30.0 / camera.dist, 2.0, 4.0)
-	for r in P.get("roads", []):
+	var dark := Color(6 / 255.0, 12 / 255.0, 18 / 255.0, .7)
+	var segs := []
+	for k in P.get("edges", {}):
+		var v: PackedStringArray = String(k).split(",")
+		var qa: Variant = _proj_n(Vector2i(int(v[0]), int(v[1])))
+		var qb: Variant = _proj_n(Vector2i(int(v[2]), int(v[3])))
+		if qa != null and qb != null:
+			segs.append([qa, qb])
+	for sg in segs:
+		draw_line(sg[0], sg[1], dark, rw + 2.5, true)
+	for sg in segs:
+		draw_line(sg[0], sg[1], Color("#f4b453"), rw, true)
+	for sg in segs:   # round joints
+		draw_circle(sg[0], rw / 2.0, Color("#f4b453"), true, -1.0, true)
+		draw_circle(sg[1], rw / 2.0, Color("#f4b453"), true, -1.0, true)
+	# the road being laid: what is laid in this go, the run under the pointer (green: can be laid)
+	if draft_hover.size() > 1:
 		var pts := PackedVector2Array()
-		var p: PackedFloat32Array = r.p
-		for i in range(0, p.size(), 2):
-			var q: Variant = _proj(p[i], p[i + 1])
+		for n in draft_hover:
+			var q: Variant = _proj_n(n)
 			if q != null:
 				pts.append(q)
 		if pts.size() > 1:
-			draw_polyline(pts, Color(6 / 255.0, 12 / 255.0, 18 / 255.0, .7), rw + 2.5, true)
-			draw_polyline(pts, Color("#f4b453"), rw, true)
+			draw_polyline(pts, Color(Ui.GOOD if draft_ok else Ui.BAD, .85), rw + 1.0, true)
+			for q in pts:
+				draw_circle(q, 3.0, Color(Ui.GOOD if draft_ok else Ui.BAD), true, -1.0, true)
+	if draft.size() > 0:
+		var q0: Variant = _proj_n(draft[draft.size() - 1])
+		if q0 != null:
+			draw_arc(q0, 8.0, 0, TAU, 24, Ui.ACCENT, 2.0, true)
 	# the lines: deposit → by the roads → plant
 	for l in P.links:
 		var d: Variant = PolProd.dep(sim, int(l.dep))
@@ -96,7 +124,7 @@ func _draw() -> void:
 		var dm := 6.0
 		draw_colored_polygon(PackedVector2Array([q + Vector2(0, -dm), q + Vector2(dm, 0), q + Vector2(0, dm), q + Vector2(-dm, 0)]), Color("#5cc8f2"))
 		draw_polyline(PackedVector2Array([q + Vector2(0, -dm), q + Vector2(dm, 0), q + Vector2(0, dm), q + Vector2(-dm, 0), q + Vector2(0, -dm)]), Color(.04, .07, .1), 1.5, true)
-		var nm := String(t.name).to_upper()
+		var nm := "%s · %d" % [String(t.name).to_upper(), int(t.pop)]
 		var fs := 12
 		var tw := font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		var bx := Rect2(q + Vector2(10, -10), Vector2(tw + 12, 20))
