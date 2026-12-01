@@ -1032,15 +1032,28 @@ func build_card_for(j: Dictionary) -> void:
 
 # ====================================================================== the card of a country / settlement
 func show_country(k: int) -> void:
+	if sim.CO.has("pol"):   # «Держава»: the state's card in «Світ», not the logistics' inspector
+		_pol_card(k)
+		return
 	sel_c = k
 	sel_p = -1
 	_build_insp()
 
 
 func show_place(pid: int) -> void:
+	if sim.CO.has("pol"):
+		_pol_card(int(sim.PL[pid].cid))
+		return
 	sel_p = pid
 	sel_c = sim.PL[pid].cid
 	_build_insp()
+
+
+func _pol_card(cid: int) -> void:
+	PolWin.picked = cid
+	map._mat.set_shader_parameter("sel", cid)
+	open_window.emit("polWorld")
+	acted.emit({})
 
 
 func close_insp() -> void:

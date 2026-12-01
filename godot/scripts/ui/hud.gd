@@ -49,6 +49,16 @@ var _grade_key := ""
 var _refresh_t := 0.0
 var studio := {}   # the trailer studio's numbers shown instead of the company's: cash, rating, del, lic
 var _badges := {}
+var _top_co: Control             # the company's bar (the logistics modes)
+var _top_pol: Control            # «Держава»: the state's bar instead
+var _pol_flag: Control
+var _pol_name: Label
+var _pol_sub: Label
+var _pol_vals: Array = []
+var _pol_key := ""
+var _mode_cell: Control          # the map layers of the logistics modes
+var _mode_cell_pol: Control      # «Держава»: only the political and the routes
+var _pol_on := false
 var _speed_btns: Array = []
 var mode_dd: Dropdown
 var _cells := {}
@@ -76,6 +86,8 @@ func _build_top() -> void:
 	top.position = Vector2(14, 14)
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(top)
+	_top_co = top
+	_build_pol_top()
 	# #yearBox.grbox: the badge of the grade of experience, 30 px in a 62 px box, the ladder in the tooltip
 	var menu: TipPanel = Ui.glass(Ui.GLASS, Ui.LINE, TipPanel.new())
 	menu.tip_builder = _grade_tip_ui
@@ -114,6 +126,70 @@ func _build_top() -> void:
 		cell.mouse_filter = Control.MOUSE_FILTER_PASS
 		_kpis.add_child(cell)
 		_kpi_vals.append(v)
+
+
+## «Держава»: the state's card (flag, name, form of government, leader) and its numbers
+func _build_pol_top() -> void:
+	var top := Ui.hbox(8)
+	top.position = Vector2(14, 14)
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.visible = false
+	add_child(top)
+	_top_pol = top
+	var who := Ui.glass()
+	_pol_flag = Control.new()
+	_pol_flag.custom_minimum_size = Vector2(46, 30)
+	_pol_flag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_pol_name = Ui.label("—", 14, Ui.FG, Ui.font("display", 600, .6))
+	_pol_sub = Ui.label("—", 12, Ui.MUTED)
+	who.add_child(Ui.margin(Ui.hbox(12, [_pol_flag, Ui.vbox(3, [_pol_name, _pol_sub])]), 8, 8, 14, 8))
+	who.tooltip_text = "Держава\nВаша країна: показники, ресурси й розподіл бюджету — у вікні «Держава»."
+	who.mouse_filter = Control.MOUSE_FILTER_STOP
+	who.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	who.gui_input.connect(func(e): if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+		window_requested.emit("polState"))
+	top.add_child(who)
+	var kp := Ui.glass()
+	var row := Ui.hbox(0)
+	kp.add_child(row)
+	top.add_child(kp)
+	var names := ["ВВП", "Бюджет / рік", "Скарбниця", "Стабільність", "Безробіття", "Військова сила", "Довіра світу", "Дослідження"]
+	for i in names.size():
+		var cell := PanelContainer.new()
+		cell.add_theme_stylebox_override("panel", _cell_box(i < names.size() - 1))
+		cell.custom_minimum_size.x = 84
+		var v := Ui.hbox(4, [Ui.num("—", 15)])
+		cell.add_child(Ui.vbox(5, [Ui.lbl(names[i]), v]))
+		cell.mouse_filter = Control.MOUSE_FILTER_PASS
+		row.add_child(cell)
+		_pol_vals.append(v)
+
+
+func _pol_refresh() -> void:
+	var sim := session.sim
+	var P: Dictionary = sim.CO.pol
+	var me: int = int(P.me)
+	var st: Dictionary = sim.states[me]
+	var S := Polity.of(sim, me)
+	var key := "%d|%s|%s" % [me, st.name, st.leader]
+	if key != _pol_key:
+		_pol_key = key
+		for c in _pol_flag.get_children():
+			c.queue_free()
+		var f := Flags.rect(st, 46, 30)
+		_pol_flag.add_child(f)
+		_pol_name.text = st.full
+		_pol_sub.text = "%s · %s" % [Polity.gov(sim, me), st.leader]
+	var bn := func(x: float) -> String: return "$%s млрд" % (Ui._f(x, 1) if absf(x) < 100 else Ui.grp(roundi(x)))
+	_put(_pol_vals[0], [[bn.call(S.gdp)], ["%s%.1f%%" % ["+" if S.growth >= 0 else "", S.growth], Ui.GOOD if S.growth >= 0 else Ui.BAD, 11]])
+	_put(_pol_vals[1], [[bn.call(Polity.budget(S))]])
+	_put(_pol_vals[2], [[bn.call(S.treasury), Ui.FG if S.treasury >= 0 else Ui.BAD]])
+	_put(_pol_vals[3], [["%d%%" % int(S.stab), Ui.GOOD if S.stab >= 65 else (Ui.BAD if S.stab < 35 else Ui.FG)]])
+	_put(_pol_vals[4], [["%.1f%%" % S.unemp, Ui.GOOD if S.unemp <= 5 else (Ui.BAD if S.unemp >= 12 else Ui.FG)]])
+	_put(_pol_vals[5], [[Ui.grp(roundi(PolWar.power(sim, me))) if P.has("war") else "—"], ["⚔", Ui.BAD, 11] if P.has("war") and PolWar.wars_of(sim, me).size() else ["", Ui.FG, 11]])
+	_put(_pol_vals[6], [["%d%%" % int(PolDip.trust(sim, me)) if P.has("dip") else "—"]])
+	var cur: String = PolTech.of(sim, me).get("cur", "") if P.has("tech") else ""
+	_put(_pol_vals[7], [["%d%%" % int(minf(99.0, PolTech.of(sim, me).prog / float(PolTech.T[cur].cost) * 100)) if cur != "" else "—", Ui.FG if cur != "" else Ui.WARN]])
 
 
 ## the right border of a cell (border-right: 1px solid var(--line))
@@ -396,6 +472,14 @@ func _build_bar() -> void:
 			"pol", func(v): mode_changed.emit(v), 30)
 	mc.add_child(Ui.vbox(4, [Ui.lbl("Шар мапи"), mode_dd]))
 	row.add_child(mc)
+	_mode_cell = mc
+	var mp := PanelContainer.new()
+	mp.add_theme_stylebox_override("panel", _cell_box(true, Vector4(16, 7, 16, 7)))
+	mp.tooltip_text = "Шар мапи\nПолітична — держави та їхні кордони. Логістичні шляхи — дороги, залізниці, порти, аеропорти й пункти пропуску."
+	mp.add_child(Ui.vbox(4, [Ui.lbl("Шар мапи"), Dropdown.make([["pol", "Політична", "mapIc"], ["grid", "Логістичні шляхи", "road"]], "pol", func(v): mode_changed.emit(v), 30)]))
+	mp.visible = false
+	row.add_child(mp)
+	_mode_cell_pol = mp
 	for c in [["date", "Дата", "1 день = 1 крок симуляції. Рейси рухаються щохвилини, економіка рахується щодня й щомісяця."],
 			["trips", "Рейси в дорозі", "Скільки рейсів вашої техніки зараз у дорозі."],
 			["fuel", "Пальне, барель", "Світова ціна барелю нафти. Від неї залежить вартість кожного рейсу. Стрибає при нафтових шоках, війнах і санкціях і поступово повертається до норми ≈ $80."],
@@ -408,6 +492,7 @@ func _build_bar() -> void:
 		cell.add_child(Ui.vbox(4, [Ui.lbl(c[1]), v]))
 		row.add_child(cell)
 		_cells[c[0]] = v
+		cell.set_meta("co", c[0] != "date")   # the company's numbers: hidden in «Держава»
 	# the news ticker
 	_ticker_clip = Control.new()
 	_ticker_clip.clip_contents = true
@@ -487,6 +572,16 @@ func _process_t(delta: float) -> void:
 	_refresh_t = .125
 	var sim := session.sim
 	var CO := sim.CO
+	var pol: bool = CO.has("pol")
+	if pol != _pol_on:
+		_pol_mode(pol)
+	if pol:
+		_pol_refresh()
+		var frp := session.fraction()
+		var hp := int(frp * 24)
+		_put(_cells.date, [[Ui.date_str(sim.date), Ui.FG, 16], ["%02d:%02d" % [hp, int((frp * 24 - hp) * 6) * 10], Ui.MUTED, 12]])
+		_rail_state()
+		return
 	var sub := "%s · штаб: %s" % [GameData.LIC[int(studio.get("lic", CO.tier))].n, sim.PL[CO.hq].name]   # the licence as the studio shows it
 	var lk := "%s|%s" % [CO.get("logo", 0), CO.get("col", "")]
 	if _name.text != CO.name or _sub.text != sub or _logo.get_meta("k", "") != lk:
@@ -546,6 +641,22 @@ func _process_t(delta: float) -> void:
 	_badge("coTrips", trips + sim.net_loading().size())
 	if CO.get("alt"):   # the cargo waiting for a pick-up
 		_badge("coCargo", CO.net.cs.filter(func(c): return c.st == "wait" and c.run < 0).size())
+
+
+## «Держава» on or off: the state's bar instead of the company's, its numbers out of the bottom bar, the
+## logistics' windows out of the rail
+func _pol_mode(on: bool) -> void:
+	_pol_on = on
+	_top_co.visible = not on
+	_top_pol.visible = on
+	_mode_cell.visible = not on
+	_mode_cell_pol.visible = on
+	for k in _cells:
+		var cell: Control = _cells[k].get_parent().get_parent()
+		if cell.get_meta("co", false):
+			cell.visible = not on
+	_pol_key = ""
+	_rail_state()
 
 
 ## the ticker: the latest news, scrolling (every frame)
@@ -659,7 +770,9 @@ func _rail_state() -> void:
 		var on: bool = id == open_window or id == tool_on
 		var b: Button = _rail_btns[id][0]
 		if _rail_btns[id][2] != "":
-			b.visible = pol if _rail_btns[id][2] == "pol" else alt
+			b.visible = pol if _rail_btns[id][2] == "pol" else (alt and not pol)
+		elif id.begins_with("co") or id == "news":   # the company's windows: not in «Держава»
+			b.visible = not pol
 		if id == "coNet":   # the alternative balance calls the hubs terminals
 			b.tooltip_text = "Термінали\nСклади, черги, модулі й покращення хабів, транзит партнерів, маршрути й лінії." if alt else "Мережа хабів\nВаші хаби та їхні рівні, країни й міста для нових хабів."
 		if not b.has_meta("on") or b.get_meta("on") != on:

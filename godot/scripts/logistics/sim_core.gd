@@ -3130,7 +3130,7 @@ func co_month() -> void:
 		CO.neg += 1
 	elif CO.cash > 0:
 		CO.neg = 0
-	if CO.neg >= 3:
+	if CO.neg >= 3 and not CO.has("pol"):   # «Держава»: the country is the game, not the company
 		over = true
 	biz_month()
 

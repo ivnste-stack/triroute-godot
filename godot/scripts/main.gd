@@ -1685,7 +1685,13 @@ func _licence_view() -> void:
 		return
 	var sim := session.sim
 	var cids := {}
-	if sim.CO.get("tier", 1) < 5:
+	var pol: bool = sim.CO.has("pol")
+	var off := {"hub": true, "v_road": true, "v_rail": true, "v_sea": true, "v_air": true, "mark": true, "fuel": true} if pol else {}
+	if MapVis.off.size() != off.size():   # «Держава»: no company on the map
+		MapVis.off = off
+		MapVis.ver += 1
+		map.apply_vis()
+	if sim.CO.get("tier", 1) < 5 and not pol:   # «Держава»: the whole world open
 		for p in sim.PL:
 			if sim.co_scope(p):
 				cids[p.cid] = true
@@ -1742,6 +1748,14 @@ func _pick_done(pid: int) -> void:
 	_tut_hold = true   # the tutorial starts once the company has its name
 	_play(pid, false)
 	_tut_hold = false
+	if session.pol:   # «Держава»: no company to name, no tutorial of the logistics
+		session.sim.CO.tut = -1
+		tutorial.visible = false
+		var hs: Dictionary = session.sim.PL[pid]
+		for i in 3:
+			await get_tree().process_frame
+		map.camera.look_at_point(Vector2(hs.x, hs.z + .3), 9.0)
+		return
 	_company_dialog(func():
 		var CO: Dictionary = session.sim.CO
 		if int(CO.get("tut", -1)) >= 0:
@@ -1767,6 +1781,7 @@ func _play(hq: int, auto_decisions: bool, loaded: bool = false) -> void:
 	map.apply_vis()
 	wins = Windows.new(session.sim)
 	wins.acted.connect(_on_act)
+	wins.open_win.connect(func(id): if hud.open_window != id: _toggle_window(id))
 	wins.goto_place.connect(_goto_place)
 	wins.select_job.connect(func(j): map_ui.select_job(j, true))
 	map_ui.attach(session, map)
@@ -1797,7 +1812,7 @@ func _play(hq: int, auto_decisions: bool, loaded: bool = false) -> void:
 	_grade_check()
 	# the tutorial: a new game on «Навчальна», or a saved one in the middle of it
 	var CO: Dictionary = session.sim.CO
-	if not loaded and session.sim.diff == 0 and not _args.has("notut"):
+	if not loaded and session.sim.diff == 0 and not _args.has("notut") and not session.sim.CO.has("pol"):
 		CO.tut = int(_args.get("tut", "0"))
 	if int(CO.get("tut", -1)) >= 0 and not _tut_hold:
 		tutorial.start(int(CO.tut))
@@ -1874,7 +1889,8 @@ func _win_tick(force: bool = false) -> void:
 	var h: Array = WIN_HEAD.get(id, ["info", id])
 	if id == "coNet" and sim.alt():   # the alternative balance: the hubs are terminals
 		h = ["globe", "Термінали"]
-	win.set_head(h[0], "%s · %s" % [sim.CO.name, Ui.date_str(sim.date)], h[1])
+	var who: String = sim.states[int(sim.CO.pol.me)].name if sim.CO.has("pol") else sim.CO.name   # «Держава»: the country, not the company
+	win.set_head(h[0], "%s · %s" % [who, Ui.date_str(sim.date)], h[1])
 	if smooth:
 		await get_tree().process_frame   # not in the frame the day was computed in
 		if hud.open_window != id:
@@ -2043,7 +2059,7 @@ func _grade_check() -> void:
 	var g := sim.co_grade()
 	if sim.CO.get("grd") == null:
 		sim.CO.grd = g
-	elif g > sim.CO.grd:
+	elif g > sim.CO.grd and not sim.CO.has("pol"):   # «Держава»: no grades of the company
 		sim.CO.grd = g
 		var q: Dictionary = GameData.GRADES[g]
 		sim.co_news("good", "star", "%s отримала грейд «%s»" % [sim.CO.name, q.n])
@@ -2109,7 +2125,8 @@ func _save_data() -> Dictionary:
 	if not _edit.is_empty():   # a world of the map editor: made again from its edit
 		data["edit"] = _edit
 	return {"data": data,
-		"meta": {"name": sim.CO.name, "col": sim.CO.get("col", "#ffb347"), "logo": sim.CO.get("logo", 0), "date": Ui.date_str(sim.date), "mode": "Логістична компанія",
+		"meta": {"name": sim.states[int(sim.CO.pol.me)].full if sim.CO.has("pol") else sim.CO.name, "col": sim.CO.get("col", "#ffb347"), "logo": sim.CO.get("logo", 0), "date": Ui.date_str(sim.date),
+			"mode": "Держава" if sim.CO.has("pol") else "Логістична компанія",
 			"when": Time.get_datetime_string_from_system(false, true).substr(5, 11).replace("T", " ")}}
 
 

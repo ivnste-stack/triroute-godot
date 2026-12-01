@@ -13,6 +13,7 @@ signal move_vehicle(v: Dictionary)  # ACT.coMove: pick a new home hub on the map
 signal show_order(k: Variant)       # ACT.coShow: the order's A and B on the map (null: hide)
 signal country_hubs(cid: int)        # a country of «Відкрити хаб»: the list of its cities to open a hub in
 signal net_dialog(kind: String, args: Dictionary)   # the alternative balance: a run dialog (NetWin.dialog)
+signal open_win(id: String)           # another window from this one («Держава»: a state's card → «Дипломатія»)
 
 const D = preload("res://scripts/logistics/game_data.gd")
 const MODE_IC := {"local": "van", "road": "truck", "rail": "train", "sea": "ship", "air": "plane"}
@@ -30,6 +31,10 @@ var st := {"prev": -1, "jfl": "all", "ffl": "all", "bmore": 15, "jmore": 15, "fm
 const GR_FEAT := {"cons": 1, "move": 1, "reroute": 2, "cto": 2}
 const CONS_TIP := "Збірний рейс\nПозначте кілька замовлень одного виду транспорту цією кнопкою — одна машина, потяг, судно чи літак забере й розвезе їх за маршрутом, який ви прокладете. Головне — щоб вага й об'єм усіх вантажів разом вмістилися в кузов і встигнути в дедлайни."
 
+
+
+func open_window(id: String) -> void:
+	open_win.emit(id)
 
 func _init(sim_: Sim) -> void:
 	sim = sim_

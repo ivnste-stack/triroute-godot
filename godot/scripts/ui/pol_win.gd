@@ -171,12 +171,21 @@ func world(body: VBoxContainer) -> void:
 		body.add_child(Windows._sect(sim.states[picked].name))
 		var cb := Ui.vbox(10)
 		var hd := _head(picked)
-		if picked != me and sim.CO.pol.has("ec"):
-			hd.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cb.add_child(hd)
+		if picked != me and sim.CO.pol.has("ec"):   # what to do with it: talk, trade or fight
 			var pk: int = picked
 			var on: bool = sim.CO.pol.ec.embargo.has(pk) or sim.CO.pol.ec.embargo.has(str(pk))
-			hd = Ui.hbox(10, [hd, Windows._btn("Зняти ембарго" if on else "Ембарго", "sm", "lock", func(): w._do(PolEcon.act_embargo(sim, pk)))])
-		cb.add_child(hd)
+			var rl := PolDip.rel(sim, me, pk) if sim.CO.pol.has("dip") else 0.0
+			var info := Ui.label(("Відносини з вами: %+d · війна" if sim.CO.pol.has("war") and PolWar.at_war(sim, me, pk) != null else "Відносини з вами: %+d · мир") % int(rl), 12, Ui.GOOD if rl >= 30 else (Ui.BAD if rl <= -30 else Ui.FG2))
+			info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			cb.add_child(Ui.hbox(6, [info,
+				Windows._btn("Дипломатія", "sm", "handshake", func():
+					dpick = pk
+					w.open_window("polDip")),
+				Windows._btn("Війна", "sm", "swords", func():
+					wpick = pk
+					w.open_window("polWar")),
+				Windows._btn("Зняти ембарго" if on else "Ембарго", "sm", "lock", func(): w._do(PolEcon.act_embargo(sim, pk)))]))
 		_card(cb, picked)
 		body.add_child(Windows._blk(cb, Ui.LINE_HI))
 	body.add_child(Windows._sect("Держави · %d" % ids.size()))

@@ -908,6 +908,7 @@ func load_state(d: Dictionary) -> void:
 	_lp_rc_v = -2
 	modals = []
 	toasts = []
-	if CO.has("pol"):   # «Держава»: plain roads
+	if CO.has("pol"):   # «Держава»: plain roads, the company's decisions made by itself
 		road_rules = false
+		auto_choice = 0
 	inc_blk()          # the closed borders, ports and the weather go back into the route finder

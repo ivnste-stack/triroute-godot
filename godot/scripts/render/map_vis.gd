@@ -8,6 +8,8 @@ static var hid := {}
 static var ver := 0
 ## the grid level the legend lights up (UI.lf of the HTML version): "sector", "quarter", "cell" or ""
 static var lf := ""
+## what the game mode keeps off whatever the legend says («Держава»: the company's hubs and vehicles)
+static var off := {}
 
 
 static func set_lf(k: String) -> void:
@@ -16,7 +18,7 @@ static func set_lf(k: String) -> void:
 
 
 static func vis(k: String) -> bool:
-	if hid.has(k):
+	if hid.has(k) or off.has(k):
 		return false
 	if (k == "r1" or k == "r2" or k == "r3") and hid.has("roads"):
 		return false
