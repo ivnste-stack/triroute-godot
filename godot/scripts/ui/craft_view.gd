@@ -15,7 +15,7 @@ var title := ""              # the building
 var sub := ""                # its level
 var icon := "factory"
 const R := 30.0              # a diamond's half-diagonal
-const GAP := 11.0
+const GAP := 6.0   # the same between neighbours in every pattern
 const PLATE := Vector2(290, 76)
 var _pos: Array = []         # the cells' centres
 var _hover := -2             # a cell, -1 the plate
@@ -144,15 +144,18 @@ func _draw() -> void:
 		var t := "✓" if f[i] else str(int(q))
 		var tw := font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 		draw_string(font, c + Vector2(-tw / 2.0, 17), t, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, icol)
-	# the arrow
+	# the arrow: three solid chevrons towards the plate, lit when every cell is filled
 	var all_ := all_filled()
 	var pr := _plate_rect()
 	var y := pr.get_center().y
-	var x0 := _cluster_right() + 14
-	var x1 := pr.position.x - 12
-	var ac := Ui.GOOD if all_ else Ui.LINE_HI
-	draw_line(Vector2(x0, y), Vector2(x1, y), ac, 2.0, true)
-	draw_colored_polygon(PackedVector2Array([Vector2(x1 + 6, y), Vector2(x1 - 6, y - 7), Vector2(x1 - 6, y + 7)]), ac)
+	var x0 := _cluster_right() + 18
+	var x1 := pr.position.x - 14
+	var ac := Ui.GOOD if all_ else Color(.36, .43, .5)
+	var step := minf(16.0, (x1 - x0) / 3.0)
+	var cx := (x0 + x1) / 2.0 - step
+	for k in 3:
+		var x := cx + k * step
+		draw_polyline(PackedVector2Array([Vector2(x - 5, y - 9), Vector2(x + 4, y), Vector2(x - 5, y + 9)]), ac, 3.0, true)
 	# the building's plate
 	draw_rect(pr, Color(Ui.ACCENT, .18 if _hover == -1 and all_ else (.1 if all_ else .03)))
 	draw_rect(pr, Ui.ACCENT if all_ else Ui.LINE_HI, false, 2.0 if all_ else 1.0)
