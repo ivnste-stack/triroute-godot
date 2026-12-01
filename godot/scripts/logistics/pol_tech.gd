@@ -1,7 +1,7 @@
 class_name PolTech
 extends RefCounted
 ## «Держава», the technology tree: five branches (industry, energy, the military, logistics, society) of five
-## technologies each, every one after the one before it (and some after another branch's). A country
+## technologies each, every one after the one before it in its branch (and some after another branch's too). A country
 ## researches one at a time with its research points: the education line of its budget, its level of
 ## technology, scientific cooperation treaties and a scientific bloc. A technology done changes the
 ## simulation itself: the plants' output and wear, the energy they take, the transport's capacity, the
@@ -11,31 +11,31 @@ extends RefCounted
 const BR := {"ind": ["Промисловість", "factory"], "en": ["Енергетика", "bolt"], "mil": ["Військова справа", "swords"], "log": ["Логістика", "truck"], "soc": ["Суспільство", "users"]}
 const BR_ORDER := ["ind", "en", "mil", "log", "soc"]
 const T := {
-	"mech": {"n": "Механізація виробництва", "br": "ind", "tier": 1, "cost": 20, "req": [], "eff": {"out": .05}},
-	"geo": {"n": "Геологорозвідка", "br": "ind", "tier": 2, "cost": 30, "req": ["mech"], "eff": {"raw": .10, "disc": 1.0}},
-	"auto": {"n": "Автоматизація", "br": "ind", "tier": 3, "cost": 45, "req": ["mech"], "eff": {"out": .08, "wear": .25}},
-	"chem": {"n": "Сучасна хімія й агротехніка", "br": "ind", "tier": 4, "cost": 55, "req": ["auto"], "eff": {"agro": .15}},
-	"semi": {"n": "Напівпровідники", "br": "ind", "tier": 5, "cost": 70, "req": ["auto", "grid"], "eff": {"hi": .18}},
-	"grid": {"n": "Енергомережі", "br": "en", "tier": 1, "cost": 20, "req": [], "eff": {"en_use": .08}},
-	"plants": {"n": "Ефективні електростанції", "br": "en", "tier": 2, "cost": 35, "req": ["grid"], "eff": {"en_out": .12}},
-	"atom": {"n": "Атомна енергетика нового покоління", "br": "en", "tier": 3, "cost": 55, "req": ["plants"], "eff": {"en_out": .10}},
-	"renew": {"n": "Відновлювана енергетика", "br": "en", "tier": 4, "cost": 50, "req": ["plants"], "eff": {"en_out": .08, "stab": 2.0}},
-	"smart": {"n": "Розумні енергомережі", "br": "en", "tier": 5, "cost": 75, "req": ["atom", "renew"], "eff": {"en_use": .12}},
-	"drill": {"n": "Сучасна підготовка військ", "br": "mil", "tier": 1, "cost": 20, "req": [], "eff": {"mil": .05}},
-	"armor": {"n": "Бронетехніка", "br": "mil", "tier": 2, "cost": 35, "req": ["drill"], "eff": {"mil": .08}},
-	"mlog": {"n": "Військова логістика", "br": "mil", "tier": 3, "cost": 40, "req": ["drill", "rail"], "eff": {"supply": .25}},
-	"drones": {"n": "Безпілотники", "br": "mil", "tier": 4, "cost": 60, "req": ["armor", "semi"], "eff": {"mil": .12, "eq_cost": .10}},
-	"net": {"n": "Мережецентрична війна", "br": "mil", "tier": 5, "cost": 80, "req": ["drones"], "eff": {"mil": .12}},
-	"roads": {"n": "Сучасні автомагістралі", "br": "log", "tier": 1, "cost": 20, "req": [], "eff": {"cap": .06}},
-	"rail": {"n": "Швидкісна залізниця", "br": "log", "tier": 2, "cost": 35, "req": ["roads"], "eff": {"cap": .08}},
-	"ports": {"n": "Контейнерні порти", "br": "log", "tier": 3, "cost": 40, "req": ["roads"], "eff": {"cap": .06}},
-	"pipes": {"n": "Трубопроводи", "br": "log", "tier": 4, "cost": 45, "req": ["rail"], "eff": {"cap": .06, "en_use": .03}},
-	"dlog": {"n": "Цифрова логістика", "br": "log", "tier": 5, "cost": 70, "req": ["ports", "pipes"], "eff": {"cap": .10}},
-	"health": {"n": "Сучасна медицина", "br": "soc", "tier": 1, "cost": 20, "req": [], "eff": {"stab": 3.0}},
-	"school": {"n": "Освітня реформа", "br": "soc", "tier": 2, "cost": 30, "req": ["health"], "eff": {"growth": .2, "res": .10}},
-	"egov": {"n": "Електронний уряд", "br": "soc", "tier": 3, "cost": 45, "req": ["school"], "eff": {"corr": 6.0}},
-	"welfare": {"n": "Соціальна держава", "br": "soc", "tier": 4, "cost": 50, "req": ["health"], "eff": {"stab": 4.0}},
-	"ai": {"n": "Штучний інтелект", "br": "soc", "tier": 5, "cost": 85, "req": ["egov", "semi"], "eff": {"growth": .4, "res": .20}}}
+	"mech": {"n": "Механізація виробництва", "ic": "gear", "br": "ind", "tier": 1, "cost": 20, "req": [], "eff": {"out": .05}},
+	"geo": {"n": "Геологорозвідка", "ic": "ore", "br": "ind", "tier": 2, "cost": 30, "req": ["mech"], "eff": {"raw": .10, "disc": 1.0}},
+	"auto": {"n": "Автоматизація", "ic": "factory", "br": "ind", "tier": 3, "cost": 45, "req": ["geo"], "eff": {"out": .08, "wear": .25}},
+	"chem": {"n": "Сучасна хімія й агротехніка", "ic": "wheat", "br": "ind", "tier": 4, "cost": 55, "req": ["auto"], "eff": {"agro": .15}},
+	"semi": {"n": "Напівпровідники", "ic": "cpu", "br": "ind", "tier": 5, "cost": 70, "req": ["chem", "grid"], "eff": {"hi": .18}},
+	"grid": {"n": "Енергомережі", "ic": "coil", "br": "en", "tier": 1, "cost": 20, "req": [], "eff": {"en_use": .08}},
+	"plants": {"n": "Ефективні електростанції", "ic": "bolt", "br": "en", "tier": 2, "cost": 35, "req": ["grid"], "eff": {"en_out": .12}},
+	"atom": {"n": "Атомна енергетика нового покоління", "ic": "atom", "br": "en", "tier": 3, "cost": 55, "req": ["plants"], "eff": {"en_out": .10}},
+	"renew": {"n": "Відновлювана енергетика", "ic": "wind", "br": "en", "tier": 4, "cost": 60, "req": ["atom"], "eff": {"en_out": .08, "stab": 2.0}},
+	"smart": {"n": "Розумні енергомережі", "ic": "spark", "br": "en", "tier": 5, "cost": 75, "req": ["renew"], "eff": {"en_use": .12}},
+	"drill": {"n": "Сучасна підготовка військ", "ic": "target", "br": "mil", "tier": 1, "cost": 20, "req": [], "eff": {"mil": .05}},
+	"armor": {"n": "Бронетехніка", "ic": "shield", "br": "mil", "tier": 2, "cost": 35, "req": ["drill"], "eff": {"mil": .08}},
+	"mlog": {"n": "Військова логістика", "ic": "fuel", "br": "mil", "tier": 3, "cost": 40, "req": ["armor", "rail"], "eff": {"supply": .25}},
+	"drones": {"n": "Безпілотники", "ic": "plane", "br": "mil", "tier": 4, "cost": 60, "req": ["mlog", "semi"], "eff": {"mil": .12, "eq_cost": .10}},
+	"net": {"n": "Мережецентрична війна", "ic": "cyber", "br": "mil", "tier": 5, "cost": 80, "req": ["drones"], "eff": {"mil": .12}},
+	"roads": {"n": "Сучасні автомагістралі", "ic": "road", "br": "log", "tier": 1, "cost": 20, "req": [], "eff": {"cap": .06}},
+	"rail": {"n": "Швидкісна залізниця", "ic": "train", "br": "log", "tier": 2, "cost": 35, "req": ["roads"], "eff": {"cap": .08}},
+	"ports": {"n": "Контейнерні порти", "ic": "ship", "br": "log", "tier": 3, "cost": 40, "req": ["rail"], "eff": {"cap": .06}},
+	"pipes": {"n": "Трубопроводи", "ic": "gas", "br": "log", "tier": 4, "cost": 45, "req": ["ports"], "eff": {"cap": .06, "en_use": .03}},
+	"dlog": {"n": "Цифрова логістика", "ic": "layers", "br": "log", "tier": 5, "cost": 70, "req": ["pipes"], "eff": {"cap": .10}},
+	"health": {"n": "Сучасна медицина", "ic": "heart", "br": "soc", "tier": 1, "cost": 20, "req": [], "eff": {"stab": 3.0}},
+	"school": {"n": "Освітня реформа", "ic": "book", "br": "soc", "tier": 2, "cost": 30, "req": ["health"], "eff": {"growth": .2, "res": .10}},
+	"egov": {"n": "Електронний уряд", "ic": "doc", "br": "soc", "tier": 3, "cost": 45, "req": ["school"], "eff": {"corr": 6.0}},
+	"welfare": {"n": "Соціальна держава", "ic": "users", "br": "soc", "tier": 4, "cost": 55, "req": ["egov"], "eff": {"stab": 4.0}},
+	"ai": {"n": "Штучний інтелект", "ic": "bulb", "br": "soc", "tier": 5, "cost": 85, "req": ["welfare", "semi"], "eff": {"growth": .4, "res": .20}}}
 ## what an effect does, a whole phrase each
 const EFF_N := {"out": "Випуск усіх підприємств +%d%%", "raw": "Видобуток сировини +%d%%", "disc": "Нові родовища знаходять удвічі частіше",
 	"wear": "Знос підприємств −%d%%", "agro": "Зерно, продукти й добрива +%d%%", "hi": "Мікрочипи, ліки й техніка +%d%%",

@@ -811,6 +811,13 @@ func _on_world(w: Dictionary) -> void:
 						Polity.month(sim)
 						PolWar.month(sim)
 				_licence_view()
+			if _args.has("poltech"):   # test: some technologies done, one under way
+				var Rt := PolTech.of(session.sim, int(session.sim.CO.pol.me))
+				for id in ["mech", "geo", "grid", "plants", "drill", "roads", "rail", "health"]:
+					Rt.done.append(id)
+				PolTech._sum(session.sim, int(session.sim.CO.pol.me))
+				Rt.cur = "auto"
+				Rt.prog = 27.0
 			if _args.has("dippick"):   # test: the treaties the picked state would sign
 				PolWin.dpick = int(_args.dippick)
 			if _args.has("bloc"):   # test: the player's own bloc with a vote open

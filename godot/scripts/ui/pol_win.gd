@@ -825,45 +825,107 @@ func tech(body: VBoxContainer) -> void:
 		body.add_child(Ui.hint("Оберіть технологію: очки без дослідження накопичуються лише до 60.", "atom", Ui.WARN))
 	for br in PolTech.BR_ORDER:
 		body.add_child(Windows._sect(PolTech.BR[br][0]))
-		var cards := []
-		var ids := PolTech.T.keys().filter(func(id): return PolTech.T[id].br == br)
-		ids.sort_custom(func(a, b): return PolTech.T[a].tier < PolTech.T[b].tier)
-		for id in ids:
-			cards.append(_tech_card(id, R))
-		body.add_child(Windows._grid(5, cards, 8))
+		body.add_child(_tech_row(br, R))
+	body.add_child(Ui.hint("Наведіть на ромб — що дає технологія й що для неї потрібно. Клік по відкритій — почати дослідження.", "info"))
 
 
-func _tech_card(id: String, R: Dictionary) -> Control:
+## a branch: its five technologies as diamonds on a line, the done part of the line lit
+func _tech_row(br: String, R: Dictionary) -> Control:
+	var ids := PolTech.T.keys().filter(func(id): return PolTech.T[id].br == br)
+	ids.sort_custom(func(a, b): return PolTech.T[a].tier < PolTech.T[b].tier)
+	var row := Control.new()
+	row.custom_minimum_size.y = 112
+	var hb := HBoxContainer.new()
+	hb.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hb.add_theme_constant_override("separation", 0)
+	row.add_child(hb)
+	var dias := []
+	for id in ids:
+		var cell := Ui.vbox(6)
+		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cell.alignment = BoxContainer.ALIGNMENT_BEGIN
+		var d := _diamond(id, R)
+		d.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		cell.add_child(d)
+		dias.append(d)
+		var cap := Ui.label(PolTech.T[id].n, 11, Ui.FG if R.done.has(id) or PolTech.available(sim, int(sim.CO.pol.me), id) else Ui.MUTED)
+		cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		cap.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		cap.custom_minimum_size.x = 80
+		cell.add_child(cap)
+		hb.add_child(cell)
+	# the line between the diamonds, under them: lit where the one before is done
+	row.draw.connect(func():
+		for i in dias.size() - 1:
+			var a: Control = dias[i]
+			var b: Control = dias[i + 1]
+			var pa := a.get_global_rect().get_center() - row.get_global_rect().position
+			var pb := b.get_global_rect().get_center() - row.get_global_rect().position
+			var r := a.size.x / 2.0
+			var on: bool = R.done.has(ids[i])
+			var col := Ui.GOOD if on and R.done.has(ids[i + 1]) else (Ui.ACCENT if on else Ui.LINE_HI)
+			row.draw_line(pa + Vector2(r, 0), pb - Vector2(r, 0), col, 2.0 if on else 1.5, true))
+	hb.sort_children.connect(func(): row.queue_redraw())
+	return row
+
+
+func _diamond(id: String, R: Dictionary) -> Control:
 	var me: int = int(sim.CO.pol.me)
 	var t: Dictionary = PolTech.T[id]
 	var done: bool = R.done.has(id)
 	var now: bool = R.cur == id
 	var open := PolTech.available(sim, me, id)
-	var v := Ui.vbox(4)
-	v.add_child(Ui.lbl("Рівень %d · %d очок" % [t.tier, t.cost]))
-	v.add_child(_wrap(t.n, 12, Ui.FG if done or open else Ui.MUTED))
-	v.add_child(_wrap(PolTech.effects(id), 11, Ui.FG2 if done or open else Ui.MUTED))
-	var sp := Control.new()
-	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	v.add_child(sp)
+	var d := Control.new()
+	d.custom_minimum_size = Vector2(60, 60)
+	d.mouse_filter = Control.MOUSE_FILTER_STOP
+	# the tooltip: what it gives, what it costs, what it needs
+	var lines := ["Рівень %d · %d очок" % [t.tier, t.cost], PolTech.effects(id).replace(" · ", "\n")]
 	if done:
-		v.add_child(Ui.pill("досліджено", "good", "check"))
+		lines.append("Досліджено")
 	elif now:
-		v.add_child(Windows._meter(minf(1.0, R.prog / t.cost)))
+		lines.append("Досліджується: %d / %d очок" % [int(R.prog), int(t.cost)])
 	elif open:
-		var b := Windows._btn("Дослідити", "sm", "atom", func(): w._do(PolTech.act_research(sim, id)))
-		v.add_child(b)
+		lines.append("Клік — почати дослідження")
 	else:
 		var need := []
 		for q in t.req:
 			if not R.done.has(q):
 				need.append(PolTech.T[q].n)
-		v.add_child(_wrap("Потрібно: %s" % ", ".join(need), 11, Ui.MUTED))
-	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", Ui.box(Ui.GLASS_LO, Ui.GOOD if done else (Ui.ACCENT if now else (Ui.LINE_HI if open else Ui.LINE)), 1, Vector4(10, 8, 10, 8)))
-	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	p.add_child(v)
-	return p
+		lines.append("Потрібно: %s" % ", ".join(need))
+	d.tooltip_text = Windows._tip(t.n, "\n".join(lines))
+	if open and not now:
+		d.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		d.gui_input.connect(func(e): if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+			w._do(PolTech.act_research(sim, id)))
+	var hover := [false]
+	d.mouse_entered.connect(func():
+		hover[0] = true
+		d.queue_redraw())
+	d.mouse_exited.connect(func():
+		hover[0] = false
+		d.queue_redraw())
+	var edge := Ui.GOOD if done else (Ui.ACCENT if now else (Ui.LINE_HI if open else Ui.LINE))
+	var fill := Color(Ui.GOOD, .16) if done else (Color(Ui.ACCENT, .12) if now else (Color(1, 1, 1, .05) if open else Color(0, 0, 0, .3)))
+	var icol := Ui.GOOD if done else (Ui.ACCENT if now else (Ui.FG if open else Ui.MUTED))
+	d.draw.connect(func():
+		var c := d.size / 2.0
+		var r := minf(d.size.x, d.size.y) / 2.0 - 2.0
+		var poly := PackedVector2Array([c + Vector2(0, -r), c + Vector2(r, 0), c + Vector2(0, r), c + Vector2(-r, 0)])
+		var f: Color = fill
+		if hover[0] and (open or done or now):
+			f = Color(f, f.a + .1)
+		d.draw_colored_polygon(poly, f)
+		if now:   # the progress fills the diamond from below
+			var k := clampf(R.prog / float(t.cost), 0.0, 1.0)
+			var cut := c.y + r - 2.0 * r * k
+			for part in Geometry2D.intersect_polygons(poly, PackedVector2Array([Vector2(0, cut), Vector2(d.size.x, cut), Vector2(d.size.x, d.size.y), Vector2(0, d.size.y)])):
+				d.draw_colored_polygon(part, Color(Ui.ACCENT, .32))
+		var loop := poly.duplicate()
+		loop.append(poly[0])
+		d.draw_polyline(loop, Color(edge, 1.0) if hover[0] else edge, 2.0 if now or hover[0] else 1.5, true)
+		var s := 24.0
+		d.draw_texture_rect(Icons.tex(t.get("ic", "atom"), icol, s, 1.7), Rect2(c - Vector2(s, s) / 2.0, Vector2(s, s)), false))
+	return d
 
 
 # ====================================================================== the world's news
