@@ -6,88 +6,89 @@ extends RefCounted
 ## era's goal. The state: CO.pol.tech = {era, done: [ids], pts}; the sum of the effects in S.tk (the player's).
 
 const ERA_R := ["I", "II", "III"]
-const ERA_N := ["Перші поселення", "Бронзова доба", "Залізна доба"]
+const ERA_N := ["Первісне господарство", "Аграрна епоха", "Епоха металів"]
 const ERA_GOAL := [1000, 10000, 50000]   # the population to reach before the next era
-## per era: its lines, each a name, an icon and its diamonds in order
+## per era: its six lines (industry, energy, the military, logistics, society, farming), three diamonds each
 const LINES := [
 	[
-		{"id": "agri", "n": "Сільське господарство", "ic": "wheat", "nodes": [
-			{"id": "a1", "n": "Збиральництво", "ic": "leaf", "pts": 10, "res": {}, "eff": {"food": .25}},
-			{"id": "a2", "n": "Землеробство", "ic": "wheat", "pts": 25, "res": {"food": 30}, "eff": {"b_field": 1}},
-			{"id": "a3", "n": "Знаряддя праці", "ic": "gear", "pts": 40, "res": {"wood": 30, "stone": 10}, "eff": {"food": .25}},
-			{"id": "a4", "n": "Зерносховища", "ic": "box", "pts": 60, "res": {"wood": 40, "stone": 30}, "eff": {"food": .2, "house": 30}}]},
-		{"id": "wood", "n": "Деревообробка", "ic": "tree", "nodes": [
-			{"id": "w1", "n": "Кам'яна сокира", "ic": "tree", "pts": 8, "res": {}, "eff": {"b_woodcut": 1}},
-			{"id": "w2", "n": "Колоди", "ic": "layers", "pts": 25, "res": {"wood": 20}, "eff": {"wood": .3}},
-			{"id": "w3", "n": "Теслярство", "ic": "house", "pts": 40, "res": {"wood": 40}, "eff": {"house": 40}},
-			{"id": "w4", "n": "Майстерні", "ic": "factory", "pts": 60, "res": {"wood": 60, "stone": 20}, "eff": {"wood": .4}}]},
-		{"id": "stone", "n": "Каменярство", "ic": "layers", "nodes": [
-			{"id": "s1", "n": "Збір каміння", "ic": "layers", "pts": 12, "res": {"wood": 10}, "eff": {"road": .25}},
-			{"id": "s2", "n": "Каменоломні", "ic": "ore", "pts": 25, "res": {"wood": 25}, "eff": {"b_quarry": 1}},
-			{"id": "s3", "n": "Обробка каменю", "ic": "gear", "pts": 40, "res": {"wood": 20, "stone": 30}, "eff": {"stone": .4}},
-			{"id": "s4", "n": "Мурування", "ic": "building", "pts": 60, "res": {"stone": 60}, "eff": {"b_stonehouse": 1}}]},
-		{"id": "settle", "n": "Поселення", "ic": "house", "nodes": [
-			{"id": "h1", "n": "Хати", "ic": "house", "pts": 10, "res": {"wood": 15}, "eff": {"b_house": 1}},
-			{"id": "h2", "n": "Стежки", "ic": "road", "pts": 25, "res": {"wood": 20}, "eff": {"road": .35}},
-			{"id": "h3", "n": "Нові поселення", "ic": "pin", "pts": 40, "res": {"wood": 40, "food": 60}, "eff": {"towns": 1}},
-			{"id": "h4", "n": "Громада", "ic": "users", "pts": 60, "res": {"wood": 40, "stone": 30, "food": 60}, "eff": {"house": 50, "pts": .25}}]},
-		{"id": "gov", "n": "Устрій", "ic": "gavel", "nodes": [
-			{"id": "g1", "n": "Старійшини", "ic": "users", "pts": 12, "res": {}, "eff": {"org": 150}},
-			{"id": "g2", "n": "Звичаї", "ic": "book", "pts": 25, "res": {"food": 40}, "eff": {"org": 200}},
-			{"id": "g3", "n": "Вождь", "ic": "crown", "pts": 45, "res": {"wood": 30, "food": 60}, "eff": {"org": 300}},
-			{"id": "g4", "n": "Закони", "ic": "gavel", "pts": 65, "res": {"stone": 40, "food": 80}, "eff": {"org": 500, "pts": .25}}]}],
+		{"id": "ind", "n": "Промисловість", "ic": "factory", "nodes": [
+			{"id": "1ind1", "n": "Кам'яні знаряддя", "ic": "gear", "pts": 10, "res": {}, "eff": {"food": 0.15, "wood": 0.15}},
+			{"id": "1ind2", "n": "Лісозаготівля", "ic": "tree", "pts": 25, "res": {"wood": 20}, "eff": {"b_woodcut": 1}},
+			{"id": "1ind3", "n": "Обробка дерева", "ic": "factory", "pts": 45, "res": {"wood": 40, "stone": 20}, "eff": {"wood": 0.25, "house": 30}}]},
+		{"id": "en", "n": "Енергетика", "ic": "flame", "nodes": [
+			{"id": "1en1", "n": "Вогонь", "ic": "flame", "pts": 10, "res": {}, "eff": {"org": 100, "food": 0.1}},
+			{"id": "1en2", "n": "Дрова", "ic": "layers", "pts": 25, "res": {"wood": 20}, "eff": {"wood": 0.2}},
+			{"id": "1en3", "n": "Деревне вугілля", "ic": "coal", "pts": 45, "res": {"wood": 40, "stone": 20}, "eff": {"pts": 0.15}}]},
+		{"id": "mil", "n": "Військова справа", "ic": "shield", "nodes": [
+			{"id": "1mil1", "n": "Самозахист", "ic": "shield", "pts": 10, "res": {}, "eff": {"org": 100}},
+			{"id": "1mil2", "n": "Ополчення", "ic": "users", "pts": 25, "res": {"wood": 20}, "eff": {"org": 200}},
+			{"id": "1mil3", "n": "Укріплення", "ic": "building", "pts": 45, "res": {"wood": 40, "stone": 20}, "eff": {"b_stonehouse": 1, "house": 30}}]},
+		{"id": "log", "n": "Логістика", "ic": "road", "nodes": [
+			{"id": "1log1", "n": "Стежки", "ic": "road", "pts": 10, "res": {}, "eff": {"road": 0.35}},
+			{"id": "1log2", "n": "Ручне перенесення", "ic": "box", "pts": 25, "res": {"wood": 20}, "eff": {"b_quarry": 1}},
+			{"id": "1log3", "n": "Склади", "ic": "sack", "pts": 45, "res": {"wood": 40, "stone": 20}, "eff": {"house": 30, "food": 0.1}}]},
+		{"id": "soc", "n": "Суспільство", "ic": "users", "nodes": [
+			{"id": "1soc1", "n": "Поселення", "ic": "house", "pts": 10, "res": {}, "eff": {"b_house": 1}},
+			{"id": "1soc2", "n": "Розподіл праці", "ic": "users", "pts": 25, "res": {"wood": 20}, "eff": {"pts": 0.25, "food": 0.1}},
+			{"id": "1soc3", "n": "Управління", "ic": "gavel", "pts": 45, "res": {"wood": 40, "stone": 20}, "eff": {"org": 500, "towns": 1}}]},
+		{"id": "agr", "n": "Сільське господарство", "ic": "wheat", "nodes": [
+			{"id": "1agr1", "n": "Збирання", "ic": "leaf", "pts": 10, "res": {}, "eff": {"food": 0.25}},
+			{"id": "1agr2", "n": "Землеробство", "ic": "wheat", "pts": 25, "res": {"wood": 20}, "eff": {"b_field": 1}},
+			{"id": "1agr3", "n": "Зберігання їжі", "ic": "box", "pts": 45, "res": {"wood": 40, "stone": 20}, "eff": {"food": 0.2, "house": 30}}]}
+	],
 	[
-		{"id": "craft", "n": "Ремесла", "ic": "gear", "nodes": [
-			{"id": "c1", "n": "Гончарство", "ic": "box", "pts": 80, "res": {"wood": 60, "stone": 40}, "eff": {"food": .15}},
-			{"id": "c2", "n": "Ткацтво", "ic": "layers", "pts": 120, "res": {"food": 150}, "eff": {"house": 60}},
-			{"id": "c3", "n": "Виплавка міді", "ic": "coil", "pts": 170, "res": {"wood": 120, "stone": 60}, "eff": {"wood": .25, "stone": .25}},
-			{"id": "c4", "n": "Бронза", "ic": "shield", "pts": 240, "res": {"wood": 150, "stone": 120}, "eff": {"food": .2, "wood": .2, "stone": .2}}]},
-		{"id": "trade", "n": "Торгівля", "ic": "trade", "nodes": [
-			{"id": "t1", "n": "Обмін", "ic": "trade", "pts": 80, "res": {"food": 120}, "eff": {"pts": .15}},
-			{"id": "t2", "n": "Ринок", "ic": "chart", "pts": 120, "res": {"wood": 80, "stone": 40}, "eff": {"food": .15}},
-			{"id": "t3", "n": "Міра й вага", "ic": "scale", "pts": 170, "res": {"stone": 80}, "eff": {"org": 1500}},
-			{"id": "t4", "n": "Каравани", "ic": "truck", "pts": 240, "res": {"wood": 150, "food": 200}, "eff": {"road": .3, "pts": .2}}]},
-		{"id": "write", "n": "Писемність", "ic": "book", "nodes": [
-			{"id": "l1", "n": "Знаки й лічба", "ic": "doc", "pts": 90, "res": {"wood": 40}, "eff": {"pts": .25}},
-			{"id": "l2", "n": "Писарі", "ic": "edit", "pts": 130, "res": {"food": 150}, "eff": {"org": 2000}},
-			{"id": "l3", "n": "Календар", "ic": "sun", "pts": 180, "res": {"stone": 80}, "eff": {"food": .25}},
-			{"id": "l4", "n": "Школи", "ic": "book", "pts": 250, "res": {"wood": 120, "stone": 120}, "eff": {"pts": .4}}]},
-		{"id": "eng", "n": "Інженерія", "ic": "road", "nodes": [
-			{"id": "e1", "n": "Колесо", "ic": "gear", "pts": 80, "res": {"wood": 100}, "eff": {"road": .25}},
-			{"id": "e2", "n": "Вози", "ic": "truck", "pts": 120, "res": {"wood": 150}, "eff": {"wood": .2, "stone": .2}},
-			{"id": "e3", "n": "Мости", "ic": "road", "pts": 170, "res": {"wood": 120, "stone": 120}, "eff": {"house": 80}},
-			{"id": "e4", "n": "Зрошення", "ic": "wave", "pts": 240, "res": {"stone": 200}, "eff": {"food": .4}}]},
-		{"id": "power", "n": "Влада", "ic": "crown", "nodes": [
-			{"id": "p1", "n": "Союз племен", "ic": "users", "pts": 90, "res": {"food": 150}, "eff": {"org": 2000}},
-			{"id": "p2", "n": "Рада", "ic": "gavel", "pts": 130, "res": {"wood": 100}, "eff": {"org": 2500}},
-			{"id": "p3", "n": "Данина", "ic": "coins", "pts": 180, "res": {"food": 250}, "eff": {"pts": .2}},
-			{"id": "p4", "n": "Перші закони", "ic": "doc", "pts": 250, "res": {"stone": 200}, "eff": {"org": 5000}}]}],
+		{"id": "ind", "n": "Промисловість", "ic": "factory", "nodes": [
+			{"id": "2ind1", "n": "Лісопилки", "ic": "tree", "pts": 90, "res": {"wood": 80, "stone": 40}, "eff": {"wood": 0.4}},
+			{"id": "2ind2", "n": "Гончарство", "ic": "box", "pts": 150, "res": {"wood": 120, "stone": 80, "food": 120}, "eff": {"food": 0.15, "house": 60}},
+			{"id": "2ind3", "n": "Цегельні", "ic": "building", "pts": 230, "res": {"wood": 160, "stone": 160, "food": 200}, "eff": {"house": 150, "stone": 0.2}}]},
+		{"id": "en", "n": "Енергетика", "ic": "flame", "nodes": [
+			{"id": "2en1", "n": "Водяні млини", "ic": "wave", "pts": 90, "res": {"wood": 80, "stone": 40}, "eff": {"food": 0.25}},
+			{"id": "2en2", "n": "Вітряні млини", "ic": "wind", "pts": 150, "res": {"wood": 120, "stone": 80, "food": 120}, "eff": {"food": 0.25}},
+			{"id": "2en3", "n": "Печі", "ic": "flame", "pts": 230, "res": {"wood": 160, "stone": 160, "food": 200}, "eff": {"stone": 0.3, "pts": 0.15}}]},
+		{"id": "mil", "n": "Військова справа", "ic": "shield", "nodes": [
+			{"id": "2mil1", "n": "Організація війська", "ic": "users", "pts": 90, "res": {"wood": 80, "stone": 40}, "eff": {"org": 1500}},
+			{"id": "2mil2", "n": "Спорядження", "ic": "shield", "pts": 150, "res": {"wood": 120, "stone": 80, "food": 120}, "eff": {"org": 1000}},
+			{"id": "2mil3", "n": "Оборона міст", "ic": "target", "pts": 230, "res": {"wood": 160, "stone": 160, "food": 200}, "eff": {"org": 1500, "house": 80}}]},
+		{"id": "log", "n": "Логістика", "ic": "road", "nodes": [
+			{"id": "2log1", "n": "Ґрунтові дороги", "ic": "road", "pts": 90, "res": {"wood": 80, "stone": 40}, "eff": {"road": 0.3}},
+			{"id": "2log2", "n": "Вози", "ic": "truck", "pts": 150, "res": {"wood": 120, "stone": 80, "food": 120}, "eff": {"wood": 0.2, "stone": 0.2}},
+			{"id": "2log3", "n": "Торгові шляхи", "ic": "trade", "pts": 230, "res": {"wood": 160, "stone": 160, "food": 200}, "eff": {"pts": 0.25, "food": 0.15}}]},
+		{"id": "soc", "n": "Суспільство", "ic": "users", "nodes": [
+			{"id": "2soc1", "n": "Писемність", "ic": "book", "pts": 90, "res": {"wood": 80, "stone": 40}, "eff": {"pts": 0.35}},
+			{"id": "2soc2", "n": "Податки", "ic": "coins", "pts": 150, "res": {"wood": 120, "stone": 80, "food": 120}, "eff": {"org": 2000}},
+			{"id": "2soc3", "n": "Міста", "ic": "building", "pts": 230, "res": {"wood": 160, "stone": 160, "food": 200}, "eff": {"org": 3000, "house": 200}}]},
+		{"id": "agr", "n": "Сільське господарство", "ic": "wheat", "nodes": [
+			{"id": "2agr1", "n": "Тваринництво", "ic": "heart", "pts": 90, "res": {"wood": 80, "stone": 40}, "eff": {"food": 0.3}},
+			{"id": "2agr2", "n": "Іригація", "ic": "wave", "pts": 150, "res": {"wood": 120, "stone": 80, "food": 120}, "eff": {"food": 0.35}},
+			{"id": "2agr3", "n": "Сівозміна", "ic": "refresh", "pts": 230, "res": {"wood": 160, "stone": 160, "food": 200}, "eff": {"food": 0.3, "house": 60}}]}
+	],
 	[
-		{"id": "iron", "n": "Залізо", "ic": "ore", "nodes": [
-			{"id": "i1", "n": "Залізна руда", "ic": "ore", "pts": 400, "res": {"wood": 300, "stone": 200}, "eff": {"stone": .3}},
-			{"id": "i2", "n": "Кузні", "ic": "flame", "pts": 550, "res": {"wood": 400}, "eff": {"wood": .3}},
-			{"id": "i3", "n": "Залізні знаряддя", "ic": "gear", "pts": 700, "res": {"stone": 400}, "eff": {"food": .4}},
-			{"id": "i4", "n": "Сталь", "ic": "beam", "pts": 900, "res": {"wood": 500, "stone": 500}, "eff": {"wood": .3, "stone": .3}}]},
-		{"id": "mill", "n": "Млини", "ic": "wind", "nodes": [
-			{"id": "m1", "n": "Водяні колеса", "ic": "wave", "pts": 400, "res": {"wood": 300}, "eff": {"food": .3}},
-			{"id": "m2", "n": "Вітряки", "ic": "wind", "pts": 550, "res": {"wood": 400, "stone": 200}, "eff": {"food": .3}},
-			{"id": "m3", "n": "Пекарні", "ic": "flame", "pts": 700, "res": {"stone": 400}, "eff": {"house": 150}},
-			{"id": "m4", "n": "Мануфактури", "ic": "factory", "pts": 900, "res": {"wood": 500, "stone": 500}, "eff": {"wood": .4, "stone": .4}}]},
-		{"id": "town", "n": "Міста", "ic": "building", "nodes": [
-			{"id": "u1", "n": "Мури", "ic": "shield", "pts": 400, "res": {"stone": 500}, "eff": {"house": 150}},
-			{"id": "u2", "n": "Акведуки", "ic": "wave", "pts": 550, "res": {"stone": 600}, "eff": {"house": 200}},
-			{"id": "u3", "n": "Бруковані дороги", "ic": "road", "pts": 700, "res": {"stone": 600}, "eff": {"road": .3}},
-			{"id": "u4", "n": "Міське право", "ic": "doc", "pts": 900, "res": {"wood": 500, "stone": 500}, "eff": {"org": 20000}}]},
-		{"id": "state", "n": "Держава", "ic": "flag", "nodes": [
-			{"id": "d1", "n": "Монархія", "ic": "crown", "pts": 450, "res": {"food": 600}, "eff": {"org": 10000}},
-			{"id": "d2", "n": "Податки", "ic": "coins", "pts": 600, "res": {"food": 800}, "eff": {"pts": .3}},
-			{"id": "d3", "n": "Військо", "ic": "swords", "pts": 750, "res": {"wood": 600, "stone": 300}, "eff": {"org": 10000}},
-			{"id": "d4", "n": "Кодекс", "ic": "book", "pts": 950, "res": {"stone": 600}, "eff": {"org": 20000, "pts": .3}}]},
-		{"id": "sea", "n": "Мореплавство", "ic": "ship", "nodes": [
-			{"id": "v1", "n": "Човни", "ic": "anchor", "pts": 400, "res": {"wood": 400}, "eff": {"food": .2}},
-			{"id": "v2", "n": "Рибальство", "ic": "wave", "pts": 550, "res": {"wood": 300}, "eff": {"food": .3}},
-			{"id": "v3", "n": "Вітрила", "ic": "ship", "pts": 700, "res": {"wood": 600}, "eff": {"pts": .2}},
-			{"id": "v4", "n": "Порти", "ic": "anchor", "pts": 900, "res": {"wood": 500, "stone": 500}, "eff": {"house": 200}}]}]]
+		{"id": "ind", "n": "Промисловість", "ic": "factory", "nodes": [
+			{"id": "3ind1", "n": "Гірнича справа", "ic": "ore", "pts": 380, "res": {"wood": 300, "stone": 250}, "eff": {"stone": 0.4}},
+			{"id": "3ind2", "n": "Металургія", "ic": "beam", "pts": 580, "res": {"wood": 450, "stone": 400, "food": 400}, "eff": {"wood": 0.3, "stone": 0.3}},
+			{"id": "3ind3", "n": "Ковальство", "ic": "gear", "pts": 850, "res": {"wood": 600, "stone": 600, "food": 600}, "eff": {"food": 0.2, "wood": 0.2, "stone": 0.2}}]},
+		{"id": "en", "n": "Енергетика", "ic": "flame", "nodes": [
+			{"id": "3en1", "n": "Паливні печі", "ic": "flame", "pts": 380, "res": {"wood": 300, "stone": 250}, "eff": {"pts": 0.2}},
+			{"id": "3en2", "n": "Теплова енергія", "ic": "bolt", "pts": 580, "res": {"wood": 450, "stone": 400, "food": 400}, "eff": {"house": 150}},
+			{"id": "3en3", "n": "Промислове тепло", "ic": "factory", "pts": 850, "res": {"wood": 600, "stone": 600, "food": 600}, "eff": {"wood": 0.3, "stone": 0.3}}]},
+		{"id": "mil", "n": "Військова справа", "ic": "shield", "nodes": [
+			{"id": "3mil1", "n": "Піхота", "ic": "fist", "pts": 380, "res": {"wood": 300, "stone": 250}, "eff": {"org": 8000}},
+			{"id": "3mil2", "n": "Регулярні війська", "ic": "swords", "pts": 580, "res": {"wood": 450, "stone": 400, "food": 400}, "eff": {"org": 8000}},
+			{"id": "3mil3", "n": "Фортифікації", "ic": "shield", "pts": 850, "res": {"wood": 600, "stone": 600, "food": 600}, "eff": {"org": 6000, "house": 200}}]},
+		{"id": "log", "n": "Логістика", "ic": "road", "nodes": [
+			{"id": "3log1", "n": "Кам'яні дороги", "ic": "road", "pts": 380, "res": {"wood": 300, "stone": 250}, "eff": {"road": 0.3}},
+			{"id": "3log2", "n": "Мости", "ic": "layers", "pts": 580, "res": {"wood": 450, "stone": 400, "food": 400}, "eff": {"house": 150}},
+			{"id": "3log3", "n": "Вантажні вози", "ic": "truck", "pts": 850, "res": {"wood": 600, "stone": 600, "food": 600}, "eff": {"wood": 0.3, "stone": 0.3}}]},
+		{"id": "soc", "n": "Суспільство", "ic": "users", "nodes": [
+			{"id": "3soc1", "n": "Закони", "ic": "gavel", "pts": 380, "res": {"wood": 300, "stone": 250}, "eff": {"org": 10000}},
+			{"id": "3soc2", "n": "Адміністрація", "ic": "doc", "pts": 580, "res": {"wood": 450, "stone": 400, "food": 400}, "eff": {"org": 15000}},
+			{"id": "3soc3", "n": "Освіта", "ic": "book", "pts": 850, "res": {"wood": 600, "stone": 600, "food": 600}, "eff": {"pts": 0.5}}]},
+		{"id": "agr", "n": "Сільське господарство", "ic": "wheat", "nodes": [
+			{"id": "3agr1", "n": "Металеві знаряддя", "ic": "gear", "pts": 380, "res": {"wood": 300, "stone": 250}, "eff": {"food": 0.35}},
+			{"id": "3agr2", "n": "Плуг", "ic": "wheat", "pts": 580, "res": {"wood": 450, "stone": 400, "food": 400}, "eff": {"food": 0.4}},
+			{"id": "3agr3", "n": "Зерносховища", "ic": "box", "pts": 850, "res": {"wood": 600, "stone": 600, "food": 600}, "eff": {"food": 0.25, "house": 200}}]}
+	]
+]
 const RES_N := {"food": "їжа", "wood": "деревина", "stone": "камінь"}
 const EFF_N := {"food": "Їжі більше на %d%%", "wood": "Деревини більше на %d%%", "stone": "Каменю більше на %d%%", "house": "Житла в кожному поселенні +%d",
 	"org": "Організованість +%d людей", "pts": "Очки розвитку +%d%%", "road": "Дороги дешевші на %d%%", "b_field": "Відкриває будівлю «Поле»",

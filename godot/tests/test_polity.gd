@@ -298,13 +298,14 @@ func test_settlement_from_nothing() -> String:
 	if PolProd.found_check(sim, Vector2i(t.i + 6, t.j)) == "":
 		return "a second settlement before the tree allows it"
 	if PolProd.act_build(sim, tid, "woodcut").tone == "good":
-		return "lumberjacks before the stone axe"
-	for i in 40:   # the points of the first days
+		return "lumberjacks before the logging"
+	for i in 60:   # the points of the first days
 		sim.co_day_begin()
-	if PolTech.act_research(sim, "w1").tone != "good":
-		return "the stone axe not researched (%.1f points)" % PolTech.st(sim).pts
-	if PolTech.act_research(sim, "w3").tone == "good":
+	P.stock.wood = 60.0
+	if PolTech.act_research(sim, "1ind3").tone == "good":
 		return "a diamond opened out of its order"
+	if PolTech.act_research(sim, "1ind1").tone != "good" or PolTech.act_research(sim, "1ind2").tone != "good":
+		return "the stone tools and the logging not researched (%.1f points)" % PolTech.st(sim).pts
 	if PolProd.act_build(sim, tid, "woodcut").tone != "good":
 		return "no lumberjacks built"
 	var wc: Dictionary = P.facs.filter(func(f): return f.k == "woodcut")[0]
@@ -330,7 +331,7 @@ func test_settlement_from_nothing() -> String:
 		return "no wood from the lumberjacks"
 	var p0 := PolProd.population(sim)
 	# order and houses: the people grow to what the land feeds
-	for id in ["g1", "g2", "h1"]:
+	for id in ["1en1", "1mil1", "1soc1"]:
 		PolTech.st(sim).pts = 999.0
 		P.stock.food = 999.0
 		PolTech.act_research(sim, id)

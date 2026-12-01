@@ -900,7 +900,7 @@ func _on_world(w: Dictionary) -> void:
 				PolTech.st(sm).pts = 200.0
 				P.stock.wood = 200.0
 				P.stock.stone = 60.0
-				for id in ["g1", "w1", "h1", "a1", "s1", "a2"]:
+				for id in ["1ind1", "1ind2", "1soc1", "1agr1", "1agr2", "1en1"]:
 					PolTech.act_research(sm, id)
 				PolProd.act_build(sm, t.id, "woodcut")
 				PolProd.act_build(sm, t.id, "house")
