@@ -170,8 +170,126 @@ func world(body: VBoxContainer) -> void:
 	if picked >= 0 and picked < sim.states.size():
 		body.add_child(Windows._sect(sim.states[picked].name))
 		var cb := Ui.vbox(10)
-		cb.add_child(_head(picked))
+		var hd := _head(picked)
+		if picked != me and sim.CO.pol.has("ec"):
+			hd.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			var pk: int = picked
+			var on: bool = sim.CO.pol.ec.embargo.has(pk) or sim.CO.pol.ec.embargo.has(str(pk))
+			hd = Ui.hbox(10, [hd, Windows._btn("Зняти ембарго" if on else "Ембарго", "sm", "lock", func(): w._do(PolEcon.act_embargo(sim, pk)))])
+		cb.add_child(hd)
 		_card(cb, picked)
 		body.add_child(Windows._blk(cb, Ui.LINE_HI))
 	body.add_child(Windows._sect("Держави · %d" % ids.size()))
-	body.add_child(Windows._table_rows(rows, [["Держава", 0, false], ["ВВП", 110, true], ["Населення", 90, true], ["Стабільність", 90, true], ["Основний ресурс", 150, false], ["Вплив", 70, true]]))
+	body.add_child(Windows._table([["Держава", 0, false], ["ВВП", 110, true], ["Населення", 90, true], ["Стабільність", 90, true], ["Основний ресурс", 150, false], ["Вплив", 70, true]], rows))
+
+
+# ====================================================================== the economy
+func economy(body: VBoxContainer) -> void:
+	var E := PolEcon.me_ec(sim)
+	var S := Polity.of(sim, int(sim.CO.pol.me))
+	var ec: Dictionary = sim.CO.pol.ec
+	# the transport: what the country moved of what it made
+	var fr: float = E.get("freight", 0.0)
+	var cp: float = E.cap
+	body.add_child(Windows._grid(4, [
+		Windows._stat("Підприємств", str(E.ents.size()), "працівників ≈ %s тис." % Ui.grp(roundi(E.get("jobs", 0.0)))),
+		Windows._stat("Перевезено за місяць", "%s тис. т" % Ui.grp(roundi(minf(fr, cp))), "із %s тис. т вироблених" % Ui.grp(roundi(fr)), "", "bad" if fr > cp else ""),
+		Windows._stat("Пропускна здатність", "%s тис. т" % Ui.grp(roundi(cp)), "дороги, залізниці й порти",
+			Windows._tip("Пропускна здатність", "Скільки вантажів транспорт країни перевозить за місяць. Що понад неї — лишається на складах і не продається. Розширюється витратами на інфраструктуру.")),
+		Windows._stat("Торговий баланс", ("+" if E.trade >= 0 else "−") + "$%s млн" % Ui.grp(roundi(absf(E.trade))), "за місяць", "", "good" if E.trade >= 0 else "bad")]))
+	if fr > cp:
+		body.add_child(Ui.hint("Транспорт не встигає: %s тис. т продукції лишилося на складах. Збільште витрати на інфраструктуру в бюджеті." % Ui.grp(roundi(fr - cp)), "truck", Ui.WARN))
+	# the goods: made, used, bought, sold, in store, short
+	body.add_child(Windows._sect("Баланс товарів за місяць"))
+	var rows := []
+	for g in PolEcon.ORDER:
+		var G: Dictionary = PolEcon.GOODS[g]
+		var b: Dictionary = E.bal.get(g, {})
+		var sh: float = b.get("short", 0.0)
+		var st: Control = Ui.pill("дефіцит %d%%" % int(sh * 100), "bad", "alert") if sh > .03 else (Ui.pill("надлишок", "good") if b.get("ex", 0.0) > 0 else Ui.label("", 11))
+		rows.append([Ui.hbox(6, [Ui.icon(G.ic, 14, Ui.FG2), Ui.label(G.n, 12, Ui.FG)]), Ui.num(_q(b.get("made", 0.0)), 12), Ui.num(_q(b.get("use", 0.0)), 12),
+			Ui.num(_q(b.get("im", 0.0)), 12), Ui.num(_q(b.get("ex", 0.0)), 12), Ui.num(_q(E.stock.get(g, 0.0)), 12), st])
+	body.add_child(Windows._table([["Товар", 0, false], ["Вироблено", 80, true], ["Потреба", 80, true], ["Імпорт", 70, true], ["Експорт", 70, true], ["Склад", 80, true], ["", 110, false]], rows))
+	body.add_child(Ui.label("Одиниці: тис. т (руда, вугілля, нафта, зерно, сталь, пальне, продукти, добрива), млн м³ газу, т урану й металів, ГВт·год, млн шт чипів, млн упаковок ліків, тис. шт техніки.", 11, Ui.MUTED))
+	# the enterprises
+	body.add_child(Windows._sect("Підприємства · %d" % E.ents.size()))
+	var er := []
+	for i in E.ents.size():
+		var e: Dictionary = E.ents[i]
+		var T: Dictionary = PolEcon.ENT[e.t]
+		var cap := PolEcon.cap_of(sim, e)
+		var ins := []
+		for k in T.in:
+			ins.append(PolEcon.GOODS[k].n.to_lower())
+		var idx: int = i
+		var bs := Ui.hbox(6, [Windows._btn("Рівень %d" % (e.lvl + 1), "sm", "up", func(): w._do(PolEcon.act_upgrade(sim, idx)), e.lvl < 10 and S.treasury >= PolEcon.build_cost(e.t) * .8,
+			Windows._tip("Покращити", "$%.1f млрд зі скарбниці: потужність +1 рівень" % (PolEcon.build_cost(e.t) * .8)))])
+		if e.wear > .15:
+			bs.add_child(Windows._btn("Ремонт", "sm", "gear", func(): w._do(PolEcon.act_repair(sim, idx)), true, Windows._tip("Модернізація", "Знос %d%% знижує випуск. $%.2f млрд" % [int(e.wear * 100), PolEcon.build_cost(e.t) * e.lvl * .25 * e.wear])))
+		er.append([Ui.vbox(0, [Ui.hbox(6, [Ui.icon(T.ic, 14, Ui.FG2), Windows._b(T.n, 12)]), Ui.label("%s · %s" % [T.br, ("з: %s" % ", ".join(ins)) if ins.size() else "видобуток"], 11, Ui.MUTED)]),
+			Ui.num("%d" % e.lvl, 12), Ui.num("%s / %s" % [_q(e.made), _q(cap)], 12), Ui.num("%d%%" % int(e.wear * 100), 12, Ui.BAD if e.wear > .4 else Ui.FG2),
+			Ui.num(("+" if e.profit >= 0 else "−") + "$%s млн" % Ui.grp(roundi(absf(e.profit))), 12, Ui.GOOD if e.profit >= 0 else Ui.BAD), bs])
+	body.add_child(Windows._table([["Підприємство", 0, false], ["Рівень", 50, true], ["Випуск / потужність", 130, true], ["Знос", 50, true], ["Прибуток", 100, true], ["", 190, false]], er))
+	# building
+	body.add_child(Windows._sect("Побудувати"))
+	body.add_child(Ui.hint("Підприємство заробляє лише на тому, що виробить і продасть: йому потрібні сировина, енергія й транспорт. Будівництво — зі скарбниці держави ($%.1f млрд зараз)." % S.treasury, "factory"))
+	var fl := HFlowContainer.new()
+	fl.add_theme_constant_override("h_separation", 6)
+	fl.add_theme_constant_override("v_separation", 6)
+	for t in PolEcon.ENT:
+		var T: Dictionary = PolEcon.ENT[t]
+		var raw: Variant = PolEcon.GOODS[T.out].get("raw")
+		var ok: bool = raw == null or S.dep[Polity._ri(raw)] > 0
+		var tt: String = t
+		var b := Windows._btn("%s · $%.1f млрд" % [T.n, PolEcon.build_cost(t)], "sm", T.ic, func(): w._do(PolEcon.act_build(sim, tt)), ok and S.treasury >= PolEcon.build_cost(t),
+			Windows._tip(T.n, "Виробляє: %s" % PolEcon.GOODS[T.out].n.to_lower() if ok else "Немає родовища"))
+		fl.add_child(b)
+	body.add_child(fl)
+
+
+static func _q(x: float) -> String:
+	return Ui.grp(roundi(x)) if absf(x) >= 10 else Ui._f(x, 1)
+
+
+# ====================================================================== the world market
+func market(body: VBoxContainer) -> void:
+	var ec: Dictionary = sim.CO.pol.ec
+	body.add_child(Ui.hint("Ціни формують попит і пропозиція всіх держав: дефіцит їх піднімає, надлишок опускає. Дорогий товар вигідно виробляти, дешевий — купувати.", "chart"))
+	var rows := []
+	for g in PolEcon.ORDER:
+		var G: Dictionary = PolEcon.GOODS[g]
+		var p: float = ec.price[g]
+		var ch: float = p / ec.last[g] - 1.0
+		var vs: float = p / G.p - 1.0
+		var tops := []
+		for cid in ec.st:
+			var x: float = ec.st[cid].bal.get(g, {}).get("ex", 0.0)
+			if x > 0:
+				tops.append([x, int(cid)])
+		tops.sort_custom(func(a, b): return a[0] > b[0])
+		var gg: String = g
+		var ban := Windows._toggle(ec.ban.get(g, false), func(): w._do(PolEcon.act_ban(sim, gg)), "Заборонити експорт: усе вироблене лишається в країні")
+		ban.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		rows.append([Ui.hbox(6, [Ui.icon(G.ic, 14, Ui.FG2), Ui.label(G.n, 12, Ui.FG)]), Ui.num("$%s" % Ui._f(p, 2 if p < 10 else 1), 12),
+			Ui.num("%s%d%%" % ["+" if ch >= 0 else "", int(round(ch * 100))], 12, Ui.BAD if ch > .05 else (Ui.GOOD if ch < -.05 else Ui.FG2)),
+			Ui.num("%s%d%%" % ["+" if vs >= 0 else "", int(round(vs * 100))], 12, Ui.FG2),
+			Ui.label(", ".join(tops.slice(0, 2).map(func(x): return sim.states[x[1]].name)), 11, Ui.MUTED), ban])
+	body.add_child(Windows._sect("Ціни за одиницю"))
+	body.add_child(Windows._table([["Товар", 0, false], ["Ціна, $ млн", 90, true], ["За місяць", 80, true], ["Від базової", 90, true], ["Головні експортери", 190, false], ["Без експорту", 90, false]], rows))
+	# the trade policy
+	body.add_child(Windows._sect("Торгова політика"))
+	var tv := Ui.num("%d%%" % int(ec.tariff * 100), 15)
+	var sl := HSlider.new()
+	sl.min_value = 0
+	sl.max_value = 50
+	sl.step = 1
+	sl.value = ec.tariff * 100
+	sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sl.focus_mode = Control.FOCUS_NONE
+	sl.value_changed.connect(func(x): tv.text = "%d%%" % int(x))
+	sl.drag_ended.connect(func(_c): w._do(PolEcon.act_tariff(sim, sl.value / 100.0)))
+	var tl := Ui.lbl("Імпортне мито")
+	tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_child(Windows._blk(Ui.vbox(8, [Ui.hbox(8, [tl, tv]), sl, Ui.label("Мито — дохід скарбниці, але імпорт дорожчає й країна купує менше: дефіцит може зрости.", 12, Ui.FG2)])))
+	var em: Array = ec.embargo.keys()
+	body.add_child(Ui.label(("Ембарго: %s" % ", ".join(em.map(func(x): return sim.states[int(x)].name))) if em.size() else "Ембарго немає: вводиться в картці держави у вікні «Світ».", 12, Ui.FG2))

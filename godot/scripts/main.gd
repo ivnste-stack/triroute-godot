@@ -785,6 +785,10 @@ func _on_world(w: Dictionary) -> void:
 	elif _args.has("company"):
 		var hq := int(_args.get("hq", str(session.choices[0].id))) if _args.get("hq", "") != "center" else _central_choice()
 		_play(hq, true)
+		if _args.has("polmonths") and session.sim.CO.has("pol"):   # test: «Держава», a few months of the economy
+			for i in int(_args.polmonths):
+				PolEcon.month(session.sim)
+				Polity.month(session.sim)
 		if _args.has("tier"):   # test: the company with this licence (what the map opens)
 			session.sim.CO.tier = int(_args.tier)
 			_licence_view()
@@ -1774,7 +1778,7 @@ func _decision(spec: Dictionary) -> Dictionary:
 
 
 # ---------- windows ----------
-const WIN_HEAD := {"polState": ["flag", "Держава"], "polWorld": ["org", "Світ"], "coHome": ["briefcase", "Компанія"], "coJobs": ["box", "Біржа вантажів"], "coTrips": ["road", "Рейси в дорозі"], "coFleet": ["truck", "Автопарк"],
+const WIN_HEAD := {"polState": ["flag", "Держава"], "polWorld": ["org", "Світ"], "polEcon": ["factory", "Економіка"], "polMarket": ["chart", "Світовий ринок"], "coHome": ["briefcase", "Компанія"], "coJobs": ["box", "Біржа вантажів"], "coTrips": ["road", "Рейси в дорозі"], "coFleet": ["truck", "Автопарк"],
 	"coNet": ["globe", "Мережа хабів"], "coStaff": ["users", "Персонал і менеджмент"], "coFin": ["coins", "Фінанси"], "news": ["news", "Стрічка новин"],
 	"coCargo": ["check", "Прийняті вантажі"]}
 

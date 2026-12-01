@@ -51,6 +51,7 @@ func choose_hq(pid: int, auto_decisions: bool = true) -> void:
 	if pol:   # «Держава»: plain roads (no tolls, bans or closures), the states' economy
 		sim.road_rules = false
 		Polity.init(sim)
+		PolEcon.init(sim)
 	sim.auto_choice = 0 if auto_decisions else -1
 	acc = 0.0
 	paused_fr = START_FR   # a new game starts at noon, not at midnight

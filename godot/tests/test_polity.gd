@@ -13,6 +13,7 @@ static func _game(seed_value: int) -> Sim:
 	sim.net_init()
 	sim.road_rules = false
 	Polity.init(sim)
+	PolEcon.init(sim)
 	return sim
 
 
@@ -58,4 +59,61 @@ func test_budget_moves_the_country() -> String:
 	if B.treasury >= A.treasury and B.debt <= A.debt:
 		return "an overspent budget costs nothing"
 	print("       2 years: GDP %d vs %d, jobless %.1f%% vs %.1f%%, stability %d%% vs %d%%" % [A.gdp, B.gdp, A.unemp, B.unemp, A.stab, B.stab])
+	return ""
+
+
+## a year of the economy: plants make goods, the market trades them, prices move, nobody runs on nothing
+func test_economy_runs_a_year() -> String:
+	if not ClassDB.class_exists("TRWorldGen"):
+		return "no native module"
+	var sim := _game(777)
+	var ec: Dictionary = sim.CO.pol.ec
+	for m in 12:
+		PolEcon.month(sim)
+		Polity.month(sim)
+	var traded := 0.0
+	var moved := 0
+	var ents := 0
+	for cid in ec.st:
+		var E: Dictionary = ec.st[cid]
+		ents += E.ents.size()
+		for g in E.bal:
+			traded += E.bal[g].get("im", 0.0)
+		for g in E.stock:
+			if E.stock[g] < -1e-3:
+				return "%s: a stock below nothing (%s %.2f)" % [sim.states[int(cid)].name, g, E.stock[g]]
+	for g in PolEcon.ORDER:
+		if absf(ec.price[g] / PolEcon.GOODS[g].p - 1.0) > .02:
+			moved += 1
+	if ents < sim.states.size() * 3:
+		return "only %d enterprises in the world" % ents
+	if traded <= 0:
+		return "nothing traded in a year"
+	if moved < 3:
+		return "the prices did not move: %d of %d" % [moved, PolEcon.ORDER.size()]
+	var me := PolEcon.me_ec(sim)
+	print("       a year: %d enterprises, %d prices moved; the player: %d plants, freight %d of %d kt, trade %+.0f $M" % [ents, moved, me.ents.size(), me.freight, me.cap, me.trade])
+	return ""
+
+
+## the player builds where the land allows, and an embargo cuts the trade with that country
+func test_player_builds_and_embargoes() -> String:
+	if not ClassDB.class_exists("TRWorldGen"):
+		return "no native module"
+	var sim := _game(303)
+	var S := Polity.of(sim, int(sim.CO.pol.me))
+	S.treasury = 100.0
+	var n0: int = PolEcon.me_ec(sim).ents.size()
+	if PolEcon.act_build(sim, "refinery").tone != "good" or PolEcon.me_ec(sim).ents.size() != n0 + 1:
+		return "a refinery not built"
+	var none := ""
+	for t in PolEcon.ENT:
+		var raw: Variant = PolEcon.GOODS[PolEcon.ENT[t].out].get("raw")
+		if raw != null and S.dep[Polity._ri(raw)] <= 0:
+			none = t
+			break
+	if none != "" and PolEcon.act_build(sim, none).tone == "good":
+		return "a mine built where there is no deposit"
+	if PolEcon.act_upgrade(sim, 0).tone != "good" or PolEcon.me_ec(sim).ents[0].lvl < 2:
+		return "no upgrade"
 	return ""

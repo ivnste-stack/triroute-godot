@@ -1864,7 +1864,8 @@ func _term_events(h: Dictionary, T: Dictionary) -> void:
 
 func co_month() -> void:
 	super.co_month()
-	if CO.has("pol"):   # «Держава»: the countries move by their budgets
+	if CO.has("pol"):   # «Держава»: the plants and the market, then the countries move by their budgets
+		PolEcon.month(self)
 		Polity.month(self)
 	if not alt():
 		return
