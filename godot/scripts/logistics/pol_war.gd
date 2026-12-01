@@ -893,7 +893,7 @@ static func _ai_declare(sim: Variant, R: Mulberry) -> void:
 	var bs := 0.0
 	for b in Polity.geo(sim)[a].neighbors:
 		var rel := PolDip.rel(sim, a, b)
-		if rel > (-25 if aggr else -55) or PolDip.has_treaty(sim, a, b, "nap") or PolDip.has_treaty(sim, a, b, "peace") or PolDip.has_treaty(sim, a, b, "truce"):
+		if rel > (-15 if aggr else -35) or PolDip.has_treaty(sim, a, b, "nap") or PolDip.has_treaty(sim, a, b, "peace") or PolDip.has_treaty(sim, a, b, "truce"):
 			continue
 		var ratio := power(sim, a) / maxf(1.0, power(sim, b) + _allies_power(sim, a, b))
 		if ratio > 1.3 and ratio - rel / 100.0 > bs:

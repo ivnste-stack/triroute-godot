@@ -33,59 +33,31 @@ static func _k(a: int, b: int) -> String:
 
 
 static func init(sim: Variant) -> void:
+	# a neutral world: no blocs, no treaties, every relation at 0 — they grow from here, all at once
 	var dip := {"rel": {}, "trust": {}, "treaties": [], "offers": [], "allies": [], "uid": 1, "broken": 0}
 	var n: int = sim.states.size()
-	var G := Polity.geo(sim)
 	for a in n:
 		dip.trust[str(a)] = 60.0
 		for b in range(a + 1, n):
-			var A: Dictionary = sim.states[a]
-			var B: Dictionary = sim.states[b]
-			var r := 0.0
-			if A.ideol == B.ideol:
-				r += 25.0
-			elif IDEOL_NEAR.get(A.ideol, []).has(B.ideol):
-				r += 10.0
-			else:
-				r -= 12.0
-			if G[a].neighbors.has(b):   # neighbours: closer, or at odds
-				r += -15.0 if A.ideol != B.ideol else 8.0
-			dip.rel[_k(a, b)] = clampf(r + (sim.seed_value * 7 + a * 31 + b * 17) % 21 - 10, -80, 80)
+			dip.rel[_k(a, b)] = 0.0
 	sim.CO.pol.dip = dip
-	_base_blocs(sim)
 
 
-## the blocs the world starts with (the player is in none: it may join one, or found its own): the strongest
-## of like-minded states band together, and the energy exporters keep a cartel
-const BASE_BLOCS := [
-	{"n": "Північний оборонний союз", "type": "mil", "ideol": ["dem", "con"], "max": 5},
-	{"n": "Східний безпековий пакт", "type": "mil", "ideol": ["aut", "jun"], "max": 4},
-	{"n": "Співдружність вільної торгівлі", "type": "econ", "ideol": ["soc", "tec", "mon"], "max": 5},
-	{"n": "Енергетичний картель", "type": "energy", "spec": "energy", "max": 4}]
-
-
-static func _base_blocs(sim: Variant) -> void:
-	var me := int(sim.CO.pol.me)
-	var ids := range(sim.states.size())
-	ids.sort_custom(func(a, b): return Polity.influence(Polity.of(sim, a)) > Polity.influence(Polity.of(sim, b)))
-	for B in BASE_BLOCS:
-		var mem := []
-		for c in ids:
-			if c == me or ally_of(sim, c) != null:
-				continue
-			var ok: bool = sim.states[c].ideol in B.ideol if B.has("ideol") else Polity.of(sim, c).spec == B.spec
-			if ok:
-				mem.append(c)
-			if mem.size() >= int(B.max):
-				break
-		if mem.size() < 2:
-			continue
-		var A := _new_ally(sim, B.n, B.type, mem[0])
-		for c in mem.slice(1):
-			A.members.append(c)
-		for i in mem.size():   # the members are closer to one another
-			for j in range(i + 1, mem.size()):
-				_add_rel(sim, mem[i], mem[j], 12)
+## where two states' relations drift on their own: like-minded closer, neighbours of other minds at odds
+## (and a little of their own history); the treaties, wars and breaches move them off it
+static func affinity(sim: Variant, a: int, b: int) -> float:
+	var A: Dictionary = sim.states[a]
+	var B: Dictionary = sim.states[b]
+	var r := 0.0
+	if A.ideol == B.ideol:
+		r += 25.0
+	elif IDEOL_NEAR.get(A.ideol, []).has(B.ideol):
+		r += 10.0
+	else:
+		r -= 12.0
+	if Polity.geo(sim)[a].neighbors.has(b):
+		r += -15.0 if A.ideol != B.ideol else 8.0
+	return r + float((sim.seed_value * 7 + mini(a, b) * 31 + maxi(a, b) * 17) % 21 - 10)
 
 
 static func rel(sim: Variant, a: int, b: int) -> float:
@@ -275,6 +247,12 @@ static func month(sim: Variant) -> void:
 			dip.treaties.erase(t)
 			if t.a == int(P.me) or t.b == int(P.me):
 				PolEvents.feed(sim, "dip", "", KINDS[t.kind].ic, "Завершився термін: %s (%s)" % [KINDS[t.kind].n.to_lower(), sim.states[t.b if t.a == int(P.me) else t.a].name])
+	# the relations drift towards the states' affinity, slowly (a neutral world takes years to split)
+	var n_: int = sim.states.size()
+	for x in n_:
+		for y in range(x + 1, n_):
+			var k := _k(x, y)
+			dip.rel[k] = float(dip.rel.get(k, 0.0)) + (affinity(sim, x, y) - float(dip.rel.get(k, 0.0))) * .02
 	# trust heals slowly
 	for k in dip.trust:
 		dip.trust[k] = minf(80.0, float(dip.trust[k]) + .4)
