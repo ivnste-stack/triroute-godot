@@ -489,43 +489,62 @@ static func has_edge(sim: Variant, a: Vector2i, b: Vector2i) -> bool:
 	return of(sim).get("edges", {}).has(_ek(a, b))
 
 
-## the road's nodes from a to b along one of the lattice's eight directions (a straight or a diagonal run)
-static func run(a: Vector2i, b: Vector2i) -> Array:
-	var d := b - a
-	if d == Vector2i.ZERO:
-		return [a]
-	if d.x != 0 and d.y != 0 and absi(d.x) != absi(d.y):
-		return []
-	var st := Vector2i(signi(d.x), signi(d.y))
-	var out := [a]
-	var c := a
-	while c != b:
-		c += st
-		out.append(c)
+## the nodes a road can go to from n: along the sides of the lattice's triangles — the four straight steps and
+## the diagonals the squares round n are cut by (sqd: true — the square's corner (0,0) to (1,1), false — (1,0) to (0,1))
+static func nbrs(sim: Variant, n: Vector2i) -> Array:
+	var w: Dictionary = sim.world_d
+	var W := int(w.sqw)
+	var H := int(w.sqh)
+	var out := []
+	for o in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		var m: Vector2i = n + o
+		if m.x >= 0 and m.y >= 0 and m.x <= W and m.y <= H:
+			out.append(m)
+	# [the square, whether its diagonal is the main one, the far corner]
+	for q in [[n, true, n + Vector2i(1, 1)], [n - Vector2i(1, 1), true, n - Vector2i(1, 1)],
+			[n - Vector2i(1, 0), false, n + Vector2i(-1, 1)], [n - Vector2i(0, 1), false, n + Vector2i(1, -1)]]:
+		var c: Vector2i = q[0]
+		if c.x < 0 or c.y < 0 or c.x >= W or c.y >= H:
+			continue
+		if bool(w.sqd[c.y * W + c.x]) == bool(q[1]):
+			out.append(q[2])
 	return out
 
 
-## the end of a run from a towards a point: the direction of the eight nearest to it, as far as the point
-static func snap(a: Vector2i, toward: Vector2) -> Vector2i:
-	var v := toward - Vector2(a)
-	if v.length() < .5:
-		return a
-	var ang := snappedf(v.angle(), PI / 4.0)
-	var dir := Vector2i(roundi(cos(ang)), roundi(sin(ang)))
-	var n := roundi(v.length() / Vector2(dir).length())
-	return a + dir * maxi(1, n)
+static func is_step(sim: Variant, a: Vector2i, b: Vector2i) -> bool:
+	return nbrs(sim, a).has(b)
 
 
-## (tests and hooks) the two runs that join a to b: the diagonal one, then the straight one
-static func two_runs(a: Vector2i, b: Vector2i) -> Array:
-	var d := b - a
-	var n := mini(absi(d.x), absi(d.y))
-	var m := a + Vector2i(signi(d.x), signi(d.y)) * n
-	var out := []
-	if n > 0:
-		out.append(run(a, m))
-	if m != b:
-		out.append(run(m, b))
+## a side of the lattice lies on the player's land when a triangle on either side of it does
+static func step_mine(sim: Variant, a: Vector2i, b: Vector2i) -> bool:
+	var pa := node_xz(sim, a)
+	var pb := node_xz(sim, b)
+	var m := (pa + pb) / 2.0
+	var nv := (pb - pa).orthogonal().normalized() * SQ * .12
+	return my_land(sim, m.x + nv.x, m.y + nv.y) or my_land(sim, m.x - nv.x, m.y - nv.y)
+
+
+## (tests and hooks) the shortest way along the lattice's sides over the player's land from a to b
+static func lattice_path(sim: Variant, a: Vector2i, b: Vector2i) -> Array:
+	var prev := {a: a}
+	var q := [a]
+	var lim := 20000
+	while q.size() and lim > 0:
+		lim -= 1
+		var u: Vector2i = q.pop_front()
+		if u == b:
+			break
+		for v in nbrs(sim, u):
+			if not prev.has(v) and step_mine(sim, u, v):
+				prev[v] = u
+				q.append(v)
+	if not prev.has(b):
+		return []
+	var out := [b]
+	var c := b
+	while c != a:
+		c = prev[c]
+		out.push_front(c)
 	return out
 
 
@@ -536,11 +555,12 @@ static func road_cost(sim: Variant, steps: int) -> float:
 ## what a run would cost and whether it can be laid: [new steps, wood, why not]
 static func run_check(sim: Variant, nodes: Array) -> Array:
 	if nodes.size() < 2:
-		return [0, 0.0, "Оберіть точку по прямій або діагоналі сітки"]
+		return [0, 0.0, "Оберіть сусідню точку сітки"]
 	var n := 0
 	for i in range(1, nodes.size()):
-		var m := (node_xz(sim, nodes[i]) + node_xz(sim, nodes[i - 1])) / 2.0
-		if not my_land(sim, m.x, m.y):
+		if not is_step(sim, nodes[i - 1], nodes[i]):
+			return [0, 0.0, "Дорога йде лише по сторонах трикутників сітки"]
+		if not step_mine(sim, nodes[i - 1], nodes[i]):
 			return [0, 0.0, "Дорога може йти лише по суші своєї країни"]
 		if not has_edge(sim, nodes[i - 1], nodes[i]):
 			n += 1
@@ -561,7 +581,24 @@ static func act_run(sim: Variant, nodes: Array) -> Dictionary:
 	for i in range(1, nodes.size()):
 		P.edges[_ek(nodes[i - 1], nodes[i])] = true
 	P.ver = int(P.get("ver", 0)) + 1
-	return {"tone": "", "t": "", "d": ""}
+	return {"tone": "", "t": "", "d": "", "wood": float(ck[1])}
+
+
+## a step laid by mistake taken up again, its wood given back
+static func act_unstep(sim: Variant, a: Vector2i, b: Vector2i, wood: float) -> void:
+	var P := of(sim)
+	if P.edges.erase(_ek(a, b)):
+		P.stock.wood = float(P.stock.wood) + wood
+		P.ver = int(P.get("ver", 0)) + 1
+		for l in P.links.duplicate():   # a line that went along it takes another way by the roads, or is cut
+			var d: Variant = dep(sim, int(l.dep))
+			var f: Variant = fac(sim, int(l.fac))
+			var path: Variant = link_path(sim, d, f) if d != null and f != null else null
+			if path == null:
+				_unlink(sim, l)
+			else:
+				l.p = path.p
+				l.len = path.len
 
 
 ## a deposit's node on the lattice: the nearest corner of its square, where a road reaches it

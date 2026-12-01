@@ -12,6 +12,7 @@ var pick: Variant = null   # a lattice node picked for a new town (Vector2i), ri
 var draft: Array = []         # the road being laid: its nodes so far
 var draft_hover: Array = []   # the run the pointer points at
 var draft_ok := true
+var opts: Array = []          # the neighbours the road's end can go to: the ends of its sides
 var _key := ""
 
 
@@ -33,7 +34,7 @@ func _process(_d: float) -> void:
 		return
 	var P := PolProd.of(session.sim)
 	var k := "%s|%s|%d|%d|%d|%d|%d|%d|%s|%d" % [camera.global_transform, size, P.facs.size(), P.links.size(), MapVis.ver, int(session.sim.CO.pol.month),
-		P.get("towns", []).size(), P.get("edges", {}).size(), pick, P.deps.reduce(func(a, d): return a + (1 if d.fac >= 0 else 0), 0)] + "|%s|%s|%s" % [draft.size(), draft_hover, draft_ok]
+		P.get("towns", []).size(), P.get("edges", {}).size(), pick, P.deps.reduce(func(a, d): return a + (1 if d.fac >= 0 else 0), 0)] + "|%s|%s|%s|%s" % [draft.size(), draft_hover, draft_ok, opts]
 	if k != _key:
 		_key = k
 		queue_redraw()
@@ -75,7 +76,16 @@ func _draw() -> void:
 	for sg in segs:   # round joints
 		draw_circle(sg[0], rw / 2.0, Color("#f4b453"), true, -1.0, true)
 		draw_circle(sg[1], rw / 2.0, Color("#f4b453"), true, -1.0, true)
-	# the road being laid: what is laid in this go, the run under the pointer (green: can be laid)
+	# the road being laid: the sides its end can go along (faint), the one the pointer chooses (green: can be laid)
+	if draft.size() > 0:
+		var qe: Variant = _proj_n(draft[draft.size() - 1])
+		if qe != null:
+			for n in opts:
+				var qo: Variant = _proj_n(n)
+				if qo != null:
+					draw_line(qe, qo, Color(1, 1, 1, .3), 1.5, true)
+					draw_circle(qo, 3.5, Color(.03, .06, .09, .9), true, -1.0, true)
+					draw_circle(qo, 3.5, Color(1, 1, 1, .65), false, 1.2, true)
 	if draft_hover.size() > 1:
 		var pts := PackedVector2Array()
 		for n in draft_hover:

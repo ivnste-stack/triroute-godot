@@ -321,11 +321,23 @@ func test_settlement_from_nothing() -> String:
 	var d: Dictionary = ds[0]
 	if PolProd.act_link(sim, d.id, wc.id).tone == "good":
 		return "a deposit joined with no road"
-	if not PolProd.run(Vector2i(0, 0), Vector2i(2, 1)).is_empty():
-		return "a road run off the lattice's eight directions"
+	# a road goes by the triangles' sides only: four straight steps and the diagonals the squares are cut by
+	var tn := Vector2i(t.i, t.j)
+	var nb := PolProd.nbrs(sim, tn)
+	if nb.size() < 4 or nb.size() > 8 or nb.has(tn + Vector2i(2, 0)):
+		return "the steps of the lattice from a node: %s" % [nb]
+	var k0 := tn.y * int(sim.world_d.sqw) + tn.x
+	var wrong := tn + (Vector2i(1, 1) if not sim.world_d.sqd[k0] else Vector2i(1, -1))
+	if not sim.world_d.sqd[k0] and nb.has(wrong):
+		return "a road across a square against its diagonal"
+	if PolProd.run_check(sim, [tn, tn + Vector2i(2, 0)])[2] == "":
+		return "a road jumped over a node"
 	P.stock.wood = 200.0
-	for rn in PolProd.two_runs(Vector2i(t.i, t.j), PolProd.dep_node(sim, d)):
-		var r := PolProd.act_run(sim, rn)
+	var way := PolProd.lattice_path(sim, tn, PolProd.dep_node(sim, d))
+	if way.size() < 2:
+		return "no way along the lattice to the forest"
+	for i in range(1, way.size()):
+		var r := PolProd.act_run(sim, [way[i - 1], way[i]])
 		if r.tone == "warn":
 			return "the road not laid: %s" % r.d
 	if PolProd.act_link(sim, d.id, wc.id).tone != "good":

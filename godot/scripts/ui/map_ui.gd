@@ -511,8 +511,7 @@ func _on_click(mp: Vector2) -> void:
 	if course != null and course.on:
 		course.click(mp)
 		return
-	if sim.CO.has("pol") and road_on:   # «Держава»: laying a road, a run a click
-		_road_click(mp)
+	if sim.CO.has("pol") and road_on:   # «Держава»: laying a road — the left button is the road tool's (_unhandled_input)
 		return
 	if sim.CO.has("pol") and map.deposits != null:   # «Держава»: a deposit or a plant under the pointer
 		var dh: Variant = map.deposits.hit(mp)
@@ -526,8 +525,8 @@ func _on_click(mp: Vector2) -> void:
 		var wp: Variant = map.camera.pick_plane(mp)
 		if wp == null:
 			return
-		if PolProd.my_land(sim, wp.x, wp.y):
-			show_pol_node(PolProd.node_at(sim, wp.x, wp.y))
+		if PolProd.my_land(sim, wp.x, wp.z):
+			show_pol_node(PolProd.node_at(sim, wp.x, wp.z))
 			return
 		var kk: int = map.state_at(wp)
 		if kk >= 0:
@@ -694,6 +693,10 @@ func _unhandled_key_input(e: InputEvent) -> void:
 	if road_on and e is InputEventKey and e.pressed and e.keycode == KEY_ESCAPE:   # «Держава»: the road done
 		get_viewport().set_input_as_handled()
 		road_stop()
+		return
+	if road_on and e is InputEventKey and e.pressed and (e.keycode == KEY_BACKSPACE or (e.keycode == KEY_Z and e.ctrl_pressed)):   # the last step taken up
+		get_viewport().set_input_as_handled()
+		road_undo()
 		return
 	if mv_v != null and e is InputEventKey and e.pressed and e.keycode == KEY_ESCAPE:
 		get_viewport().set_input_as_handled()
@@ -1337,14 +1340,23 @@ func _pol_node(n: Vector2i, P: Dictionary) -> void:
 
 
 # ---------------------------------------------------------------------- the road, laid by hand
+## A step at a time, along the sides of the lattice's triangles: from the road's end the pointer chooses the side
+## (the one of the end's sides that points nearest to it), a click lays it; held down, the button lays the
+## sides the pointer goes along. A click on another node of the roads moves the end there; Backspace (or
+## «Скасувати») takes the last step up again, its wood back.
 var road_on := false
-var _road_at := Vector2i.ZERO     # the end the next run starts from
+var _road_at := Vector2i.ZERO     # the end the next step starts from
 var _road_bar: Control = null
+var _road_lab: Label = null
+var _road_undo: Array = []        # [a, b, wood] laid in this go, the last last
+var _road_paint := false          # the left button held: the sides under the pointer are laid
 
 
 func road_start(n: Vector2i) -> void:
 	road_on = true
 	_road_at = n
+	_road_undo = []
+	_road_paint = false
 	map.deposits.draft = [n]
 	map.deposits.draft_hover = []
 	if _road_bar == null:
@@ -1353,57 +1365,170 @@ func road_start(n: Vector2i) -> void:
 	for c in _road_bar.get_children():
 		if not (c is ColorRect):
 			c.queue_free()
-	var lab := Ui.label("Дорога: клік на точку сітки по прямій або діагоналі — ділянка до неї. 1 деревина за крок.", 13)
+	var lab := Ui.label("Дорога по сторонах трикутників: клік — ділянка до сусідньої точки, затисни й веди — кілька. Карту рухай правою кнопкою.", 13)
+	_road_lab = Ui.label("", 13, Ui.FG2)
+	var undo := W._btn("Скасувати", "sm", "undo", func(): road_undo())
 	var done := W._btn("Готово", "pri sm", "check", func(): road_stop())
-	_road_bar.add_child(Ui.margin(Ui.hbox(12, [Ui.icon("road", 16, Ui.ACCENT), lab, done]), 14, 8))
+	_road_bar.add_child(Ui.margin(Ui.hbox(12, [Ui.icon("road", 16, Ui.ACCENT), Ui.vbox(2, [lab, _road_lab]), undo, done]), 14, 8))
+	_road_note()
 	_road_bar.reset_size()
 	_road_bar.position = Vector2((get_viewport_rect().size.x - _road_bar.get_combined_minimum_size().x) / 2.0, 84)
 	_road_bar.visible = true
 
 
+func _road_note() -> void:
+	if _road_lab != null and sim != null:
+		var w := 0.0
+		for u in _road_undo:
+			w += float(u[2])
+		_road_lab.text = "Прокладено ділянок: %d · витрачено деревини: %d · є деревини: %d" % [_road_undo.size(), int(w), int(PolProd.of(sim).stock.wood)]
+
+
 func road_stop() -> void:
 	road_on = false
+	_road_paint = false
 	map.deposits.draft = []
 	map.deposits.draft_hover = []
+	map.deposits.opts = []
 	if _road_bar != null:
 		_road_bar.visible = false
 	refresh()
 
 
-## the run the pointer points at: from the end along the nearest of the eight directions
-func _road_target(mp: Vector2) -> Array:
+## the pointer on the lattice (in its node units), null off the board
+func _road_q(mp: Vector2) -> Variant:
 	var wp: Variant = map.camera.pick_plane(mp)
 	if wp == null:
-		return []
+		return null
 	var a := PolProd.node_xz(sim, Vector2i.ZERO)
-	var q := Vector2((wp.x - a.x) / PolProd.SQ, (wp.y - a.y) / PolProd.SQ)
-	return PolProd.run(_road_at, PolProd.snap(_road_at, q))
+	return Vector2((wp.x - a.x) / PolProd.SQ, (wp.z - a.y) / PolProd.SQ)
 
 
-func road_hover_at(n: Vector2i) -> void:   # (tests) the run to a node shown as if the pointer were there
-	map.deposits.draft_hover = PolProd.run(_road_at, PolProd.snap(_road_at, Vector2(n)))
+## the side the pointer chooses: of the end's neighbours, the one nearest in direction (null at the end itself)
+func _road_pick(q: Vector2) -> Variant:
+	var v := q - Vector2(_road_at)
+	if v.length() < .3:
+		return null
+	var best: Variant = null
+	var bd := -2.0
+	for n in PolProd.nbrs(sim, _road_at):
+		var c := v.normalized().dot((Vector2(n) - Vector2(_road_at)).normalized())
+		if c > bd:
+			bd = c
+			best = n
+	return best
 
 
-func _road_click(mp: Vector2) -> void:
-	var ns := _road_target(mp)
-	if ns.size() < 2:
+func road_hover_at(n: Vector2i) -> void:   # (tests) the side shown as if the pointer were at a node
+	_road_show(Vector2(n))
+
+
+func _road_show(q: Variant) -> void:
+	map.deposits.opts = PolProd.nbrs(sim, _road_at)
+	var b: Variant = _road_pick(q) if q != null else null
+	if b == null:
+		map.deposits.draft_hover = []
 		return
-	var r := PolProd.act_run(sim, ns)
-	if r.tone == "warn":
-		acted.emit(r)
+	map.deposits.draft_hover = [_road_at, b]
+	map.deposits.draft_ok = PolProd.run_check(sim, [_road_at, b])[2] == "" or PolProd.has_edge(sim, _road_at, b)
+
+
+## one step from the end to a neighbour: laid (or, along a road there already, just walked)
+func road_step(b: Vector2i) -> bool:
+	if not PolProd.is_step(sim, _road_at, b):
+		return false
+	if not PolProd.has_edge(sim, _road_at, b):
+		var r := PolProd.act_run(sim, [_road_at, b])
+		if r.tone == "warn":
+			acted.emit(r)
+			return false
+		_road_undo.append([_road_at, b, float(r.get("wood", 0.0))])
+	_road_at = b
+	map.deposits.draft.append(b)
+	_road_note()
+	return true
+
+
+func road_undo() -> void:
+	if _road_undo.is_empty():
 		return
-	_road_at = ns[ns.size() - 1]
-	map.deposits.draft.append_array(ns.slice(1))
-	map.deposits.draft_hover = []
+	var u: Array = _road_undo.pop_back()
+	PolProd.act_unstep(sim, u[0], u[1], u[2])
+	_road_at = u[0]
+	map.deposits.draft.append(u[0])
+	_road_note()
 	acted.emit({})
 
 
-func _road_hover() -> void:
-	if not road_on:
+## a node of the roads (or a settlement) near the pointer, to go on from there
+func _road_node_near(q: Vector2) -> Variant:
+	var n := Vector2i(roundi(q.x), roundi(q.y))
+	if Vector2(n).distance_to(q) > .3 or n == _road_at:
+		return null
+	var P := PolProd.of(sim)
+	var on: bool = P.towns.any(func(t): return t.i == n.x and t.j == n.y)
+	if not on:
+		for o in PolProd.nbrs(sim, n):
+			if PolProd.has_edge(sim, n, o):
+				on = true
+				break
+	return n if on else null
+
+
+func _road_press(mp: Vector2) -> void:
+	var q: Variant = _road_q(mp)
+	if q == null:
 		return
-	var ns := _road_target(get_viewport().get_mouse_position())
-	map.deposits.draft_hover = ns
-	map.deposits.draft_ok = PolProd.run_check(sim, ns)[2] == "" if ns.size() > 1 else false
+	var jump: Variant = _road_node_near(q)
+	if jump != null and not PolProd.is_step(sim, _road_at, jump):
+		_road_at = jump
+		map.deposits.draft = [jump]
+		_road_show(q)
+		return
+	var b: Variant = _road_pick(q)
+	if b != null and road_step(b):
+		acted.emit({})
+	_road_paint = true
+	_road_show(q)
+
+
+## held down: once the pointer has gone past the middle of the side it points along, that side is laid and the
+## end moves on (a slanting move of the pointer becomes the lattice's steps that follow it best)
+func _road_drag(mp: Vector2) -> void:
+	var q: Variant = _road_q(mp)
+	if q == null:
+		return
+	for i in 8:
+		var b: Variant = _road_pick(q)
+		if b == null:
+			break
+		var dv := Vector2(b) - Vector2(_road_at)
+		if (q - Vector2(_road_at)).dot(dv.normalized()) < dv.length() * .6:
+			break
+		if not road_step(b):
+			_road_paint = false
+			break
+		acted.emit({})
+	_road_show(q)
+
+
+func _unhandled_input(e: InputEvent) -> void:
+	if not road_on or sim == null:
+		return
+	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
+		get_viewport().set_input_as_handled()
+		if e.pressed:
+			_road_press(e.position)
+		else:
+			_road_paint = false
+	elif e is InputEventMouseMotion and _road_paint:
+		_road_drag(e.position)
+
+
+func _road_hover() -> void:
+	if not road_on or _road_paint:
+		return
+	_road_show(_road_q(get_viewport().get_mouse_position()))
 
 
 # ====================================================================== the card of a country / settlement
