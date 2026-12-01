@@ -52,6 +52,40 @@ static func init(sim: Variant) -> void:
 				r += -15.0 if A.ideol != B.ideol else 8.0
 			dip.rel[_k(a, b)] = clampf(r + (sim.seed_value * 7 + a * 31 + b * 17) % 21 - 10, -80, 80)
 	sim.CO.pol.dip = dip
+	_base_blocs(sim)
+
+
+## the blocs the world starts with (the player is in none: it may join one, or found its own): the strongest
+## of like-minded states band together, and the energy exporters keep a cartel
+const BASE_BLOCS := [
+	{"n": "Північний оборонний союз", "type": "mil", "ideol": ["dem", "con"], "max": 5},
+	{"n": "Східний безпековий пакт", "type": "mil", "ideol": ["aut", "jun"], "max": 4},
+	{"n": "Співдружність вільної торгівлі", "type": "econ", "ideol": ["soc", "tec", "mon"], "max": 5},
+	{"n": "Енергетичний картель", "type": "energy", "spec": "energy", "max": 4}]
+
+
+static func _base_blocs(sim: Variant) -> void:
+	var me := int(sim.CO.pol.me)
+	var ids := range(sim.states.size())
+	ids.sort_custom(func(a, b): return Polity.influence(Polity.of(sim, a)) > Polity.influence(Polity.of(sim, b)))
+	for B in BASE_BLOCS:
+		var mem := []
+		for c in ids:
+			if c == me or ally_of(sim, c) != null:
+				continue
+			var ok: bool = sim.states[c].ideol in B.ideol if B.has("ideol") else Polity.of(sim, c).spec == B.spec
+			if ok:
+				mem.append(c)
+			if mem.size() >= int(B.max):
+				break
+		if mem.size() < 2:
+			continue
+		var A := _new_ally(sim, B.n, B.type, mem[0])
+		for c in mem.slice(1):
+			A.members.append(c)
+		for i in mem.size():   # the members are closer to one another
+			for j in range(i + 1, mem.size()):
+				_add_rel(sim, mem[i], mem[j], 12)
 
 
 static func rel(sim: Variant, a: int, b: int) -> float:

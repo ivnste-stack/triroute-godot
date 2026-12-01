@@ -180,6 +180,21 @@ static func _need(S: Dictionary, g: String) -> float:   # with the army's fuel a
 	return S.gdp * 1000.0 / 12.0 * USE.get(g, 0.0) / GOODS[g].p + float(S.get("arm", {}).get(g, 0.0))
 
 
+## how near two countries are for trade: neighbours most, one land more than across the sea
+static func _near(sim: Variant, a: int, b: int) -> float:
+	var G := Polity.geo(sim)
+	if G[a].neighbors.has(b):
+		return 4.0
+	var la: Variant = sim.get_meta("pol_land", null)
+	if la == null:   # each state's land (its capital's)
+		la = {}
+		for p in sim.PL:
+			if p.type == "cap":
+				la[int(p.cid)] = p.land
+		sim.set_meta("pol_land", la)
+	return 1.6 if la.get(a, -1) == la.get(b, -2) else 1.0
+
+
 ## the share of the country's towns with a railway station and with a port
 static func _network(sim: Variant, cid: int) -> Dictionary:
 	var n := 0
@@ -293,7 +308,10 @@ static func month(sim: Variant) -> void:
 	for cid in ec.st:
 		ec.st[cid].trade = 0.0
 		ec.st[cid].bal = {}
+	var pairs := {}   # "seller:buyer" → $M a month: who trades with whom (the map shows it)
 	for g in ORDER:
+		var sold := {}
+		var got := {}
 		var S_ := 0.0
 		var D_ := 0.0
 		for c in offer[g]:
@@ -307,6 +325,7 @@ static func month(sim: Variant) -> void:
 			ec.st[c].stock[g] -= q
 			ec.st[c].trade += q * p
 			ec.st[c].bal[g] = {"ex": q}
+			sold[c] = q
 		for c in bid[g]:
 			var q: float = bid[g][c] / D_ * deal if D_ > 0 else 0.0
 			if c == me and shut.size():   # an embargo or sanctions: the share of those sellers is not bought
@@ -321,6 +340,20 @@ static func month(sim: Variant) -> void:
 			var b: Dictionary = ec.st[c].bal.get(g, {})
 			b.im = q
 			ec.st[c].bal[g] = b
+			got[c] = q
+		# who sold to whom: the world market is one pool, but the near trade more (neighbours, one land)
+		for c in sold:
+			if sold[c] <= 0:
+				continue
+			var tg := 0.0
+			var wv := {}
+			for d in got:
+				if d != c and got[d] > 0:
+					wv[d] = got[d] * _near(sim, int(c), int(d))
+					tg += wv[d]
+			for d in wv:
+				var key: String = "%s:%s" % [c, d]
+				pairs[key] = float(pairs.get(key, 0.0)) + sold[c] * wv[d] / tg * p
 		# the price: the world's need of the month against what the world made (flows, not stocks), and
 		# what could not be bought at all pushing it up; back towards its base slowly
 		var wd := 0.0
@@ -331,6 +364,11 @@ static func month(sim: Variant) -> void:
 		ec.last[g] = p
 		var r := clampf((wd + (D_ - deal) + 1.0) / (wm + 1.0), .5, 2.0)
 		ec.price[g] = clampf(p * pow(r, .25) * .95 + GOODS[g].p * .05, GOODS[g].p * .3, GOODS[g].p * 4.0)
+	var top := pairs.keys()
+	top.sort_custom(func(a, b): return pairs[a] > pairs[b])
+	ec.pairs = {}
+	for k in top.slice(0, 400):
+		ec.pairs[k] = pairs[k]
 	# the use itself, and what was missing
 	for cid in ec.st:
 		var S: Dictionary = Polity.of(sim, int(cid))

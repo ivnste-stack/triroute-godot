@@ -39,6 +39,7 @@ var fuel: FuelLayer             # the filling stations
 var arc_lo: ArcadeLayer         # «Аркада»: the routes, under the towns' names
 var arc_hi: ArcadeLayer         # «Аркада»: the towns' levels, the hubs, the vehicles
 var vehicles: VehicleLayer
+var trade: TradeLayer           # «Держава»: the world's trade, dots along the roads, sea lanes and air
 ## the map as a ball (Globe): the board bent onto a sphere, the open sea round it, the air at its edge
 var _gboard: MeshInstance3D
 var _gsea: MeshInstance3D
@@ -131,6 +132,9 @@ func _ready() -> void:
 	net.camera = camera
 	net.towns = towns
 	cl.add_child(net)
+	trade = TradeLayer.new()
+	trade.camera = camera
+	cl.add_child(trade)
 	vehicles = VehicleLayer.new()
 	vehicles.camera = camera
 	cl.add_child(vehicles)
@@ -645,6 +649,7 @@ func attach_session(session: GameSession) -> void:
 	for L in [inc_base, inc_top]:
 		L.session = session
 	vehicles.session = session
+	trade.session = session
 	net.session = session
 	fuel.session = session
 	_session = session
@@ -664,6 +669,7 @@ func detach_session() -> void:
 		L._border_cache = {}
 		L.queue_redraw()
 	vehicles.session = null
+	trade.session = null
 	net.session = null
 	fuel.session = null
 	net.queue_redraw()

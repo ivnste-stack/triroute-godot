@@ -56,6 +56,7 @@ func choose_hq(pid: int, auto_decisions: bool = true) -> void:
 		PolWar.init(sim)
 		PolTech.init(sim)
 		PolEvents.init(sim)
+		PolEcon.month(sim)   # a month of the market before the first day: the world already trading
 	sim.auto_choice = 0 if auto_decisions or pol else -1   # «Держава»: the company's decisions are not the player's
 	acc = 0.0
 	paused_fr = START_FR   # a new game starts at noon, not at midnight
