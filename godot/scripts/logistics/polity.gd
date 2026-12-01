@@ -193,7 +193,7 @@ static func month(sim: Variant) -> void:
 		var s_t: float = clampf(30.0 + a.med * 110.0 + a.soc * 110.0 - S.unemp * 1.4 - S.corr * .45 + (8.0 if left >= 0 else -6.0), 5.0, 98.0)
 		S.stab += (s_t - S.stab) * .1
 		# growth: roads and schools pay back, corruption and unrest hold back
-		S.growth = clampf(.6 + (a.inf - .15) * 18.0 + (a.edu - .12) * 12.0 - (S.corr - 15.0) * .05 - maxf(0.0, 45.0 - S.stab) * .06 + (1.0 - dev) * 1.2 + float(S.get("ec_g", 0.0)), -8.0, 9.0)
+		S.growth = clampf(.6 + (a.inf - .15) * 18.0 + (a.edu - .12) * 12.0 - (S.corr - 15.0) * .05 - maxf(0.0, 45.0 - S.stab) * .06 + (1.0 - dev) * 1.2 + float(S.get("ec_g", 0.0)) + float(S.get("dip_g", 0.0)), -8.0, 9.0)
 		S.gdp *= 1.0 + S.growth / 1200.0
 		S.tech += a.edu * 2.4 / 12.0 * (1.0 + dev)
 		S.mil = S.mil * .985 + a.def * bud * .02

@@ -206,7 +206,7 @@ static func month(sim: Variant) -> void:
 		var S: Dictionary = Polity.of(sim, int(cid))
 		var E: Dictionary = ec.st[cid]
 		E.infra = maxf(.5, E.infra + (S.alloc.inf - .12) * .03)   # roads and railways built over the plain upkeep (or wearing)
-		E.cap = E.base * E.infra
+		E.cap = E.base * E.infra * PolDip.transit_k(sim, int(cid))
 		var mk := {}
 		for g in ORDER:
 			mk[g] = 0.0
@@ -274,10 +274,22 @@ static func month(sim: Variant) -> void:
 				if not (cid == me and ec.ban.get(g, false)):
 					offer[g][cid] = (have - use - res) * mv
 			else:
-				var gap := use + res - have
-				if cid == me:
-					gap *= 1.0 - minf(.8, ec.tariff)   # duties cut what is bought abroad
-				bid[g][cid] = gap
+				bid[g][cid] = use + res - have
+	# the player's duties cut what is bought abroad, but not from the free-trade partners; the embargoed and
+	# the states the player's bloc sanctions sell nothing to the player
+	var free := PolDip.partners(sim, int(me), "fta")
+	var shut: Array = ec.embargo.keys().map(func(x): return int(x)) + PolDip.sanctioned(sim)
+	var duty := {}   # good → the duty paid on it (the share of non-partner sellers)
+	for g in ORDER:
+		var tot := 0.0
+		var fr := 0.0
+		for c in offer[g]:
+			tot += offer[g][c]
+			if free.has(int(c)):
+				fr += offer[g][c]
+		duty[g] = ec.tariff * (1.0 - (fr / tot if tot > 0 else 0.0))
+		if bid[g].has(me):
+			bid[g][me] *= 1.0 - minf(.8, duty[g])
 	for cid in ec.st:
 		ec.st[cid].trade = 0.0
 		ec.st[cid].bal = {}
@@ -297,15 +309,15 @@ static func month(sim: Variant) -> void:
 			ec.st[c].bal[g] = {"ex": q}
 		for c in bid[g]:
 			var q: float = bid[g][c] / D_ * deal if D_ > 0 else 0.0
-			if c == me and ec.embargo.size():   # an embargo: the share of the embargoed sellers is not bought
+			if c == me and shut.size():   # an embargo or sanctions: the share of those sellers is not bought
 				var cut := 0.0
-				for x in ec.embargo:
+				for x in shut:
 					cut += offer[g].get(str(x), 0.0)
 				q *= 1.0 - (cut / S_ if S_ > 0 else 0.0)
 			ec.st[c].stock[g] += q
-			ec.st[c].trade -= q * p * (1.0 + (ec.tariff if c == me else .05))
+			ec.st[c].trade -= q * p * (1.0 + (duty[g] if c == me else .05))
 			if c == me:
-				Polity.of(sim, int(c)).treasury += q * p * ec.tariff / 1000.0   # the duties: the state's income
+				Polity.of(sim, int(c)).treasury += q * p * duty[g] / 1000.0   # the duties: the state's income
 			var b: Dictionary = ec.st[c].bal.get(g, {})
 			b.im = q
 			ec.st[c].bal[g] = b
@@ -352,7 +364,7 @@ static func month(sim: Variant) -> void:
 	for g in ORDER:
 		var ch: float = ec.price[g] / ec.last[g] - 1.0
 		if absf(ch) > .2:
-			sim.co_news("warn" if ch > 0 else "", "chart", "Світова ціна: %s %s на %d%%" % [GOODS[g].n.to_lower(), "зросла" if ch > 0 else "впала", int(absf(ch) * 100)])
+			sim.co_news("warn" if ch > 0 else "", "chart", ("Світова ціна: %s зросла на %d%%" if ch > 0 else "Світова ціна: %s впала на %d%%") % [GOODS[g].n.to_lower(), int(absf(ch) * 100)])
 	var my: Dictionary = short.get(me, {})
 	for g in ["food", "fuel", "energy", "pharma"]:
 		if my.get(g, 0.0) > .15:

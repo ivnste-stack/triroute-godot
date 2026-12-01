@@ -293,3 +293,273 @@ func market(body: VBoxContainer) -> void:
 	body.add_child(Windows._blk(Ui.vbox(8, [Ui.hbox(8, [tl, tv]), sl, Ui.label("Мито — дохід скарбниці, але імпорт дорожчає й країна купує менше: дефіцит може зрости.", 12, Ui.FG2)])))
 	var em: Array = ec.embargo.keys()
 	body.add_child(Ui.label(("Ембарго: %s" % ", ".join(em.map(func(x): return sim.states[int(x)].name))) if em.size() else "Ембарго немає: вводиться в картці держави у вікні «Світ».", 12, Ui.FG2))
+
+
+# ====================================================================== diplomacy
+static var dpick := -1     # the state picked in «Дипломатія»
+static var term := 24      # the term of a proposed treaty, months
+static var bloc_name := ""
+static var bloc_type := "econ"
+
+
+func _flag_name(cid: int, size := 13) -> Control:
+	var fl := Flags.rect(sim.states[cid], 24, 16)
+	return Ui.hbox(8, [fl, Windows._b(sim.states[cid].name, size)])
+
+
+## what a treaty holds: its delivery, its payments, its fee
+func _terms(t: Dictionary) -> String:
+	var me: int = int(sim.CO.pol.me)
+	match t.kind:
+		"energy", "resource":
+			var G: Dictionary = PolEcon.GOODS[t.terms.g]
+			return ("Отримуєте %s %s %s на місяць за $%s" if t.a == me else "Постачаєте %s %s %s на місяць за $%s") % [_q(t.terms.q), G.u, G.n.to_lower(), Ui._f(t.terms.p, 2)]
+		"loan":
+			return ("Виплачуєте %s на місяць" if t.a == me else "Отримуєте %s на місяць") % _bn(t.terms.pay)
+	var f := PolDip.fee(sim, t.kind, t.a, t.b)
+	return "Внесок %s на місяць" % _bn(f) if f > 0 else PolDip.KINDS[t.kind].d
+
+
+func diplomacy(body: VBoxContainer) -> void:
+	var P: Dictionary = sim.CO.pol
+	var me: int = int(P.me)
+	var dip: Dictionary = P.dip
+	var mine := PolDip.treaties_of(sim, me)
+	var friends := 0
+	var rivals := 0
+	for c in sim.states.size():
+		if c != me:
+			var r := PolDip.rel(sim, me, c)
+			friends += 1 if r >= 30 else 0
+			rivals += 1 if r <= -30 else 0
+	var tr := PolDip.trust(sim, me)
+	body.add_child(Windows._grid(4, [
+		Windows._stat("Довіра світу", "%d%%" % int(tr), "розірвано договорів: %d" % dip.broken, Windows._tip("Довіра світу", "Від неї залежить, чи погодяться інші держави на ваші пропозиції. Кожен розірваний договір її знижує для всіх, з часом вона повільно відновлюється."), "good" if tr >= 65 else ("bad" if tr < 40 else "")),
+		Windows._stat("Чинних договорів", str(mine.size()), ""),
+		Windows._stat("Дружні держави", str(friends), "відносини від +30"),
+		Windows._stat("Суперники", str(rivals), "відносини до −30", "", "bad" if rivals > friends else "")]))
+	# the offers from the world
+	var offers: Array = dip.offers
+	if offers.size():
+		body.add_child(Windows._sect("Пропозиції · %d" % offers.size()))
+		for o in offers:
+			var K: Dictionary = PolDip.KINDS[o.kind]
+			var id: int = o.id
+			var tt: Dictionary = o.duplicate()
+			tt.terms = o.terms.duplicate()
+			if o.kind in ["energy", "resource"]:
+				tt.terms.p = P.ec.price[o.terms.get("g", "energy")]
+			if o.kind == "loan":
+				tt.terms.pay = float(o.terms.amt) * (1.0 + .06 * o.months / 12.0) / o.months
+			var txt := Ui.vbox(2, [Ui.hbox(8, [Ui.icon(K.ic, 16, Ui.ACCENT), Windows._b(K.n, 14), Ui.label("%d міс." % o.months, 12, Ui.FG2)]),
+				_flag_name(o.from, 12), Ui.label(_terms(tt), 12, Ui.FG2)])
+			if o.kind == "loan":
+				txt.add_child(Ui.label(("Позика %s вам" if o.a == me else "Ви позичаєте %s") % _bn(o.terms.amt), 12, Ui.FG2))
+			txt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			body.add_child(Windows._blk(Ui.hbox(10, [txt, Windows._btn("Підписати", "pri sm", "check", func(): w._do(PolDip.act_offer(sim, id, true))),
+				Windows._btn("Відхилити", "sm", "close", func(): w._do(PolDip.act_offer(sim, id, false)))]), Ui.LINE_HI))
+	# the player's treaties
+	body.add_child(Windows._sect("Ваші договори · %d" % mine.size()))
+	var rows := []
+	for t in mine:
+		var K: Dictionary = PolDip.KINDS[t.kind]
+		var other: int = t.b if t.a == me else t.a
+		var tid: int = t.id
+		rows.append([Ui.hbox(6, [Ui.icon(K.ic, 14, Ui.FG2), Windows._b(K.n, 12)]), _flag_name(other, 12), Ui.label(_terms(t), 11, Ui.FG2),
+			Ui.num("ще %d міс." % maxi(0, int(t.until) - int(P.month)), 12),
+			Windows._btn("Розірвати", "sm", "close", func(): w._do(PolDip.act_break(sim, tid)), true,
+				Windows._tip("Розірвати договір", "Довіра світу впаде на %d, відносини з партнером — на %d." % [int(K.breach * .6), int(K.breach * 1.5)]))])
+	body.add_child(Windows._table([["Договір", 0, false], ["Партнер", 150, false], ["Умови", 250, false], ["Термін", 80, true], ["", 110, false]], rows, "Договорів немає: запропонуйте їх державам нижче."))
+	# the picked state: what it would sign
+	if dpick >= 0 and dpick != me and dpick < sim.states.size():
+		body.add_child(Windows._sect("Запропонувати: %s" % sim.states[dpick].name))
+		body.add_child(_propose(dpick))
+	# the relations with every state
+	body.add_child(Windows._sect("Відносини"))
+	body.add_child(Ui.hint("Відносини залежать від ідеологій, спільного кордону й договорів. Клік по рядку — запропонувати договір.", "handshake"))
+	var ids := range(sim.states.size()).filter(func(c): return c != me)
+	ids.sort_custom(func(a, b): return PolDip.rel(sim, me, a) > PolDip.rel(sim, me, b))
+	var rr := []
+	for c in ids:
+		var r := PolDip.rel(sim, me, c)
+		var nm := _flag_name(c, 12)
+		nm.mouse_filter = Control.MOUSE_FILTER_STOP
+		nm.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		var cc: int = c
+		nm.gui_input.connect(func(e): if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+			dpick = -1 if dpick == cc else cc
+			w._do({}))
+		var A: Variant = PolDip.ally_of(sim, c)
+		var ks := PolDip.treaties_of(sim, c).filter(func(t): return t.a == me or t.b == me).map(func(t): return PolDip.KINDS[t.kind].n.to_lower())
+		rr.append([nm, Ui.num("%+d" % int(r), 13, Ui.GOOD if r >= 30 else (Ui.BAD if r <= -30 else Ui.FG)), Ui.label(Polity.gov(sim, c), 11, Ui.FG2),
+			Ui.label(A.name if A != null else "—", 11, Ui.FG2), Ui.label(", ".join(ks) if ks.size() else "—", 11, Ui.MUTED)])
+	body.add_child(Windows._table([["Держава", 0, false], ["Відносини", 80, true], ["Форма правління", 170, false], ["Альянс", 150, false], ["Договори з вами", 220, false]], rr))
+
+
+## the treaties the picked state could sign, with the chance it does
+func _propose(cid: int) -> Control:
+	var P: Dictionary = sim.CO.pol
+	var v := Ui.vbox(10)
+	v.add_child(_head(cid))
+	var tl := Ui.lbl("Термін договору")
+	tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var th := Ui.hbox(6, [tl])
+	for m in [12, 24, 36, 60]:
+		var mm: int = m
+		th.add_child(Windows._btn("%d міс." % m, "pri sm" if term == m else "sm", "", func():
+			term = mm
+			w._do({})))
+	v.add_child(th)
+	# what it has over to sell: the resource contract takes its biggest surplus
+	var E: Dictionary = P.ec.st.get(str(cid), {})
+	var best := ""
+	var bx := 0.0
+	for g in PolEcon.ORDER:
+		var x: float = E.get("bal", {}).get(g, {}).get("ex", 0.0)
+		if g != "energy" and x > bx:
+			bx = x
+			best = g
+	var ex_e: float = E.get("bal", {}).get("energy", {}).get("ex", 0.0)
+	var fl := HFlowContainer.new()
+	fl.add_theme_constant_override("h_separation", 6)
+	fl.add_theme_constant_override("v_separation", 6)
+	for k in PolDip.KIND_ORDER:
+		var K: Dictionary = PolDip.KINDS[k]
+		var terms := {}
+		var extra := ""
+		match k:
+			"energy":
+				terms = {"q": snappedf(ex_e * .5, .1)}
+				extra = "%s %s на місяць" % [_q(terms.q), PolEcon.GOODS.energy.u]
+			"resource":
+				if best != "":
+					terms = {"g": best, "q": snappedf(bx * .5, .1)}
+					extra = "%s %s %s на місяць" % [_q(terms.q), PolEcon.GOODS[best].u, PolEcon.GOODS[best].n.to_lower()]
+			"loan":
+				terms = {"amt": snappedf(Polity.of(sim, int(P.me)).gdp * .02, .1)}
+				extra = "Позика %s під 6%% річних" % _bn(terms.amt)
+		var kk: String = k
+		var ch := PolDip.chance(sim, int(P.me), cid, k, terms)
+		var war: bool = K.get("war", false)
+		var tip := Windows._tip(K.n, ("%s\n%s" % [K.d, extra]) if extra != "" else K.d)
+		if war:
+			tip = Windows._tip(K.n, "%s\n%s" % [K.d, "Укладається під час війни."])
+		var b := Windows._btn("%s · %d%%" % [K.n, int(ch * 100)] if not war else K.n, "sm", K.ic, func(): w._do(PolDip.act_propose(sim, cid, kk, term, terms)),
+			ch > 0 and not (k == "resource" and best == "") and not (k == "energy" and ex_e <= 0), tip)
+		fl.add_child(b)
+	v.add_child(fl)
+	v.add_child(Ui.label("Відсоток — імовірність, що уряд погодиться: від відносин, довіри до вас і того, що він отримує.", 12, Ui.FG2))
+	return Windows._blk(v, Ui.LINE_HI)
+
+
+# ====================================================================== alliances
+func _bloc_flag(A: Dictionary, wd := 36.0, ht := 24.0) -> Control:
+	return Flags.rect({"flag": A.flag, "color": A.flag.cols[0]}, wd, ht)
+
+
+func alliances(body: VBoxContainer) -> void:
+	var P: Dictionary = sim.CO.pol
+	var me: int = int(P.me)
+	var A: Variant = PolDip.ally_of(sim, me)
+	if A != null:
+		_my_bloc(body, A)
+	else:
+		body.add_child(Windows._sect("Заснувати альянс"))
+		var v := Ui.vbox(10)
+		var e := LineEdit.new()
+		e.placeholder_text = "Назва альянсу"
+		e.text = bloc_name
+		e.text_changed.connect(func(x): bloc_name = x)
+		v.add_child(e)
+		var th := HFlowContainer.new()
+		th.add_theme_constant_override("h_separation", 6)
+		for t in PolDip.ALLY_T:
+			var tt: String = t
+			th.add_child(Windows._btn(PolDip.ALLY_T[t], "pri sm" if bloc_type == t else "sm", "", func():
+				bloc_type = tt
+				w._do({})))
+		v.add_child(th)
+		v.add_child(Ui.label(_charter(bloc_type), 12, Ui.FG2))
+		v.add_child(Windows._btn("Заснувати", "pri", "flag", func(): w._do(PolDip.act_create(sim, bloc_name, bloc_type))))
+		body.add_child(Windows._blk(v))
+	# the blocs of the world
+	var rows := []
+	for B in P.dip.allies:
+		if A != null and B.id == A.id:
+			continue
+		var J := PolDip.joint(sim, B)
+		var bid: int = B.id
+		var asked: bool = B.votes.any(func(x): return x.subj == "join" and x.target == me)
+		var act: Control = Ui.label("", 11)
+		if A == null:
+			act = Windows._btn("Заявка подана" if asked else "Подати заявку", "sm", "send", func(): w._do(PolDip.act_vote_open(sim, bid, "join", me)), not asked,
+				Windows._tip("Вступ", "Члени альянсу проголосують за вас за своїми відносинами з вами."))
+		rows.append([Ui.hbox(8, [_bloc_flag(B, 24, 16), Ui.vbox(0, [Windows._b(B.name, 12), Ui.label("лідер: %s" % sim.states[B.leader].name, 11, Ui.MUTED)])]),
+			Ui.label(PolDip.ALLY_T[B.type], 12, Ui.FG2), Ui.num(str(B.members.size()), 12), Ui.num(_bn(J.gdp), 12), act])
+	body.add_child(Windows._sect("Альянси світу · %d" % rows.size()))
+	body.add_child(Windows._table([["Альянс", 0, false], ["Тип", 160, false], ["Членів", 60, true], ["Спільний ВВП", 110, true], ["", 140, false]], rows, "Інших альянсів поки немає."))
+	body.add_child(Ui.hint("Слабші держави об'єднуються проти надто сильних: коли одна держава значно випереджає інших, її сусіди створюють військовий союз.", "shield"))
+
+
+static func _charter(t: String) -> String:
+	return {"mil": "Статут: взаємна оборона, спільні навчання, допомога військами.",
+		"econ": "Статут: спільний ринок і внески до бюджету — ріст ВВП членів.",
+		"sci": "Статут: спільні дослідження — технології членів ростуть швидше.",
+		"energy": "Статут: енергетична безпека, спільні запаси палива.",
+		"uni": "Статут: і оборона, і спільний ринок — ріст ВВП членів."}[t]
+
+
+func _my_bloc(body: VBoxContainer, A: Dictionary) -> void:
+	var me: int = int(sim.CO.pol.me)
+	var J := PolDip.joint(sim, A)
+	var head := Ui.hbox(12, [_bloc_flag(A, 54, 36), Ui.vbox(2, [Windows._b(A.name, 17), Ui.label("%s · лідер: %s" % [PolDip.ALLY_T[A.type], sim.states[A.leader].name], 13, Ui.FG2)])])
+	head.get_child(1).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(Windows._btn("Вийти", "sm", "close", func(): w._do(PolDip.act_leave(sim)), true, Windows._tip("Вийти з альянсу", "Колишні союзники будуть ображені.")))
+	body.add_child(head)
+	body.add_child(Windows._grid(4, [
+		Windows._stat("Членів", str(A.members.size()), ""),
+		Windows._stat("Спільний ВВП", _bn(J.gdp), ""),
+		Windows._stat("Спільний бюджет", _bn(A.budget), "внесок %d%% бюджету членів" % int(A.fee * 100)),
+		Windows._stat("Військова міць", Ui.grp(roundi(J.mil)), "")]))
+	body.add_child(Ui.label(_charter(A.type), 12, Ui.FG2))
+	# the votes
+	if A.votes.size():
+		body.add_child(Windows._sect("Голосування · %d" % A.votes.size()))
+		for i in A.votes.size():
+			var v: Dictionary = A.votes[i]
+			var my := "yes" if v.yes.has(me) else ("no" if v.no.has(me) else ("abst" if v.abst.has(me) else ""))
+			var ii: int = i
+			var aid: int = A.id
+			var t := Ui.vbox(2, [Windows._b(PolDip.vote_name(sim, v), 13), Ui.label("за %d · проти %d · утрималися %d · рішення наступного місяця" % [v.yes.size(), v.no.size(), v.abst.size()], 12, Ui.FG2)])
+			t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			var row := Ui.hbox(6, [t])
+			for k in [["yes", "За"], ["no", "Проти"], ["abst", "Утриматися"]]:
+				var kk: String = k[0]
+				row.add_child(Windows._btn(k[1], "pri sm" if my == kk else "sm", "", func(): w._do(PolDip.act_vote(sim, aid, ii, kk))))
+			body.add_child(Windows._blk(row, Ui.LINE_HI))
+	# the members
+	body.add_child(Windows._sect("Члени · %d" % A.members.size()))
+	var rows := []
+	for m in A.members:
+		var S := Polity.of(sim, m)
+		var mm: int = m
+		var aid: int = A.id
+		rows.append([_flag_name(m, 12), Ui.num(_bn(S.gdp), 12), Ui.num(Ui.grp(roundi(S.mil)), 12),
+			Ui.num("%+d" % int(PolDip.rel(sim, me, m)), 12) if m != me else Ui.label("ви", 12, Ui.ACCENT),
+			Windows._btn("Виключити", "sm", "close", func(): w._do(PolDip.act_vote_open(sim, aid, "kick", mm))) if m != me else Ui.label("", 11)])
+	body.add_child(Windows._table([["Держава", 0, false], ["ВВП", 100, true], ["Армія", 70, true], ["Відносини", 80, true], ["", 120, false]], rows))
+	# invite or sanction: the states outside
+	body.add_child(Windows._sect("Запросити або запровадити санкції"))
+	var ids := range(sim.states.size()).filter(func(c): return not A.members.has(c))
+	ids.sort_custom(func(a, b): return PolDip.rel(sim, me, a) > PolDip.rel(sim, me, b))
+	var rr := []
+	for c in ids:
+		var cc: int = c
+		var aid: int = A.id
+		var in_b: Variant = PolDip.ally_of(sim, c)
+		var san: bool = A.sanctions.has(c)
+		rr.append([_flag_name(c, 12), Ui.num("%+d" % int(PolDip.rel(sim, me, c)), 12), Ui.label(in_b.name if in_b != null else "—", 11, Ui.FG2),
+			Ui.hbox(6, [Windows._btn("Запросити", "sm", "send", func(): w._do(PolDip.act_vote_open(sim, aid, "join", cc)), in_b == null),
+				Ui.pill("санкції", "bad") if san else Windows._btn("Санкції", "sm", "lock", func(): w._do(PolDip.act_vote_open(sim, aid, "sanction", cc)), true,
+					Windows._tip("Санкції", "Якщо альянс проголосує «за», жоден член не торгуватиме з цією державою."))])])
+	body.add_child(Windows._table([["Держава", 0, false], ["Відносини", 80, true], ["Альянс", 160, false], ["", 210, false]], rr))

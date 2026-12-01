@@ -14,6 +14,7 @@ static func _game(seed_value: int) -> Sim:
 	sim.road_rules = false
 	Polity.init(sim)
 	PolEcon.init(sim)
+	PolDip.init(sim)
 	return sim
 
 
@@ -116,4 +117,67 @@ func test_player_builds_and_embargoes() -> String:
 		return "a mine built where there is no deposit"
 	if PolEcon.act_upgrade(sim, 0).tone != "good" or PolEcon.me_ec(sim).ents[0].lvl < 2:
 		return "no upgrade"
+	return ""
+
+
+## diplomacy: the world signs treaties among itself, offers some to the player, blocs form and vote; a treaty
+## broken costs the player trust everywhere; free trade spares the duties, a loan is paid back
+func test_diplomacy_and_blocs() -> String:
+	if not ClassDB.class_exists("TRWorldGen"):
+		return "no native module"
+	var sim := _game(512)
+	var me: int = int(sim.CO.pol.me)
+	var dip: Dictionary = sim.CO.pol.dip
+	var offers := 0
+	for i in 24:
+		var n0: int = dip.offers.size()
+		sim.co_month()
+		offers += maxi(0, dip.offers.size() - n0)
+	if dip.treaties.size() < 5:
+		return "the world signed only %d treaties in 2 years" % dip.treaties.size()
+	if offers == 0:
+		return "nobody offered the player anything"
+	# the player: the friendliest neighbour takes a non-aggression pact (a sure one forced by the relations)
+	var best := -1
+	for c in sim.states.size():
+		if c != me and not PolDip.has_treaty(sim, me, c, "nap") and (best < 0 or PolDip.rel(sim, me, c) > PolDip.rel(sim, me, best)):
+			best = c
+	dip.rel[PolDip._k(me, best)] = 90.0
+	var r := {}
+	for i in 6:
+		r = PolDip.act_propose(sim, best, "nap", 24)
+		if r.tone == "good":
+			break
+	if not PolDip.has_treaty(sim, me, best, "nap"):
+		return "a pact with a friend was never signed"
+	var tr0 := PolDip.trust(sim, me)
+	var id: int = PolDip.partners(sim, me, "nap").size()
+	for t in dip.treaties:
+		if t.kind == "nap" and (t.a == me or t.b == me):
+			id = t.id
+	PolDip.act_break(sim, id)
+	if PolDip.trust(sim, me) >= tr0 or PolDip.has_treaty(sim, me, best, "nap"):
+		return "breaking a pact cost nothing"
+	# a loan: the money comes now, the payments go back with interest
+	var lender := (best + 1) % sim.states.size()
+	if lender == me:
+		lender = (lender + 1) % sim.states.size()
+	Polity.of(sim, lender).treasury += 50.0
+	var S := Polity.of(sim, me)
+	var t0: float = S.treasury
+	var L := PolDip.make(sim, me, lender, "loan", 12, {"amt": 6.0})
+	if absf(S.treasury - t0 - 6.0) > .01 or L.terms.pay * 12 <= 6.0:
+		return "the loan: no money or no interest"
+	# a bloc of the player's: invited state voted in by the members' relations, sanctions become an embargo
+	PolDip.act_leave(sim)
+	PolDip.act_create(sim, "Тестовий союз", "econ")
+	var A: Dictionary = PolDip.ally_of(sim, me)
+	if A == null or A.leader != me:
+		return "no bloc created"
+	PolDip.act_vote_open(sim, A.id, "sanction", best)
+	PolDip.act_vote(sim, A.id, 0, "yes")
+	sim.co_month()
+	if not PolDip.sanctioned(sim).has(best):
+		return "the player's own vote for sanctions did not pass"
+	print("       2 years: %d treaties, %d blocs, %d offers to the player; trust after a breach %d (was %d)" % [dip.treaties.size(), dip.allies.size(), offers, PolDip.trust(sim, me), tr0])
 	return ""

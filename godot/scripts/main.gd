@@ -787,8 +787,18 @@ func _on_world(w: Dictionary) -> void:
 		_play(hq, true)
 		if _args.has("polmonths") and session.sim.CO.has("pol"):   # test: «Держава», a few months of the economy
 			for i in int(_args.polmonths):
+				PolDip.month(session.sim)
 				PolEcon.month(session.sim)
 				Polity.month(session.sim)
+			if _args.has("dippick"):   # test: the treaties the picked state would sign
+				PolWin.dpick = int(_args.dippick)
+			if _args.has("bloc"):   # test: the player's own bloc with a vote open
+				PolDip.act_create(session.sim, "Північна співдружність", "econ")
+				var A: Dictionary = PolDip.ally_of(session.sim, int(session.sim.CO.pol.me))
+				for c in session.sim.states.size():
+					if PolDip.rel(session.sim, int(session.sim.CO.pol.me), c) > 20 and PolDip.ally_of(session.sim, c) == null and A.members.size() < 3:
+						A.members.append(c)
+				PolDip.act_vote_open(session.sim, A.id, "sanction", A.members[0] ^ 1)
 		if _args.has("tier"):   # test: the company with this licence (what the map opens)
 			session.sim.CO.tier = int(_args.tier)
 			_licence_view()
@@ -1778,7 +1788,7 @@ func _decision(spec: Dictionary) -> Dictionary:
 
 
 # ---------- windows ----------
-const WIN_HEAD := {"polState": ["flag", "Держава"], "polWorld": ["org", "Світ"], "polEcon": ["factory", "Економіка"], "polMarket": ["chart", "Світовий ринок"], "coHome": ["briefcase", "Компанія"], "coJobs": ["box", "Біржа вантажів"], "coTrips": ["road", "Рейси в дорозі"], "coFleet": ["truck", "Автопарк"],
+const WIN_HEAD := {"polState": ["flag", "Держава"], "polWorld": ["org", "Світ"], "polEcon": ["factory", "Економіка"], "polMarket": ["chart", "Світовий ринок"], "polDip": ["handshake", "Дипломатія"], "polAlly": ["shield", "Альянси"], "coHome": ["briefcase", "Компанія"], "coJobs": ["box", "Біржа вантажів"], "coTrips": ["road", "Рейси в дорозі"], "coFleet": ["truck", "Автопарк"],
 	"coNet": ["globe", "Мережа хабів"], "coStaff": ["users", "Персонал і менеджмент"], "coFin": ["coins", "Фінанси"], "news": ["news", "Стрічка новин"],
 	"coCargo": ["check", "Прийняті вантажі"]}
 
