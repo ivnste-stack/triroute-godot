@@ -162,7 +162,7 @@ static func unit_power(sim: Variant, cid: int, u: Dictionary) -> float:
 	if u.men <= 0:
 		return 0.0
 	var eqk := minf(1.2, u.eq / (u.men * EQ_PER))
-	return u.men * (.35 + .65 * eqk * A.cond) * (1.0 + S.tech / 100.0) * (.6 + u.exp) * (A.morale / 60.0) * (.3 + .7 * A.supply)
+	return u.men * (.35 + .65 * eqk * A.cond) * (1.0 + S.tech / 100.0) * (.6 + u.exp) * (A.morale / 60.0) * (.3 + .7 * A.supply) * (1.0 + PolTech.k(S, "mil"))
 
 
 static func power(sim: Variant, cid: int, at := -2) -> float:   # at: only the formations there (-2: all)
@@ -202,7 +202,7 @@ static func _armies(sim: Variant) -> void:
 			A.dmen += rec
 			# equipment: made at home from the country's machinery, bought abroad dearer
 			var pm: float = P.ec.price.mach / PolEcon.GOODS.mach.p if P.has("ec") else 1.0
-			var cost := EQ_COST * sqrt(pm)
+			var cost := EQ_COST * sqrt(pm) * (1.0 - PolTech.k(S, "eq_cost"))
 			var want: float = free * fs[1] / cost
 			var home := 0.0
 			if E.size():
@@ -221,8 +221,8 @@ static func _armies(sim: Variant) -> void:
 		# the depot to the formations: the ones at the front first; the AI (or the player's auto) forms new ones
 		_fill(sim, c, A)
 		# supply: fuel and food for the men (three times as much at war), carried by the country's transport
-		var nf: float = men * (.03 if at_war else .01)
-		var nfd: float = men * .004
+		var nf: float = men * (.03 if at_war else .01) * (1.0 - PolTech.k(S, "supply"))
+		var nfd: float = men * .004 * (1.0 - PolTech.k(S, "supply"))
 		# (the economy buys and shares them out with the rest of the country: its shortage is the army's)
 		S.arm = {"fuel": nf, "food": nfd}
 		var sup := 1.0
@@ -273,7 +273,7 @@ static func act_mob(sim: Variant) -> Dictionary:
 	var A := army(sim, int(sim.CO.pol.me))
 	A.mob = not A.mob
 	if A.mob:
-		sim.co_news("warn", "swords", "%s оголосила мобілізацію" % sim.states[int(sim.CO.pol.me)].name)
+		PolEvents.feed(sim, "war", "warn", "swords", "%s оголосила мобілізацію" % sim.states[int(sim.CO.pol.me)].name)
 		return {"tone": "warn", "t": "Мобілізацію оголошено", "d": "Набір утричі швидший, але економіка й стабільність страждають"}
 	return {"tone": "", "t": "Мобілізацію скасовано", "d": ""}
 
@@ -470,13 +470,15 @@ static func declare(sim: Variant, a: int, b: int, goal: String) -> Dictionary:
 	for c in sim.states.size():
 		if c != a and c != b and PolDip.rel(sim, c, b) > 30:
 			PolDip._add_rel(sim, a, c, -10)
-	sim.co_news("bad", "swords", "%s оголосила війну державі %s: %s" % [sim.states[a].name, sim.states[b].name, GOALS[goal].n.to_lower()])
+	var dn := _defenders(sim, a, b).size()
+	PolEvents.feed(sim, "war", "bad", "swords", "%s оголосила війну державі %s: %s" % [sim.states[a].name, sim.states[b].name, GOALS[goal].n.to_lower()],
+		("Союзники держави %s скликають екстрене засідання: %d держав зобов'язані допомогти." % [sim.states[b].name, dn]) if dn > 0 else "У держави %s немає союзників, зобов'язаних її захищати." % sim.states[b].name)
 	# the defender's allies are called in: the AI decides at once, the player answers in «Війни»
 	var R := Mulberry.new((sim.seed_value * 31 + w.id * 7907) & 0xFFFFFFFF)
 	for c in _defenders(sim, a, b):
 		if c == me:
 			w.calls.append(c)
-			sim.co_news("warn", "shield", "%s кличе вас на допомогу: напад держави %s" % [sim.states[b].name, sim.states[a].name])
+			PolEvents.feed(sim, "war", "warn", "shield", "%s кличе вас на допомогу: напад держави %s" % [sim.states[b].name, sim.states[a].name])
 		elif R.next() < .55 + PolDip.rel(sim, c, b) / 200.0:
 			join(sim, w, c, "b")
 		else:
@@ -498,7 +500,7 @@ static func join(sim: Variant, w: Dictionary, c: int, side: String) -> void:
 		for i in us.size():
 			if i % 2 == 0 and int(us[i].at) == -1:
 				us[i].at = w.id
-	sim.co_news("warn", "shield", "%s вступила у війну на боці держави %s" % [sim.states[c].name, sim.states[main].name])
+	PolEvents.feed(sim, "war", "warn", "shield", "%s вступила у війну на боці держави %s" % [sim.states[c].name, sim.states[main].name])
 
 
 ## the player's answer to a call to arms: in, or the treaty broken
@@ -530,7 +532,7 @@ static func month(sim: Variant) -> void:
 		if w.status == "truce":
 			if m >= int(w.until):   # the truce over with no peace: the war goes on
 				w.status = "war"
-				sim.co_news("bad", "swords", "Перемир'я між %s і %s скінчилося: бої відновилися" % [sim.states[w.a].name, sim.states[w.b].name])
+				PolEvents.feed(sim, "war", "bad", "swords", "Перемир'я між %s і %s скінчилося: бої відновилися" % [sim.states[w.a].name, sim.states[w.b].name])
 			else:
 				_ai_peace(sim, w, R)
 				continue
@@ -587,11 +589,11 @@ static func _battle(sim: Variant, w: Dictionary, R: Mulberry) -> void:
 		var g := took if mine_a else lost
 		var l := lost if mine_a else took
 		if g > 0:
-			sim.co_news("good", "flag", "Фронт: наші війська зайняли %d трикутників" % g)
+			PolEvents.feed(sim, "war", "good", "flag", "Фронт: наші війська зайняли %d трикутників" % g)
 		if l > 0:
-			sim.co_news("bad", "alert", "Фронт: супротивник зайняв %d наших трикутників" % l)
+			PolEvents.feed(sim, "war", "bad", "alert", "Фронт: супротивник зайняв %d наших трикутників" % l)
 	elif took >= 20 or lost >= 20:
-		sim.co_news("", "swords", "Війна %s і %s: фронт зрушив на %d трикутників" % [sim.states[w.a].name, sim.states[w.b].name, took + lost])
+		PolEvents.feed(sim, "war", "", "swords", "Війна %s і %s: фронт зрушив на %d трикутників" % [sim.states[w.a].name, sim.states[w.b].name, took + lost])
 
 
 static func _side_power(sim: Variant, w: Dictionary, side: String) -> float:
@@ -765,7 +767,7 @@ static func _settle(sim: Variant, w: Dictionary, by: int, terms: String) -> void
 		w.status = "truce"
 		w.until = int(sim.CO.pol.month) + 12
 		PolDip.make(sim, a, b, "truce", 12)
-		sim.co_news("", "flag", "%s і %s уклали перемир'я на 12 місяців" % [sim.states[a].name, sim.states[b].name])
+		PolEvents.feed(sim, "war", "", "flag", "%s і %s уклали перемир'я на 12 місяців" % [sim.states[a].name, sim.states[b].name])
 		return
 	var n := 0
 	if winner_a:
@@ -807,9 +809,9 @@ static func _settle(sim: Variant, w: Dictionary, by: int, terms: String) -> void
 	PolDip.make(sim, a, b, "peace", 120)
 	W.ver += 1
 	var txt := "%s і %s уклали мир: %s" % [sim.states[a].name, sim.states[b].name, TERMS[terms].to_lower()]
-	sim.co_news("good", "handshake", txt)
+	PolEvents.feed(sim, "war", "good", "handshake", txt)
 	if n > 0:
-		sim.co_news("warn", "flag", "%s приєднала %d трикутників держави %s" % [sim.states[a].name, n, sim.states[b].name])
+		PolEvents.feed(sim, "war", "warn", "flag", "%s приєднала %d трикутників держави %s" % [sim.states[a].name, n, sim.states[b].name])
 
 
 static func _other_war(sim: Variant, w: Dictionary, t: int) -> bool:
@@ -842,7 +844,7 @@ static func _repay(sim: Variant, from: int, to: int, k: float) -> void:
 	var x: float = F.gdp * k
 	F.treasury -= x
 	Polity.of(sim, to).treasury += x
-	sim.co_news("", "coins", "%s сплачує репарації державі %s: %s" % [sim.states[from].name, sim.states[to].name, "$%.1f млрд" % x])
+	PolEvents.feed(sim, "war", "", "coins", "%s сплачує репарації державі %s: %s" % [sim.states[from].name, sim.states[to].name, "$%.1f млрд" % x])
 
 
 ## the AI sides: they make peace when the goal is reached, when they lose, or when weary
@@ -870,7 +872,7 @@ static func _ai_peace(sim: Variant, w: Dictionary, R: Mulberry) -> void:
 		if other == me:   # the player answers in «Війни»
 			if w.offer.is_empty():
 				w.offer = {"from": who, "terms": terms}
-				sim.co_news("warn", "handshake", "%s пропонує мир: %s" % [sim.states[who].name, TERMS[terms].to_lower()])
+				PolEvents.feed(sim, "war", "warn", "handshake", "%s пропонує мир: %s" % [sim.states[who].name, TERMS[terms].to_lower()])
 			return
 		if R.next() < peace_chance(sim, w, who, terms) + (.3 if terms == "yield" else 0.0):
 			_settle(sim, w, who, terms)

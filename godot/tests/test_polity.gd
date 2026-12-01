@@ -16,6 +16,8 @@ static func _game(seed_value: int) -> Sim:
 	PolEcon.init(sim)
 	PolDip.init(sim)
 	PolWar.init(sim)
+	PolTech.init(sim)
+	PolEvents.init(sim)
 	return sim
 
 
@@ -221,9 +223,10 @@ func test_armies_and_wars() -> String:
 	var E := PolEcon.me_ec(sim)
 	E.stock.fuel += 1e6   # no shortage of fuel and food: the army fully supplied
 	E.stock.food += 1e6
+	var boost := maxf(6.0, 3.0 * PolWar.power(sim, b) / maxf(1.0, PolWar.power(sim, me)))   # three times the target
 	for u in A.units:
-		u.men *= 6.0
-		u.eq *= 6.0
+		u.men *= boost
+		u.eq *= boost
 		u.exp = .6
 	var r := PolWar.act_declare(sim, b, "claim")
 	var w: Variant = PolWar.at_war(sim, me, b)
@@ -249,4 +252,45 @@ func test_armies_and_wars() -> String:
 	if PolWar.war(sim, w.id) != null:
 		return "the war did not end"
 	print("       4 years: %d wars (%d ended), %.0f ms a month; the player's claim: %d of %d triangles held, %d annexed in all" % [wars, ended, ms, held, w.target.size(), W.ann.size()])
+	return ""
+
+
+## technologies and events: the player's research is done and works in the economy, the AI researches its own,
+## and the world's news comes in its categories — a crisis where the debt has outgrown the economy
+func test_technology_and_events() -> String:
+	if not ClassDB.class_exists("TRWorldGen"):
+		return "no native module"
+	var sim := _game(512)
+	var me: int = int(sim.CO.pol.me)
+	var S := Polity.of(sim, me)
+	if PolTech.act_research(sim, "geo").tone != "warn":
+		return "a technology researched before the one it needs"
+	PolTech.act_research(sim, "mech")
+	S.debt = S.gdp * 1.5   # a debt over the economy: a crisis is coming
+	var cats := {}
+	for i in 36:
+		sim.co_month()
+		if PolTech.of(sim, me).cur == "":
+			var open := PolTech.T.keys().filter(func(id): return PolTech.available(sim, me, id))
+			if open.size():
+				PolTech.act_research(sim, open[0])
+	var R := PolTech.of(sim, me)
+	if not R.done.has("mech") or PolTech.k(S, "out") < .05:
+		return "mechanisation not done or not working (%s)" % str(R.done)
+	if PolTech.out_k(S, "steel") <= 1.0:
+		return "no output bonus"
+	var ai := 0
+	for cid in sim.CO.pol.tech.st:
+		if int(cid) != me:
+			ai += sim.CO.pol.tech.st[cid].done.size()
+	if ai < 20:
+		return "the AI researched only %d technologies in 3 years" % ai
+	for x in sim.CO.pol.feed:
+		cats[x.cat] = int(cats.get(x.cat, 0)) + 1
+	if cats.size() < 3:
+		return "the news of only %s" % str(cats)
+	var crisis: bool = sim.CO.pol.feed.any(func(x): return x.t.begins_with("Фінансова криза") and x.t.ends_with(sim.states[me].name))
+	if not crisis:
+		return "no crisis with a debt of 150% of GDP"
+	print("       3 years: the player %d technologies, the AI %d; news %s" % [R.done.size(), ai, str(cats)])
 	return ""

@@ -1869,6 +1869,8 @@ func co_month() -> void:
 		PolEcon.month(self)
 		Polity.month(self)
 		PolWar.month(self)
+		PolTech.month(self)
+		PolEvents.month(self)
 	if not alt():
 		return
 	var x := 0.0

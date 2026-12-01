@@ -793,3 +793,117 @@ func _declare() -> Control:
 		var gl: String = wgoal
 		v.add_child(Windows._btn("Оголосити війну", "pri", "swords", func(): w._do(PolWar.act_declare(sim, pk, gl)), pv.ok))
 	return Windows._blk(v)
+
+
+# ====================================================================== the technologies
+func _wrap(text: String, size: int, col: Color) -> Label:
+	var l := Ui.label(text, size, col)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size.x = 100
+	return l
+
+
+func tech(body: VBoxContainer) -> void:
+	var me: int = int(sim.CO.pol.me)
+	var R := PolTech.of(sim, me)
+	var S := Polity.of(sim, me)
+	var pts := PolTech.points(sim, me)
+	var cur: String = R.cur
+	var eta := "—"
+	if cur != "":
+		eta = "≈ %d міс." % int(ceil(maxf(0.0, PolTech.T[cur].cost - R.prog) / maxf(.1, pts)))
+	body.add_child(Windows._grid(4, [
+		Windows._stat("Очки досліджень", "%.1f" % pts, "на місяць", Windows._tip("Очки досліджень", "Від видатків на освіту й науку, технологічного рівня, договорів про наукову співпрацю й наукового альянсу.")),
+		Windows._stat("Досліджується", PolTech.T[cur].n if cur != "" else "нічого", eta, "", "" if cur != "" else "bad"),
+		Windows._stat("Досліджено", "%d з %d" % [R.done.size(), PolTech.T.size()], ""),
+		Windows._stat("Технологічний рівень", "%d" % int(S.tech), "кожна технологія +2")]))
+	if cur != "":
+		var c: Dictionary = PolTech.T[cur]
+		body.add_child(Windows._blk(Ui.vbox(6, [Ui.hbox(8, [Ui.icon(PolTech.BR[c.br][1], 16, Ui.ACCENT), Windows._b(c.n, 14)]),
+			Windows._meter(minf(1.0, R.prog / c.cost)), Ui.label("%d / %d очок · %s" % [int(R.prog), int(c.cost), PolTech.effects(cur)], 12, Ui.FG2)]), Ui.ACCENT))
+	else:
+		body.add_child(Ui.hint("Оберіть технологію: очки без дослідження накопичуються лише до 60.", "atom", Ui.WARN))
+	for br in PolTech.BR_ORDER:
+		body.add_child(Windows._sect(PolTech.BR[br][0]))
+		var cards := []
+		var ids := PolTech.T.keys().filter(func(id): return PolTech.T[id].br == br)
+		ids.sort_custom(func(a, b): return PolTech.T[a].tier < PolTech.T[b].tier)
+		for id in ids:
+			cards.append(_tech_card(id, R))
+		body.add_child(Windows._grid(5, cards, 8))
+
+
+func _tech_card(id: String, R: Dictionary) -> Control:
+	var me: int = int(sim.CO.pol.me)
+	var t: Dictionary = PolTech.T[id]
+	var done: bool = R.done.has(id)
+	var now: bool = R.cur == id
+	var open := PolTech.available(sim, me, id)
+	var v := Ui.vbox(4)
+	v.add_child(Ui.lbl("Рівень %d · %d очок" % [t.tier, t.cost]))
+	v.add_child(_wrap(t.n, 12, Ui.FG if done or open else Ui.MUTED))
+	v.add_child(_wrap(PolTech.effects(id), 11, Ui.FG2 if done or open else Ui.MUTED))
+	var sp := Control.new()
+	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(sp)
+	if done:
+		v.add_child(Ui.pill("досліджено", "good", "check"))
+	elif now:
+		v.add_child(Windows._meter(minf(1.0, R.prog / t.cost)))
+	elif open:
+		var b := Windows._btn("Дослідити", "sm", "atom", func(): w._do(PolTech.act_research(sim, id)))
+		v.add_child(b)
+	else:
+		var need := []
+		for q in t.req:
+			if not R.done.has(q):
+				need.append(PolTech.T[q].n)
+		v.add_child(_wrap("Потрібно: %s" % ", ".join(need), 11, Ui.MUTED))
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", Ui.box(Ui.GLASS_LO, Ui.GOOD if done else (Ui.ACCENT if now else (Ui.LINE_HI if open else Ui.LINE)), 1, Vector4(10, 8, 10, 8)))
+	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	p.add_child(v)
+	return p
+
+
+# ====================================================================== the world's news
+static var ncat := ""    # the category shown ("" all)
+
+
+func news(body: VBoxContainer) -> void:
+	var P: Dictionary = sim.CO.pol
+	var fl := HFlowContainer.new()
+	fl.add_theme_constant_override("h_separation", 6)
+	fl.add_theme_constant_override("v_separation", 6)
+	fl.add_child(Windows._btn("Усі", "pri sm" if ncat == "" else "sm", "news", func():
+		ncat = ""
+		w._do({})))
+	for c in PolEvents.CATS:
+		var cc: String = c
+		fl.add_child(Windows._btn(PolEvents.CATS[c][0], "pri sm" if ncat == c else "sm", PolEvents.CATS[c][1], func():
+			ncat = cc
+			w._do({})))
+	body.add_child(fl)
+	var items: Array = P.get("feed", []).filter(func(x): return ncat == "" or x.cat == ncat)
+	if items.is_empty():
+		body.add_child(Ui.label("Новин поки немає: світ живе, і новини з'являтимуться щомісяця.", 13, Ui.FG2))
+		return
+	var last := ""
+	var shown := 0
+	for i in range(items.size() - 1, -1, -1):
+		var x: Dictionary = items[i]
+		var day := Ui.date_str(x.date)
+		if day != last:
+			body.add_child(Windows._sect(day))
+			last = day
+		var col := Ui.BAD if x.tone == "bad" else (Ui.GOOD if x.tone == "good" else (Ui.WARN if x.tone == "warn" else Ui.ACCENT))
+		var txt := Ui.vbox(2, [Ui.lbl(PolEvents.CATS.get(x.cat, ["", ""])[0], col), _wrap(x.t, 14, Ui.FG)])
+		if x.s != "":
+			txt.add_child(_wrap(x.s, 12, Ui.FG2))
+		txt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var ic := Ui.icon(x.ic, 18, col)
+		ic.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		body.add_child(Windows._blk(Ui.hbox(12, [ic, txt])))
+		shown += 1
+		if shown >= 80:
+			break

@@ -187,13 +187,13 @@ static func month(sim: Variant) -> void:
 		var u_t: float = clampf(10.0 - a.inf * 22.0 - a.soc * 10.0 + (1.0 - dev) * 5.0 + S.corr * .04, 2.0, 25.0)
 		S.unemp += (u_t - S.unemp) * .12
 		# corruption: education and a stable country bring it down
-		var c_t: float = clampf(34.0 - a.edu * 90.0 - S.stab * .12 + (8.0 if sim.states[int(cid)].ideol == "jun" else 0.0), 3.0, 70.0)
+		var c_t: float = clampf(34.0 - a.edu * 90.0 - S.stab * .12 + (8.0 if sim.states[int(cid)].ideol == "jun" else 0.0) - PolTech.k(S, "corr"), 3.0, 70.0)
 		S.corr += (c_t - S.corr) * .05
 		# stability: health and social programmes, jobs and honest government
-		var s_t: float = clampf(30.0 + a.med * 110.0 + a.soc * 110.0 - S.unemp * 1.4 - S.corr * .45 + (8.0 if left >= 0 else -6.0) - float(S.get("war_s", 0.0)), 5.0, 98.0)
+		var s_t: float = clampf(30.0 + a.med * 110.0 + a.soc * 110.0 - S.unemp * 1.4 - S.corr * .45 + (8.0 if left >= 0 else -6.0) - float(S.get("war_s", 0.0)) + PolTech.k(S, "stab"), 5.0, 98.0)
 		S.stab += (s_t - S.stab) * .1
 		# growth: roads and schools pay back, corruption and unrest hold back
-		S.growth = clampf(.6 + (a.inf - .15) * 18.0 + (a.edu - .12) * 12.0 - (S.corr - 15.0) * .05 - maxf(0.0, 45.0 - S.stab) * .06 + (1.0 - dev) * 1.2 + float(S.get("ec_g", 0.0)) + float(S.get("dip_g", 0.0)) + float(S.get("war_g", 0.0)), -12.0, 9.0)
+		S.growth = clampf(.6 + (a.inf - .15) * 18.0 + (a.edu - .12) * 12.0 - (S.corr - 15.0) * .05 - maxf(0.0, 45.0 - S.stab) * .06 + (1.0 - dev) * 1.2 + float(S.get("ec_g", 0.0)) + float(S.get("dip_g", 0.0)) + float(S.get("war_g", 0.0)) + PolTech.k(S, "growth"), -12.0, 9.0)
 		S.gdp *= 1.0 + S.growth / 1200.0
 		S.tech += a.edu * 2.4 / 12.0 * (1.0 + dev)
 		if not P.has("war"):   # with the armies (PolWar) the number is their strength
@@ -205,7 +205,7 @@ static func month(sim: Variant) -> void:
 				S.hist[k].pop_front()
 	var me: Dictionary = of(sim, int(P.me))
 	if me.stab < 30:
-		sim.co_news("bad", "users", "%s: стабільність упала до %d%% — у містах протести" % [sim.states[int(P.me)].name, int(me.stab)])
+		PolEvents.feed(sim, "soc", "bad", "users", "%s: стабільність упала до %d%% — у містах протести" % [sim.states[int(P.me)].name, int(me.stab)])
 
 
 ## the player's split of the budget (shares of it, each 0…0.6); not more than 120% in all

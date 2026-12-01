@@ -150,7 +150,7 @@ static func act_propose(sim: Variant, to: int, kind: String, months: int, terms:
 		_add_rel(sim, me, to, -2)
 		return {"tone": "warn", "t": "%s відхилила пропозицію" % sim.states[to].name, "d": KINDS[kind].n}
 	make(sim, me, to, kind, months, terms)
-	sim.co_news("good", KINDS[kind].ic, "%s і %s підписали: %s" % [sim.states[me].name, sim.states[to].name, KINDS[kind].n.to_lower()])
+	PolEvents.feed(sim, "dip", "good", KINDS[kind].ic, "%s і %s підписали: %s" % [sim.states[me].name, sim.states[to].name, KINDS[kind].n.to_lower()], KINDS[kind].d)
 	return {"tone": "good", "t": "Підписано: %s" % KINDS[kind].n, "d": "%s · %d міс." % [sim.states[to].name, months]}
 
 
@@ -169,7 +169,7 @@ static func act_break(sim: Variant, id: int) -> Dictionary:
 			if t.kind == "loan" and t.a == me:   # a loan walked away from: the rest is owed at once
 				var left: float = t.terms.pay * maxi(0, t.until - int(sim.CO.pol.month))
 				Polity.of(sim, me).treasury -= left
-			sim.co_news("bad", "alert", "%s розірвала договір із %s: %s" % [sim.states[me].name, sim.states[other].name, K.n.to_lower()])
+			PolEvents.feed(sim, "dip", "bad", "alert", "%s розірвала договір із %s: %s" % [sim.states[me].name, sim.states[other].name, K.n.to_lower()])
 			return {"tone": "bad", "t": "Договір розірвано", "d": "Довіра до вас упала: %d" % int(trust(sim, me))}
 	return {}
 
@@ -185,7 +185,7 @@ static func breach(sim: Variant, a: int, b: int, kind: String) -> bool:
 			dip.trust[str(a)] = clampf(trust(sim, a) - K.breach * .6, 0, 100)
 			if a == int(sim.CO.pol.me):
 				dip.broken += 1
-			sim.co_news("bad", "alert", "%s розірвала договір із %s: %s" % [sim.states[a].name, sim.states[b].name, K.n.to_lower()])
+			PolEvents.feed(sim, "dip", "bad", "alert", "%s розірвала договір із %s: %s" % [sim.states[a].name, sim.states[b].name, K.n.to_lower()])
 			return true
 	return false
 
@@ -240,7 +240,7 @@ static func month(sim: Variant) -> void:
 		if m >= int(t.until):
 			dip.treaties.erase(t)
 			if t.a == int(P.me) or t.b == int(P.me):
-				sim.co_news("", KINDS[t.kind].ic, "Завершився термін: %s (%s)" % [KINDS[t.kind].n.to_lower(), sim.states[t.b if t.a == int(P.me) else t.a].name])
+				PolEvents.feed(sim, "dip", "", KINDS[t.kind].ic, "Завершився термін: %s (%s)" % [KINDS[t.kind].n.to_lower(), sim.states[t.b if t.a == int(P.me) else t.a].name])
 	# trust heals slowly
 	for k in dip.trust:
 		dip.trust[k] = minf(80.0, float(dip.trust[k]) + .4)
@@ -285,7 +285,7 @@ static func month(sim: Variant) -> void:
 		if R.next() < chance(sim, a, b, kind) * .5:
 			make(sim, a, b, kind, 24)
 			if R.next() < .3:
-				sim.co_news("", KINDS[kind].ic, "%s і %s підписали: %s" % [sim.states[a].name, sim.states[b].name, KINDS[kind].n.to_lower()])
+				PolEvents.feed(sim, "dip", "", KINDS[kind].ic, "%s і %s підписали: %s" % [sim.states[a].name, sim.states[b].name, KINDS[kind].n.to_lower()], KINDS[kind].d)
 	_allies_month(sim, R)
 
 
@@ -441,7 +441,7 @@ static func _allies_month(sim: Variant, R: Mulberry) -> void:
 						if ok and not A.sanctions.has(v.target):
 							A.sanctions.append(v.target)
 				if A.members.has(me) or v.target == me:
-					sim.co_news("good" if ok else "", "flag", ("«%s»: %s — прийнято (%d за, %d проти, %d утрим.)" if ok else "«%s»: %s — відхилено (%d за, %d проти, %d утрим.)") % [A.name, vote_name(sim, v), v.yes.size(), v.no.size(), v.abst.size()])
+					PolEvents.feed(sim, "dip", "good" if ok else "", "flag", ("«%s»: %s — прийнято (%d за, %d проти, %d утрим.)" if ok else "«%s»: %s — відхилено (%d за, %d проти, %d утрим.)") % [A.name, vote_name(sim, v), v.yes.size(), v.no.size(), v.abst.size()])
 		# a member that fell out with the others asks to leave; an outsider liked by them asks to join
 		if R.next() < .25:
 			var cand := int(R.next() * sim.states.size())
@@ -468,7 +468,7 @@ static func _allies_month(sim: Variant, R: Mulberry) -> void:
 				var names: Array = BLOC_NAMES[type]
 				var A := _new_ally(sim, names[int(R.next() * names.size())], type, a)
 				A.members.append(best)
-				sim.co_news("", "flag", "%s і %s заснували альянс «%s»" % [sim.states[a].name, sim.states[best].name, A.name])
+				PolEvents.feed(sim, "dip", "", "flag", "%s і %s заснували альянс «%s»" % [sim.states[a].name, sim.states[best].name, A.name])
 	# the balance: when one state grows too strong, its neighbours band together against it
 	if R.next() < .15:
 		var inf := []
@@ -488,4 +488,4 @@ static func _allies_month(sim: Variant, R: Mulberry) -> void:
 				var A := _new_ally(sim, "Союз проти %s" % sim.states[top].name, "mil", near[0])
 				for x in near.slice(1):
 					A.members.append(x)
-				sim.co_news("warn", "swords", "Сусіди %s об'єдналися в «%s»: %d держав" % [sim.states[top].name, A.name, A.members.size()])
+				PolEvents.feed(sim, "dip", "warn", "swords", "Сусіди %s об'єдналися в «%s»: %d держав" % [sim.states[top].name, A.name, A.members.size()])

@@ -206,7 +206,7 @@ static func month(sim: Variant) -> void:
 		var S: Dictionary = Polity.of(sim, int(cid))
 		var E: Dictionary = ec.st[cid]
 		E.infra = maxf(.5, E.infra + (S.alloc.inf - .12) * .03)   # roads and railways built over the plain upkeep (or wearing)
-		E.cap = E.base * E.infra * PolDip.transit_k(sim, int(cid))
+		E.cap = E.base * E.infra * PolDip.transit_k(sim, int(cid)) * (1.0 + PolTech.k(S, "cap"))
 		var mk := {}
 		for g in ORDER:
 			mk[g] = 0.0
@@ -219,13 +219,13 @@ static func month(sim: Variant) -> void:
 		ents.sort_custom(func(a, b): return int(ENT[a.t].out == "energy") > int(ENT[b.t].out == "energy"))
 		for e in ents:
 			var T: Dictionary = ENT[e.t]
-			var cap: float = cap_of(sim, e) * (1.0 - e.wear * .6)
+			var cap: float = cap_of(sim, e) * (1.0 - e.wear * .6) * PolTech.out_k(S, T.out) * PolEvents.shock_k(sim, str(cid), T.out)
 			var k := 1.0
 			for i in T.in:
 				var need: float = T.in[i] * cap
 				if need > 0:
 					k = minf(k, E.stock[i] / need)
-			var en: float = cap * GOODS[T.out].p * .05 / GOODS.energy.p if T.out != "energy" else 0.0
+			var en: float = cap * GOODS[T.out].p * .05 / GOODS.energy.p * (1.0 - PolTech.k(S, "en_use")) if T.out != "energy" else 0.0
 			if en > 0:
 				k = minf(k, E.stock.energy / en)
 			# a price under the base: the plant works less (a glut takes care of itself); a full warehouse too
@@ -246,7 +246,7 @@ static func month(sim: Variant) -> void:
 				cost += T.in[i] * out * ec.price[i]
 			cost += en * k * ec.price.energy + out * GOODS[T.out].p * .22   # wages and upkeep
 			e.profit = out * ec.price[T.out] - cost
-			e.wear = minf(1.0, e.wear + WEAR)
+			e.wear = minf(1.0, e.wear + WEAR * (1.0 - PolTech.k(S, "wear")))
 		made[cid] = mk
 		# the transport: what was made beyond what it can move waits in the warehouses
 		var tons := 0.0
@@ -364,11 +364,12 @@ static func month(sim: Variant) -> void:
 	for g in ORDER:
 		var ch: float = ec.price[g] / ec.last[g] - 1.0
 		if absf(ch) > .2:
-			sim.co_news("warn" if ch > 0 else "", "chart", ("Світова ціна: %s зросла на %d%%" if ch > 0 else "Світова ціна: %s впала на %d%%") % [GOODS[g].n.to_lower(), int(absf(ch) * 100)])
+			PolEvents.feed(sim, "econ", "warn" if ch > 0 else "", "chart", ("Світова ціна: %s зросла на %d%%" if ch > 0 else "Світова ціна: %s впала на %d%%") % [GOODS[g].n.to_lower(), int(absf(ch) * 100)],
+				"Попит перевищує пропозицію: експортери не встигають за ним." if ch > 0 else "На ринку надлишок: виробники знижують ціни.")
 	var my: Dictionary = short.get(me, {})
 	for g in ["food", "fuel", "energy", "pharma"]:
 		if my.get(g, 0.0) > .15:
-			sim.co_news("bad", GOODS[g].ic, "%s: дефіцит — %s бракує %d%%" % [sim.states[int(P.me)].name, GOODS[g].n.to_lower(), int(my[g] * 100)])
+			PolEvents.feed(sim, "econ", "bad", GOODS[g].ic, "%s: дефіцит — %s бракує %d%%" % [sim.states[int(P.me)].name, GOODS[g].n.to_lower(), int(my[g] * 100)])
 
 
 ## a state of the world minds its economy: mends the worn plants, and adds a level where the market falls short
