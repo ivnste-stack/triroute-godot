@@ -157,30 +157,28 @@ func _proj_n(n: Vector2i) -> Variant:
 ## the player's networks: each a dashed line in its own colour on a dark casing (the roads orange, the power lines
 ## yellow, the gas pipes blue…) — side by side where they share a side of the lattice; the line
 ## being laid — the way along the triangles' sides to where the pointer is (green: it can be laid), a ring at its end
-const OFF := {"road": 0, "power": 1, "water": -1, "gas": 2, "oil": -2, "net": 3}
-
-
 func _roads(I: Dictionary) -> void:
 	var rw := clampf(22.0 / camera.dist, 1.8, 3.0)
-	var dark := Color(6 / 255.0, 12 / 255.0, 18 / 255.0, .45)
-	var gap := rw + 2.0   # the lines side by side
+	var gap := rw + 1.5   # the lines side by side
+	var by := {}   # a side of the lattice → the kinds laid on it, in their order
 	for kind in InfRoads.ORDER:
 		if not MapVis.vis("own_" + kind):
 			continue
-		var col := Color(InfRoads.KINDS[kind][3])
-		var segs := []
 		for k in InfRoads.edges(I, kind):
-			var v: PackedStringArray = String(k).split(",")
-			var qa: Variant = _proj_n(Vector2i(int(v[0]), int(v[1])))
-			var qb: Variant = _proj_n(Vector2i(int(v[2]), int(v[3])))
-			if qa == null or qb == null:
-				continue
-			var o: Vector2 = (qb - qa).orthogonal().normalized() * gap * float(OFF[kind])
-			segs.append([qa + o, qb + o])
-		for sg in segs:
-			draw_line(sg[0], sg[1], dark, rw + 1.2, true)
-		for sg in segs:   # every network the same dashed line, in its own colour
-			draw_dashed_line(sg[0], sg[1], col, rw, 9.0, true, true)
+			if not by.has(k):
+				by[k] = []
+			by[k].append(kind)
+	for k in by:
+		var v: PackedStringArray = String(k).split(",")
+		var qa: Variant = _proj_n(Vector2i(int(v[0]), int(v[1])))
+		var qb: Variant = _proj_n(Vector2i(int(v[2]), int(v[3])))
+		if qa == null or qb == null:
+			continue
+		var nv: Vector2 = (qb - qa).orthogonal().normalized()
+		var ks: Array = by[k]
+		for i in ks.size():   # the bundle centred on the side
+			var o: Vector2 = nv * gap * (float(i) - float(ks.size() - 1) / 2.0)
+			draw_dashed_line(qa + o, qb + o, Color(InfRoads.KINDS[ks[i]][3]), rw, 9.0, true, true)
 	if draft_hover.size() > 1:
 		var pts := PackedVector2Array()
 		for n in draft_hover:
