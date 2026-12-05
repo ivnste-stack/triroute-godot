@@ -143,7 +143,7 @@ static func _cities(sim: Variant, I: Dictionary, R: Mulberry) -> void:
 
 static func _city(sim: Variant, I: Dictionary, name: String, cid: int, x: float, z: float, pop: float, pl: int, port: bool, land_: int) -> void:
 	I.cities.append({"id": I.cities.size(), "pl": pl, "cid": cid, "name": name, "x": x, "z": z, "pop": pop, "lvl": InfData.lvl_of(pop), "cold": cold_at(sim, z),
-		"port": port, "land": land_, "sat": {}, "store": {}, "pol": 0.0, "health": 1.0, "life": 1.0, "grow": 0.0})
+		"port": port, "land": land_, "sat": {}, "st": "ok", "store": {}, "pol": 0.0, "health": 1.0, "life": 1.0, "grow": 0.0})
 
 
 static func _vname(I: Dictionary, R: Mulberry) -> String:
@@ -532,7 +532,10 @@ static func _place(sim: Variant, I: Dictionary, R: Mulberry, plan: Dictionary) -
 			for i in m:
 				var pos := Vector2.ZERO
 				var dep_id := -1
-				if deps.size():
+				var inside: int = _town_for(R, cities) if InfData.IN_CITY.has(k) else -1
+				if inside >= 0:
+					pos = Vector2(I.cities[inside].x, I.cities[inside].z)
+				elif deps.size():
 					var d: Dictionary = deps[i]
 					pos = Vector2(d.x, d.z)
 					dep_id = int(d.id)
@@ -545,10 +548,24 @@ static func _place(sim: Variant, I: Dictionary, R: Mulberry, plan: Dictionary) -
 				var v := 0
 				if F.has("alt"):
 					v = int(I.c[c].v)
-				var ct := near_city(I, pos.x, pos.y)
+				var ct: int = inside if inside >= 0 else near_city(I, pos.x, pos.y)
 				I.ents.append({"id": I.uid, "k": k, "c": int(F.c), "cid": c, "x": pos.x, "z": pos.y, "cap": y / m, "v": v, "dep": dep_id, "city": ct,
-					"land": int(I.cities[ct].land), "inp": {}, "outp": {}, "eq": .93 + R.next() * .07, "st": "ok", "f": 1.0, "lim": {}, "made": 0.0, "own": false})
+					"in": inside >= 0, "land": int(I.cities[ct].land), "inp": {}, "outp": {}, "eq": .93 + R.next() * .07, "st": "ok", "f": 1.0,
+					"lim": {}, "made": 0.0, "own": false})
 				I.uid += 1
+
+
+## the town a factory of the finished goods stands in: one of the state's towns, the bigger the likelier
+static func _town_for(R: Mulberry, cities: Array) -> int:
+	var tot := 0.0
+	for ct in cities:
+		tot += sqrt(float(ct.pop))
+	var x := R.next() * tot
+	for ct in cities:
+		x -= sqrt(float(ct.pop))
+		if x <= 0:
+			return int(ct.id)
+	return int(cities[0].id)
 
 
 ## a place for a plant: near one of the state's cities (the bigger the likelier), not on another plant
@@ -588,7 +605,7 @@ static func _spot(sim: Variant, I: Dictionary, R: Mulberry, c: int, k: String, c
 
 static func _free(I: Dictionary, x: float, z: float, r: float) -> bool:
 	for e in I.ents:
-		if Vector2(e.x - x, e.z - z).length() < r:
+		if not e.get("in", false) and Vector2(e.x - x, e.z - z).length() < r:
 			return false
 	for ct in I.cities:
 		if Vector2(ct.x - x, ct.z - z).length() < r * .8:

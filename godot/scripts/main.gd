@@ -1906,10 +1906,7 @@ func _licence_view() -> void:
 	var cids := {}
 	var pol: bool = sim.CO.has("pol")
 	var off := {}   # «Держава»: no company, and none of the world's towns and ways — the player builds its own
-	if InfWorld.on(sim):   # «Інфраструктура»: the world's towns, roads, railways and borders; no company's vehicles or hubs
-		for k in ["hub", "v_road", "v_rail", "v_sea", "v_air", "mark", "fuel", "toll", "hban"]:
-			off[k] = true
-	elif pol:
+	if pol:   # «Держава», «Інфраструктура»: no company, and none of the world's ways — the player builds its own
 		for k in ["hub", "v_road", "v_rail", "v_sea", "v_air", "mark", "fuel", "s_city", "s_town", "cp", "r2", "r3", "roads", "rail", "rails", "port", "air", "toll", "hban"]:
 			off[k] = true
 	if MapVis.off.size() != off.size():   # «Держава»: no company on the map

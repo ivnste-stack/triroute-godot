@@ -248,6 +248,16 @@ const NEEDS := [["raw", "Сировина", "box"], ["pw", "Електроене
 ## an enterprise's state: [name, the ring's colour]
 const STATE := {"ok": ["Працює", "#5bd492"], "short": ["Дефіцит", "#f1c453"], "stop": ["Зупинено", "#f0625f"], "off": ["Не підключено", "#8a97a5"]}
 
+## the enterprises that stand inside a settlement (shown only in its card): the factories of the finished goods,
+## the town's own utilities and services. The mines, farms, the plants that process raw materials or waste and
+## the power stations stand out of town, each a mark on the map
+const IN_CITY := {"mach_plant": true, "auto_plant": true, "rail_plant": true, "air_plant": true, "pharma": true,
+	"concrete_plant": true, "glass_plant": true, "pipe_plastic": true, "grain_mill": true, "food_plant": true,
+	"textile": true, "garment": true, "furniture": true, "goods_plant": true, "comp_plant": true, "elec_plant": true,
+	"eleq_plant": true, "cable_plant": true, "optic_plant": true, "chp": true, "boiler": true, "treatment": true,
+	"datacenter": true}
+
+
 ## the networks: [name, what it carries, the unit of its capacity, the scale, the icon, what it is built of]
 const NET := {
 	"road": ["Автомобільні дороги", "Універсальні вантажі та пасажири", "т/добу", "Місцеві та міжнародні", "truck", ["stone", "sand", "asphalt"]],

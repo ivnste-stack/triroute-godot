@@ -246,7 +246,7 @@ func _hover() -> void:
 		var hv: Variant = {"kind": ih.kind, "id": int(ih.id)} if ih != null else null
 		if hv != map.infl.hover:
 			map.infl.hover = hv
-		Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if ih != null or map.towns.place_at(mp) >= 0 else Input.CURSOR_ARROW)
+		Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if ih != null else Input.CURSOR_ARROW)
 		_show_tip("", null, mp)
 		return
 	if sim.CO.has("pol"):   # «Держава»: none of the logistics' cards (the world's towns are not on its map)
@@ -519,14 +519,10 @@ func _on_click(mp: Vector2) -> void:
 	if course != null and course.on:
 		course.click(mp)
 		return
-	if InfWorld.on(sim):   # «Інфраструктура»: an enterprise, a settlement, a town of the map, a state
+	if InfWorld.on(sim):   # «Інфраструктура»: an enterprise, a settlement, a state
 		var ih: Variant = map.infl.hit(mp)
 		if ih != null:
 			show_inf(ih.kind, int(ih.id))
-			return
-		var tp := map.towns.place_at(mp)
-		if tp >= 0:
-			show_place(tp)
 			return
 		var wq: Variant = map.camera.pick_plane(mp)
 		var sk: int = map.state_at(wq) if wq != null else -1
@@ -1105,6 +1101,10 @@ func show_inf(kind: String, id: int) -> void:
 	sel_c = -1   # the class's or the settlement's icon in the head, not a flag
 	sel_p = -1
 	map.infl.sel = {"kind": kind, "id": id}
+	if kind == "ent":   # a factory inside a town is not on the map: its town is ringed
+		var e: Dictionary = InfLayer.ent(InfWorld.of(session.sim), id)
+		if e.get("in", false):
+			map.infl.sel = {"kind": "city", "id": int(e.city)}
 	_build_pol()
 
 

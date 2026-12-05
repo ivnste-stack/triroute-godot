@@ -1,10 +1,11 @@
 class_name InfLayer
 extends Control
-## «Інфраструктура»: the world's enterprises on the map — a round badge each, the icon of its class in the
-## class's colour inside and a ring of its state around (green — works, yellow — short of something, red —
-## stopped, grey — no supply reaches it); far away only small dots in the class's colour. The settlements the
-## generator added (villages near the farms and mines) as small diamonds with their names. Clicks find them by
-## `hits`; the legend hides a class (MapVis "ic:N").
+## «Інфраструктура»: the world on the map. Every settlement is the same black diamond inside a frame of its
+## state (green — its economy works, yellow — short of something, red — stopped, grey — cut off), its name by
+## it. The enterprises that stand out of town (mines, farms, power stations, the plants that process raw
+## materials and waste) are diamonds too: the grey icon of their class inside, the frame of their state around;
+## far away only small diamonds of their state. The factories inside the towns are not on the map: they are in
+## the town's card. Clicks find both by `hits`; the legend hides a class (MapVis "ic:N").
 
 var camera: MapCamera
 var session: GameSession
@@ -56,6 +57,24 @@ func hit(mp: Vector2) -> Variant:
 	return best
 
 
+const INK := Color(.03, .06, .09, .94)
+const ICON := Color("#aab4be")   # the classes' icons: one grey for all
+const CITY := Color("#05080b")
+const GAP := Color("#e8edf2")
+
+
+static func _dia(c: Vector2, h: float) -> PackedVector2Array:
+	return PackedVector2Array([c + Vector2(0, -h), c + Vector2(h, 0), c + Vector2(0, h), c + Vector2(-h, 0)])
+
+
+## a diamond in the frame of its state: the frame, a thin light gap, the fill
+func _mark(q: Vector2, h: float, frame: Color, fill: Color, fw: float = 2.4) -> void:
+	draw_colored_polygon(_dia(q, h + 1.2 + fw + 1.3), INK)
+	draw_colored_polygon(_dia(q, h + 1.2 + fw), frame)
+	draw_colored_polygon(_dia(q, h + 1.2), GAP)
+	draw_colored_polygon(_dia(q, h), fill)
+
+
 func _draw() -> void:
 	hits = []
 	if not _on() or camera.dist > 60:
@@ -63,58 +82,60 @@ func _draw() -> void:
 	var I := InfWorld.of(session.sim)
 	var vw := size
 	var far: bool = camera.dist > 16.0
-	var r := clampf(55.0 / camera.dist, 6.0, 13.0)   # a badge's radius: a little bigger than the checkpoints
+	var h := clampf(80.0 / camera.dist, 9.5, 13.0)   # an enterprise's half-diagonal
 	var font: Font = Ui.font("display", 600)
-	var ink := Color(.03, .06, .09, .94)
-	# the settlements the generator added (the world's towns are the map's own)
-	if camera.dist < 20.0:
-		for ct in I.cities:
-			if int(ct.pl) >= 0:
-				continue
-			var q: Variant = _proj(ct.x, ct.z)
-			if q == null or q.x < -60 or q.y < -30 or q.x > vw.x + 60 or q.y > vw.y + 30:
-				continue
-			var dm := 4.5
-			var pts := PackedVector2Array([q + Vector2(0, -dm), q + Vector2(dm, 0), q + Vector2(0, dm), q + Vector2(-dm, 0)])
-			draw_colored_polygon(pts, Color("#c9d3dc"))
-			pts.append(pts[0])
-			draw_polyline(pts, ink, 1.2, true)
-			if camera.dist < 9.0:
-				var fs := 11
-				draw_string_outline(font, q + Vector2(8, 4), String(ct.name), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 3, ink)
-				draw_string(font, q + Vector2(8, 4), String(ct.name), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color("#c9d3dc"))
-			hits.append({"kind": "city", "id": int(ct.id), "p": q, "r": 6.0})
-	# the enterprises
+	# the enterprises out of town
 	var hid := {}
 	for i in InfData.CLS.size():
 		if not MapVis.vis("ic:%d" % i):
 			hid[i] = true
 	for e in I.ents:
-		if hid.has(int(e.c)):
+		if e.get("in", false) or hid.has(int(e.c)):
 			continue
 		var q: Variant = _proj(e.x, e.z)
 		if q == null or q.x < -30 or q.y < -30 or q.x > vw.x + 30 or q.y > vw.y + 30:
 			continue
-		var cls: Array = InfData.CLS[int(e.c)]
-		var col := Color(cls[3])
 		var ring := Color(InfData.STATE[e.st][1])
 		var hv: bool = hover != null and hover.kind == "ent" and int(hover.id) == int(e.id)
 		var sl: bool = sel != null and sel.kind == "ent" and int(sel.id) == int(e.id)
 		if far:
-			draw_circle(q, 3.2, ink, true, -1.0, true)
-			draw_circle(q, 2.3, ring if e.st != "ok" else col, true, -1.0, true)
-			hits.append({"kind": "ent", "id": int(e.id), "p": q, "r": 4.0})
+			draw_colored_polygon(_dia(q, 4.6), INK)
+			draw_colored_polygon(_dia(q, 3.4), ring)
+			hits.append({"kind": "ent", "id": int(e.id), "p": q, "r": 5.0})
 			continue
-		var rr := r * (1.15 if hv or sl else 1.0)
-		draw_circle(q, rr + 2.6, ink, true, -1.0, true)
-		draw_circle(q, rr, Color(.06, .1, .14, .96), true, -1.0, true)
-		draw_arc(q, rr + .6, 0, TAU, 28, ring, 2.4, true)
-		var ic := rr * 1.25
-		draw_texture_rect(Icons.tex(cls[2], col, ic, 1.8), Rect2(q - Vector2(ic, ic) / 2.0, Vector2(ic, ic)), false)
+		var hh := h * (1.12 if hv or sl else 1.0)
+		_mark(q, hh, ring, Color(.07, .1, .13), 2.6)
+		var ic := hh * 1.2
+		draw_texture_rect(Icons.tex(InfData.CLS[int(e.c)][2], ICON, ic, 1.8), Rect2(q - Vector2(ic, ic) / 2.0, Vector2(ic, ic)), false)
 		if sl:
-			draw_arc(q, rr + 6.0, 0, TAU, 32, Ui.ACCENT, 2.0, true)
-		hits.append({"kind": "ent", "id": int(e.id), "p": q, "r": rr + 2.0})
-	# the hovered one's name
+			var pts := _dia(q, hh + 7.0)
+			pts.append(pts[0])
+			draw_polyline(pts, Ui.ACCENT, 2.0, true)
+		hits.append({"kind": "ent", "id": int(e.id), "p": q, "r": hh + 4.0})
+	# the settlements: all the same diamond, over the enterprises
+	var ch := 6.5
+	for ct in I.cities:
+		var q: Variant = _proj(ct.x, ct.z)
+		if q == null or q.x < -80 or q.y < -30 or q.x > vw.x + 80 or q.y > vw.y + 30:
+			continue
+		var sl: bool = sel != null and sel.kind == "city" and int(sel.id) == int(ct.id)
+		var hv: bool = hover != null and hover.kind == "city" and int(hover.id) == int(ct.id)
+		_mark(q, ch * (1.15 if hv or sl else 1.0), Color(InfData.STATE[ct.get("st", "ok")][1]), CITY, 2.8)
+		if sl:
+			var pts := _dia(q, ch + 9.0)
+			pts.append(pts[0])
+			draw_polyline(pts, Ui.ACCENT, 2.0, true)
+		hits.append({"kind": "city", "id": int(ct.id), "p": q, "r": ch + 4.0})
+		# the names: the big towns from afar, the small ones closer, the villages close up
+		var lv: int = int(ct.lvl)
+		var show: bool = camera.dist < (34.0 if lv >= 3 else (20.0 if lv >= 2 else (11.0 if lv >= 1 else 7.0)))
+		if show or hv or sl:
+			var fs := 13 if lv >= 3 else (12 if lv >= 1 else 11)
+			var t: String = String(ct.name).to_upper() if lv >= 3 else String(ct.name)
+			var at: Vector2 = q + Vector2(ch + 9.0, 4.5)
+			draw_string_outline(font, at, t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, INK)
+			draw_string(font, at, t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Ui.FG if lv >= 1 else Color("#c9d3dc"))
+	# the hovered enterprise's name and state
 	if hover != null and hover.kind == "ent":
 		var e: Dictionary = ent(I, int(hover.id))
 		var q: Variant = _proj(e.x, e.z) if not e.is_empty() else null
@@ -122,8 +143,8 @@ func _draw() -> void:
 			var nm := "%s · %s" % [InfData.FAC[e.k].n, InfData.STATE[e.st][0]]
 			var fs := 12
 			var tw := font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-			var bx := Rect2(q + Vector2(r + 8, -10), Vector2(tw + 12, 20))
-			draw_rect(bx, Color(.03, .06, .09, .94))
+			var bx := Rect2(q + Vector2(h + 10, -10), Vector2(tw + 12, 20))
+			draw_rect(bx, INK)
 			draw_rect(bx, Color(InfData.STATE[e.st][1]), false, 1.0)
 			draw_string(font, bx.position + Vector2(6, 15), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Ui.FG)
 

@@ -71,7 +71,8 @@ static func ent(mu: Node, sim: Variant, id: int) -> bool:
 	var F: Dictionary = InfData.FAC[e.k]
 	var cls: Array = InfData.CLS[int(e.c)]
 	var ct: Dictionary = I.cities[int(e.city)]
-	mu._pol_head(F.n, "%s · %s, %s" % [cls[0], ct.name, sim.states[int(e.cid)].name], cls[2], Color(cls[3]))
+	var where: String = ("у місті %s" if e.get("in", false) else "за містом %s") % ct.name
+	mu._pol_head(F.n, "%s · %s, %s" % [cls[0], where, sim.states[int(e.cid)].name], cls[2], InfLayer.ICON)
 	var B: VBoxContainer = mu._insp_body
 	var why := InfSim.why(e)
 	B.add_child(Ui.hbox(8, [_state_pill(e.st), Ui.label(why, 12, Ui.FG2) if why != "" else Control.new()]))
@@ -151,6 +152,7 @@ static func city(mu: Node, sim: Variant, id: int) -> bool:
 	var L: Array = InfData.LVL[int(ct.lvl)]
 	mu._pol_head(ct.name, "%s · %s" % [L[0], sim.states[int(ct.cid)].name], L[2], Ui.ACCENT)
 	var B: VBoxContainer = mu._insp_body
+	B.add_child(_state_pill(ct.get("st", "ok")))
 	var g: float = float(ct.get("grow", 0.0)) * 12.0
 	B.add_child(_chips([_chip("users", "Населення", Ui.people(float(ct.pop))),
 		_chip("chart", "Зміна за рік", "%s%.1f%%" % ["+" if g >= 0 else "−", absf(g) * 100.0], Ui.GOOD if g > 0 else (Ui.BAD if g < 0 else Ui.FG)),
@@ -184,24 +186,30 @@ static func city(mu: Node, sim: Variant, id: int) -> bool:
 	for r in InfData.OUT_CITY:
 		out.append("%s %s %s" % [InfData.rn(r).to_lower(), InfData.num(float(InfData.OUT_CITY[r]) * float(ct.pop)), InfData.unit(r)])
 	B.add_child(_wrap("Утворює на добу: %s. Що не переробили очисні та сортувальні — забруднює довкілля (зараз %s)." % [", ".join(out), _pct(float(ct.pol))], 12, Ui.MUTED))
-	# the enterprises around it
-	var near: Array = I.ents.filter(func(e): return int(e.city) == id)
-	if near.size():
-		B.add_child(W._sect("Підприємства поруч · %d" % near.size()))
-		for e in near.slice(0, 12):
-			var F: Dictionary = InfData.FAC[e.k]
-			var cls: Array = InfData.CLS[int(e.c)]
-			var nm := Ui.label(F.n, 13, Ui.FG2)
-			nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			var row := Ui.margin(Ui.hbox(9, [Ui.icon(cls[2], 15, Color(cls[3])), nm, Ui.label("●", 12, Color(InfData.STATE[e.st][1]))]), 0, 4, 0, 4)
-			row.tooltip_text = InfData.STATE[e.st][0]
-			row.mouse_filter = Control.MOUSE_FILTER_STOP
-			row.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-			var eid: int = int(e.id)
-			row.gui_input.connect(func(ev): if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
-				mu.show_inf("ent", eid))
-			B.add_child(row)
+	# the enterprises inside it (not on the map) and the ones around it
+	var mine: Array = I.ents.filter(func(e): return int(e.city) == id)
+	_ent_list(mu, B, "Підприємства в місті · %d", mine.filter(func(e): return e.get("in", false)))
+	_ent_list(mu, B, "Підприємства поруч · %d", mine.filter(func(e): return not e.get("in", false)))
 	return true
+
+
+static func _ent_list(mu: Node, B: VBoxContainer, head: String, list: Array) -> void:
+	if list.is_empty():
+		return
+	B.add_child(W._sect(head % list.size()))
+	for e in list.slice(0, 16):
+		var F: Dictionary = InfData.FAC[e.k]
+		var nm := Ui.label(F.n, 13, Ui.FG2)
+		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var st := Ui.label(InfData.STATE[e.st][0], 12, Color(InfData.STATE[e.st][1]))
+		var row := Ui.margin(Ui.hbox(9, [Ui.icon(InfData.CLS[int(e.c)][2], 15, Ui.MUTED), nm, st]), 0, 4, 0, 4)
+		row.tooltip_text = InfSim.why(e)
+		row.mouse_filter = Control.MOUSE_FILTER_STOP
+		row.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		var eid: int = int(e.id)
+		row.gui_input.connect(func(ev): if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			mu.show_inf("ent", eid))
+		B.add_child(row)
 
 
 static func _grp_ic(g: String) -> String:

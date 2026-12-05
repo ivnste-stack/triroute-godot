@@ -690,6 +690,16 @@ static func _consume(sim: Variant, I: Dictionary) -> void:
 		var v: float = minf(float(fl_.get("vehicles", 0.0)), InfWorld.FLEET * float(left[c][2]))
 		fl_["vehicles"] = float(fl_.get("vehicles", 0.0)) - v
 		_fl(I, c, "vehicles", 0.0, v)
+	var inside := {}   # the enterprises inside each settlement: [how many, how many short, how many stopped]
+	for e in I.ents:
+		if e.get("in", false):
+			var a: Array = inside.get(int(e.city), [0, 0, 0])
+			a[0] += 1
+			if e.st != "ok":
+				a[1] += 1
+			if e.st == "stop" or e.st == "off":
+				a[2] += 1
+			inside[int(e.city)] = a
 	for ct in I.cities:
 		var c: int = int(ct.cid)
 		var L: Array = left[c]
@@ -705,6 +715,21 @@ static func _consume(sim: Variant, I: Dictionary) -> void:
 				life += float(ct.sat[g])
 				k += 1
 		ct.life = life / maxi(1, k)
+		ct.st = _city_state(ct, inside.get(int(ct.id), [0, 0, 0]))
+
+
+## a settlement's state on the map, by its economy: how its basic needs are met and how its enterprises work
+static func _city_state(ct: Dictionary, ins: Array) -> String:
+	var q := 1.0
+	for g in ["base", "energy", "health", "fuel", "life"]:
+		if ct.sat.has(g):
+			q = minf(q, float(ct.sat[g]))
+	var n: float = maxf(1.0, float(ins[0]))
+	if q < .5 or float(ins[2]) / n > .5:
+		return "stop"
+	if q < .85 or float(ins[1]) / n > .25:
+		return "short"
+	return "ok"
 
 
 # ---------------------------------------------------------------------- 8. finance
