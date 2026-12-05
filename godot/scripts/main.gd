@@ -875,6 +875,16 @@ func _on_world(w: Dictionary) -> void:
 				session.sim.co_day_begin()
 				if d % 30 == 29:
 					InfSim.month(session.sim)
+		if _args.has("infrig") and InfWorld.on(session.sim):   # test: an oil platform, a pipeline on the sea bottom to the shore
+			var sm := session.sim
+			var I := InfWorld.of(sm)
+			var rig: Dictionary = I.ents.filter(func(e): return e.k == "oil_rig")[0]
+			var ct: Dictionary = I.cities[int(rig.city)]
+			InfRoads.act_run(sm, PolProd.way_to(sm, InfRoads.city_node(sm, ct), InfRoads.ent_node(sm, rig)), "oil")
+			for d in 5:
+				sm.co_day_begin()
+			map.camera.look_at_point(Vector2((rig.x + ct.x) / 2.0, (rig.z + ct.z) / 2.0), float(_args.infrig))
+			map_ui.show_inf("ent", int(rig.id))
 		if _args.has("infroad") and InfWorld.on(session.sim):   # test: roads from a big town to the enterprises near it, the tool on
 			var sm := session.sim
 			var I := InfWorld.of(sm)

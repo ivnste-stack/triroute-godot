@@ -34,6 +34,21 @@ func test_infra_world_runs() -> String:
 		if not r[1]:
 			return "generator check failed: %s — %s" % [r[0], r[2]]
 	var I := InfWorld.of(sim)
+	var seen := {}
+	for e in I.ents:
+		if e.get("in", false):
+			var key := "%d|%s" % [int(e.city), e.k]
+			if seen.has(key):
+				return "two %s in one town" % InfData.FAC[e.k].n
+			seen[key] = true
+			if InfData.FAC[e.k].out.has("power"):
+				return "a power station inside a town: %s" % InfData.FAC[e.k].n
+		elif e.k == "oil_rig":
+			var t := PolProd.tri_at(sim, e.x, e.z)
+			if t >= 0 and int(sim.world_d.sql[t]) >= 0:
+				return "an oil platform on land"
+	if not I.ents.any(func(e): return e.k == "oil_rig"):
+		return "no oil platform off any shore"
 	var out: Array = I.ents.filter(func(e): return not e.get("in", false))
 	if out.size() > 400:
 		return "%d enterprises out of town: too many marks on the map" % out.size()

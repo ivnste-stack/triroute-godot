@@ -124,7 +124,7 @@ static func _snap(sim: Variant, I: Dictionary) -> void:
 			continue
 		var p := PolProd.rnode_xz(sim, PolProd.rnode_at(sim, float(o.x), float(o.z)))
 		var t := PolProd.tri_at(sim, p.x, p.y)
-		if t >= 0 and int(sim.world_d.sql[t]) >= 0:
+		if t >= 0 and (int(sim.world_d.sql[t]) >= 0 or o.get("k", "") == "oil_rig"):   # a platform: on its node in the sea
 			o.x = p.x
 			o.z = p.y
 
@@ -571,10 +571,16 @@ static func _place(sim: Variant, I: Dictionary, R: Mulberry, plan: Dictionary) -
 					continue   # (a mine where the ground holds nothing: not made, the world trades for it)
 				m = mini(m, deps.size())
 				deps.sort_custom(func(a, b): return a.rich > b.rich)
+			var made: Array = []
 			for i in m:
 				var pos := Vector2.ZERO
 				var dep_id := -1
-				var inside: int = _town_for(R, cities) if InfData.IN_CITY.has(k) else -1
+				var inside: int = _town_for(R, cities, I, k) if InfData.IN_CITY.has(k) else -1
+				if inside >= 0:   # one of a kind in a town: a second one there only makes the first bigger
+					var twin: Array = I.ents.filter(func(e): return e.get("in", false) and int(e.city) == inside and e.k == k)
+					if twin.size():
+						twin[0].cap = float(twin[0].cap) + y / m
+						continue
 				if inside >= 0:
 					pos = Vector2(I.cities[inside].x, I.cities[inside].z)
 				elif deps.size():
@@ -594,20 +600,71 @@ static func _place(sim: Variant, I: Dictionary, R: Mulberry, plan: Dictionary) -
 				I.ents.append({"id": I.uid, "k": k, "c": int(F.c), "cid": c, "x": pos.x, "z": pos.y, "cap": y / m, "v": v, "dep": dep_id, "city": ct,
 					"in": inside >= 0, "land": int(I.cities[ct].land), "inp": {}, "outp": {}, "eq": .93 + R.next() * .07, "st": "ok", "f": 1.0,
 					"lim": {}, "made": 0.0, "own": false})
+				made.append(I.ents[I.ents.size() - 1])
 				I.uid += 1
+			# a coast: a part of the oil from under the sea, a platform off the shore
+			if k == "oil_well" and made.size():
+				var sp: Variant = _sea_spot(sim, I, R, tris)
+				if sp != null:
+					var share := 0.0
+					for e in made:
+						share += float(e.cap) * .4
+						e.cap = float(e.cap) * .6
+					I.ents.append({"id": I.uid, "k": "oil_rig", "c": int(F.c), "cid": c, "x": sp.x, "z": sp.y, "cap": share, "v": 0, "dep": -1,
+						"city": near_city(I, sp.x, sp.y), "in": false, "land": 0, "inp": {}, "outp": {}, "eq": .93 + R.next() * .07, "st": "ok",
+						"f": 1.0, "lim": {}, "made": 0.0, "own": false})
+					I.ents[I.ents.size() - 1].land = int(I.cities[int(I.ents[I.ents.size() - 1].city)].land)
+					I.uid += 1
 
 
-## the town a factory of the finished goods stands in: one of the state's towns, the bigger the likelier
-static func _town_for(R: Mulberry, cities: Array) -> int:
+## a point in the sea off the state's shore, clear of everything (null: no shore)
+static func _sea_spot(sim: Variant, I: Dictionary, R: Mulberry, tris: Array) -> Variant:
+	var coast: Array = tris.filter(func(q): return q[5])
+	if coast.is_empty():
+		return null
+	for _try in 60:
+		var q: Array = coast[int(R.next() * coast.size())]
+		var a := R.next() * TAU
+		var p := Vector2(q[1], q[2]) + Vector2(cos(a), sin(a)) * (.22 + R.next() * .14)
+		var t := PolProd.tri_at(sim, p.x, p.y)
+		if t < 0 or int(sim.world_d.sql[t]) >= 0 or not _free(I, p.x, p.y, .1):
+			continue
+		var open := true   # out at sea: no land close round it
+		for i in 8:
+			var o := p + Vector2(cos(i * TAU / 8.0), sin(i * TAU / 8.0)) * .12
+			var to := PolProd.tri_at(sim, o.x, o.y)
+			if to < 0 or int(sim.world_d.sql[to]) >= 0:
+				open = false
+		if not open:
+			continue
+		var n := PolProd.rnode_xz(sim, PolProd.rnode_at(sim, p.x, p.y))
+		var tn := PolProd.tri_at(sim, n.x, n.y)
+		if tn >= 0 and int(sim.world_d.sql[tn]) < 0:
+			return p
+	return null
+
+
+## the town a factory of the finished goods stands in: one of the state's towns, the bigger the likelier — one
+## that has none of the kind yet (when all have: any, and the factory there grows)
+static func _town_for(R: Mulberry, cities: Array, I: Dictionary = {}, k: String = "") -> int:
+	var pool := cities
+	if k != "":
+		var has := {}
+		for e in I.ents:
+			if e.get("in", false) and e.k == k:
+				has[int(e.city)] = true
+		var free: Array = cities.filter(func(ct): return not has.has(int(ct.id)))
+		if free.size():
+			pool = free
 	var tot := 0.0
-	for ct in cities:
+	for ct in pool:
 		tot += sqrt(float(ct.pop))
 	var x := R.next() * tot
-	for ct in cities:
+	for ct in pool:
 		x -= sqrt(float(ct.pop))
 		if x <= 0:
 			return int(ct.id)
-	return int(cities[0].id)
+	return int(pool[0].id)
 
 
 ## a place for a plant: near one of the state's cities (the bigger the likelier), not on another plant

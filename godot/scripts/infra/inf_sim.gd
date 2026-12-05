@@ -51,7 +51,7 @@ const WK_LEAVE := .97
 ## the share of the workers an enterprise has: its country's, less for one out of town no road brings them to
 static func wk_of(I: Dictionary, e: Dictionary) -> float:
 	var w: float = float(I.wk_r.get(int(e.cid), 1.0))
-	if e.get("in", false) or I.get("ckeys", {}).has(kof(e, "road")):
+	if e.get("in", false) or e.k == "oil_rig" or I.get("ckeys", {}).has(kof(e, "road")):   # (a platform: by helicopter)
 		return w
 	return w * float(e.get("wkl", WK0))
 
@@ -284,7 +284,7 @@ static func _demand(sim: Variant, I: Dictionary) -> Dictionary:
 		WK[c] = [0.0, 0.0]
 	for e in I.ents:
 		var F: Dictionary = InfData.FAC[e.k]
-		if not e.get("in", false):   # the locals leave an enterprise no road joins to a settlement
+		if not e.get("in", false) and e.k != "oil_rig":   # the locals leave an enterprise no road joins to a settlement
 			e.wkl = WK0 if I.ckeys.has(kof(e, "road")) else float(e.get("wkl", WK0)) * WK_LEAVE
 		if int(e.g) < 0:
 			_off(e)
@@ -381,7 +381,8 @@ static func _water(sim: Variant, I: Dictionary, D: Dictionary) -> void:
 		if int(e.g) < 0:
 			continue
 		if e.k == "chp":
-			by[kof(e, "heat")].chp_heat += float(e.cap) * float(e.f) * 1.3
+			if kof(e, "heat") >= 0:   # out of town its heat reaches no one
+				by[kof(e, "heat")].chp_heat += float(e.cap) * float(e.f) * 1.3
 		elif F.out.has("water_t"):
 			by[kof(e, "water_t")].water_t.append(e)
 		elif e.k == "treatment":
@@ -575,8 +576,9 @@ static func _fl(I: Dictionary, k: int, r: String, made: float, used: float) -> v
 
 
 # ---------------------------------------------------------------------- 5. cargo
-## the group's market gives out what it has: to the plants' stores, the settlements' shops, the fleets. In a
-## settlement's group what the market lacks its old trade brings, up to BASE of a day's need
+## the group's market gives out what it has: to the plants' stores, the settlements' shops, the fleets. What the
+## market lacks a settlement's old trade brings to its shops, up to BASE of a day's need (not to the enterprises:
+## they work from what is delivered to them)
 static func _cargo(sim: Variant, I: Dictionary) -> void:
 	var W := {}
 	var tot := {}
@@ -594,10 +596,10 @@ static func _cargo(sim: Variant, I: Dictionary) -> void:
 				continue
 			var w: float = float(ins[r]) * y * BUF - float(e.inp.get(r, 0.0))
 			if w > 0:
-				_want(W, tot, kof(e, r), r, e.inp, w, float(ins[r]) * y)
+				_want(W, tot, kof(e, r), r, e.inp, w, 0.0)   # an enterprise gets only what is there
 		var mc: float = float(F.get("mc", 0.0)) * y / 1000.0 * BUF * 2.0 - float(e.inp.get("machinery", 0.0))
 		if mc > 0:
-			_want(W, tot, kof(e, "machinery"), "machinery", e.inp, mc, float(F.get("mc", 0.0)) * y / 1000.0)
+			_want(W, tot, kof(e, "machinery"), "machinery", e.inp, mc, 0.0)
 	var pop := {}
 	for ct in I.cities:
 		var nd: Dictionary = ct.nd
@@ -772,15 +774,14 @@ static func refresh(I: Dictionary) -> void:
 
 
 ## a settlement's state on the map, by its economy: how its basic needs are met and how its enterprises work
-static func _city_state(ct: Dictionary, ins: Array) -> String:
+static func _city_state(ct: Dictionary, _ins: Array) -> String:
 	var q := 1.0
 	for g in ["base", "energy", "health", "fuel", "life"]:
 		if ct.sat.has(g):
 			q = minf(q, float(ct.sat[g]))
-	var n: float = maxf(1.0, float(ins[0]))
-	if q < .5 or float(ins[2]) / n > .5:
+	if q < .5:
 		return "stop"
-	if q < .85 or float(ins[1]) / n > .25:
+	if q < .85:
 		return "short"
 	return "ok"
 

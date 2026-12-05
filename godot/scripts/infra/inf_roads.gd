@@ -17,6 +17,8 @@ const KINDS := {
 	"net": ["Оптоволоконна лінія", "Оптоволокно", 25000.0, "#c08cff", "antenna", "інтернет"]}
 const ORDER := ["road", "power", "water", "gas", "oil", "net"]
 const MOUNT := 2.5        # how much dearer it is in the mountains (at their highest)
+const SEA := 3.0          # a pipeline on the sea bottom: how much dearer
+const SEA_OK := {"oil": true, "gas": true}
 ## the legend's lines → the kind (MapVis "own_<kind>")
 const LEG := {"road": "Ваші дороги", "power": "Ваші ЛЕП", "water": "Ваші водогони", "gas": "Ваші газопроводи",
 	"oil": "Ваші нафтопроводи", "net": "Ваше оптоволокно"}
@@ -94,9 +96,9 @@ static func _mount(sim: Variant, t: int) -> float:
 ## a side's kilometres and its price for a kind; -1 off the land
 static func step_cost(sim: Variant, a: Vector2i, b: Vector2i, kind: String = "road") -> Array:
 	var ts := _tris(sim, a, b)
-	if ts.is_empty():
-		return [0.0, -1.0]
 	var km: float = Vector2(b - a).length() / PolProd.RF * PolProd.SQ * InfWorld.KM_U
+	if ts.is_empty():   # the sea: only the pipelines, on the bottom, dearer
+		return [km, km * float(KINDS[kind][2]) * SEA] if SEA_OK.has(kind) else [0.0, -1.0]
 	var mt := 0.0
 	for t in ts:
 		mt = maxf(mt, _mount(sim, t))
@@ -116,7 +118,7 @@ static func check(sim: Variant, nodes: Array, kind: String = "road") -> Array:
 			return [0, 0.0, 0.0, "Лінія йде лише по сторонах трикутників сітки"]
 		var sc := step_cost(sim, nodes[i - 1], nodes[i], kind)
 		if float(sc[1]) < 0:
-			return [0, 0.0, 0.0, "Лінія не йде морем: лише по суші"]
+			return [0, 0.0, 0.0, "Морем ідуть лише нафто- й газопроводи (по дну)"]
 		if not has_edge(I, nodes[i - 1], nodes[i], kind):
 			n += 1
 			km += float(sc[0])

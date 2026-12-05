@@ -125,6 +125,8 @@ const FAC := {
 		"d": "Глина, гіпс та інша допоміжна мінеральна сировина для цементу"},
 	# 2. oil and gas
 	"oil_well": {"n": "Нафтовидобувна станція", "c": 1, "in": {}, "out": {"oil": 1.0}, "pw": 3.0, "wk": 30.0, "mc": .3, "site": "oil", "cap": 15000.0},
+	"oil_rig": {"n": "Нафтова платформа", "c": 1, "in": {}, "out": {"oil": 1.0}, "pw": 3.0, "wk": 40.0, "mc": .4, "site": "sea", "cap": 15000.0,
+		"d": "Морський видобуток нафти: нафта йде на берег нафтопроводом по дну, люди — вертольотом і судном"},
 	"gas_field": {"n": "Газовидобувний комплекс", "c": 1, "in": {}, "out": {"gas": 1.0}, "pw": 1.0, "wk": 15.0, "mc": .2, "site": "gas", "cap": 30000.0,
 		"d": "Видобуток і очищення природного газу"},
 	"refinery": {"n": "НПЗ", "c": 1, "in": {"oil": 1.0}, "out": {"fuel": .78, "bitumen": .05, "petrochem": .12}, "pw": 4.0, "wt": .6, "wk": 60.0, "mc": .2, "cap": 20000.0,
@@ -252,9 +254,9 @@ const STATE := {"ok": ["Працює", "#5bd492"], "short": ["Дефіцит", "
 ## the town's own utilities and services. The mines, farms, the plants that process raw materials or waste and
 ## the power stations stand out of town, each a mark on the map
 const IN_CITY := {"mach_plant": true, "auto_plant": true, "rail_plant": true, "air_plant": true, "pharma": true,
-	"concrete_plant": true, "glass_plant": true, "pipe_plastic": true, "grain_mill": true, "food_plant": true,
+	"concrete_plant": true, "grain_mill": true, "food_plant": true,
 	"textile": true, "garment": true, "furniture": true, "goods_plant": true, "comp_plant": true, "elec_plant": true,
-	"eleq_plant": true, "cable_plant": true, "optic_plant": true, "chp": true, "boiler": true, "treatment": true,
+	"eleq_plant": true, "cable_plant": true, "optic_plant": true, "boiler": true, "treatment": true,
 	"datacenter": true}
 
 
