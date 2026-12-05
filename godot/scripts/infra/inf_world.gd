@@ -622,16 +622,16 @@ static func _sea_spot(sim: Variant, I: Dictionary, R: Mulberry, tris: Array) -> 
 	var coast: Array = tris.filter(func(q): return q[5])
 	if coast.is_empty():
 		return null
-	for _try in 60:
+	for _try in 200:
 		var q: Array = coast[int(R.next() * coast.size())]
 		var a := R.next() * TAU
-		var p := Vector2(q[1], q[2]) + Vector2(cos(a), sin(a)) * (.22 + R.next() * .14)
+		var p := Vector2(q[1], q[2]) + Vector2(cos(a), sin(a)) * (.45 + R.next() * .3)
 		var t := PolProd.tri_at(sim, p.x, p.y)
 		if t < 0 or int(sim.world_d.sql[t]) >= 0 or not _free(I, p.x, p.y, .1):
 			continue
 		var open := true   # out at sea: no land close round it
 		for i in 8:
-			var o := p + Vector2(cos(i * TAU / 8.0), sin(i * TAU / 8.0)) * .12
+			var o := p + Vector2(cos(i * TAU / 8.0), sin(i * TAU / 8.0)) * .3
 			var to := PolProd.tri_at(sim, o.x, o.y)
 			if to < 0 or int(sim.world_d.sql[to]) >= 0:
 				open = false

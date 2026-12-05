@@ -86,8 +86,8 @@ static func ent(mu: Node, sim: Variant, id: int) -> bool:
 				first = q[0]
 			var nm := Ui.label("%s · %s" % [K[1], q[1]], 13, Ui.FG2)
 			nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			var tail := "під'єднано" if ok else ("власний генератор: 50%" if q[0] == "power" else ("власна свердловина: 50%" if q[0] == "water" else "немає"))
-			B.add_child(Ui.margin(Ui.hbox(9, [Ui.icon(K[4], 15, Color(K[3])), nm, Ui.label(tail, 12, Ui.GOOD if ok else (Ui.WARN if q[0] in ["power", "water"] else Ui.BAD))]), 0, 3, 0, 3))
+			var tail := "під'єднано" if ok else ("власний генератор: 50%" if q[0] == "power" else ("власна свердловина: 50%" if q[0] == "water" else ("лише місцеві: %d%%" % roundi(float(e.get("wkl", .5)) * 100) if q[0] == "pass" else "немає")))
+			B.add_child(Ui.margin(Ui.hbox(9, [Ui.icon(K[4], 15, Color(K[3])), nm, Ui.label(tail, 12, Ui.GOOD if ok else (Ui.WARN if q[0] in ["power", "water", "pass"] else Ui.BAD))]), 0, 3, 0, 3))
 		B.add_child(_road_btn(mu, sim, InfRoads.ent_node(sim, e), "Прокласти мережу звідси", first))
 	if F.has("d"):
 		B.add_child(_wrap(F.d))
@@ -123,7 +123,7 @@ static func ent(mu: Node, sim: Variant, id: int) -> bool:
 			"wt":
 				tip = "Яку частку потрібної води отримує країна."
 			"wk":
-				tip = "Чи вистачає людей у країні на всі підприємства." if e.get("in", false) else "Працівники доїжджають із міст дорогою. Без дороги лишаються лише місцеві — спершу половина потрібних, і вони щодня роз'їжджаються."
+				tip = "Фахівці галузі «%s», що живуть у місті. Решту привезе пасажирський маршрут з інших міст, або вони переїдуть сюди за роботою." % InfData.CLS[int(e.c)][0] if e.get("in", false) else "Фахівців галузі «%s» привозить пасажирський маршрут із міст. Без нього працюють лише місцеві — спершу половина потрібних, і вони щодня роз'їжджаються." % InfData.CLS[int(e.c)][0]
 			"mc":
 				tip = "Стан обладнання: промислова техніка відновлює його, без неї воно зношується."
 			"tc":

@@ -270,6 +270,25 @@ func city(body: VBoxContainer) -> void:
 	prov.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	needs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_child(Ui.hbox(24, [prov, needs]))
+	# its specialists: who lives here and how many work for them there are in its passenger group
+	var SD: Array = I.get("wk_sd", [{}, {}])
+	var kq := InfSim.kp(I, ct)
+	var lrows := []
+	for cl in InfData.CLS.size():
+		var have: float = float(ct.get("lab", {}).get(cl, 0.0))
+		var sup: float = float(SD[0].get(kq, {}).get(cl, 0.0))
+		var dem: float = float(SD[1].get(kq, {}).get(cl, 0.0))
+		if have < 1.0 and dem < 1.0:
+			continue
+		var q: float = clampf(sup / maxf(1.0, dem), 0.0, 1.0) if dem >= 1.0 else 1.0
+		var C: Array = InfData.CLS[cl]
+		lrows.append([Ui.hbox(8, [Ui.icon(C[2], 16, Color(C[3])), Ui.label(C[0], 13, Ui.FG)]), Ui.num(Ui.grp(roundi(have)), 13),
+			Ui.num(Ui.grp(roundi(dem)), 13, Ui.FG2), Ui.num(_pct(q) if dem >= 1.0 else "—", 13, _q_col(q) if dem >= 1.0 else Ui.MUTED),
+			Ui.label("безробітні переїдуть туди, де є робота" if sup > dem * 1.05 + 1.0 else ("бракує — приїдуть з інших міст" if dem > sup + 1.0 else ""), 12, Ui.FG2)])
+	if lrows.size():
+		body.add_child(W._sect("Фахівці"))
+		body.add_child(Ui.hint("Фахівці живуть у містах і працюють там, куди можуть доїхати: у своєму місті або в містах і на підприємствах, з'єднаних вашим пасажирським маршрутом. Щомісяця частина безробітних переїжджає туди, де їм бракує рук, — спершу у своїй державі, потім з інших.", "users"))
+		body.add_child(W._table([["Галузь", 0, false], ["Живуть тут", 100, true], ["Робочих місць", 110, true], ["Зайнятість", 90, true], ["", 250, false]], lrows))
 	# its enterprises: inside the town (not on the map) and around it
 	for part in [["Підприємства в місті · %d", inside], ["Підприємства поруч · %d", near]]:
 		var list: Array = part[1]

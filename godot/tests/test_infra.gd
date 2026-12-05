@@ -61,7 +61,22 @@ func test_infra_world_runs() -> String:
 		sim.co_day_begin()
 	var w1: float = out.reduce(func(a, e): return a + InfSim.wk_of(I, e), 0.0) / out.size()
 	if w1 > w0 * .5:
-		return "the workers do not leave an enterprise with no road: %d%% → %d%%" % [roundi(w0 * 100), roundi(w1 * 100)]
+		return "the workers do not leave an enterprise with no passenger route: %d%% → %d%%" % [roundi(w0 * 100), roundi(w1 * 100)]
+	# the specialists move to their work: a month, and the towns' factories have more of them
+	var ins: Array = I.ents.filter(func(e): return e.get("in", false))
+	var a0: float = ins.reduce(func(a, e): return a + InfSim.wk_of(I, e), 0.0) / ins.size()
+	var lab0 := 0.0
+	for ct in I.cities:
+		for cl in ct.lab:
+			lab0 += float(ct.lab[cl])
+	for m in 3:
+		InfSim.month(sim)
+		for d in 2:
+			sim.co_day_begin()
+	var a1: float = ins.reduce(func(a, e): return a + InfSim.wk_of(I, e), 0.0) / ins.size()
+	if a1 < a0 + .05:
+		return "the specialists do not move to the towns' factories: %d%% → %d%%" % [roundi(a0 * 100), roundi(a1 * 100)]
+	print("       the towns' factories staffed %d%% → %d%% in 3 months of migration" % [roundi(a0 * 100), roundi(a1 * 100)])
 	if out.any(func(e): return e.st != "off"):
 		return "an enterprise works out of town with no connection"
 	if I.cities.any(func(ct): return ct.st == "off"):

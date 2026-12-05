@@ -14,14 +14,15 @@ const KINDS := {
 	"water": ["Водопровід", "Водогін", 300000.0, "#3fd6c8", "drop", "технічну й питну воду"],
 	"gas": ["Газопровід", "Газопровід", 450000.0, "#3d7bff", "flame", "природний газ"],
 	"oil": ["Нафтопровід", "Нафтопровід", 600000.0, "#b0633a", "barrel", "сиру нафту"],
-	"net": ["Оптоволоконна лінія", "Оптоволокно", 25000.0, "#c08cff", "antenna", "інтернет"]}
-const ORDER := ["road", "power", "water", "gas", "oil", "net"]
+	"net": ["Оптоволоконна лінія", "Оптоволокно", 25000.0, "#c08cff", "antenna", "інтернет"],
+	"pass": ["Пасажирський маршрут", "Пасажири", 40000.0, "#f2f4f8", "users", "людей на роботу (автобуси й приміські потяги)"]}
+const ORDER := ["road", "power", "water", "gas", "oil", "net", "pass"]
 const MOUNT := 2.5        # how much dearer it is in the mountains (at their highest)
 const SEA := 3.0          # a pipeline on the sea bottom: how much dearer
 const SEA_OK := {"oil": true, "gas": true}
 ## the legend's lines → the kind (MapVis "own_<kind>")
 const LEG := {"road": "Ваші дороги", "power": "Ваші ЛЕП", "water": "Ваші водогони", "gas": "Ваші газопроводи",
-	"oil": "Ваші нафтопроводи", "net": "Ваше оптоволокно"}
+	"oil": "Ваші нафтопроводи", "net": "Ваше оптоволокно", "pass": "Ваші пасажирські маршрути"}
 
 
 static func of(sim: Variant) -> Dictionary:
@@ -232,6 +233,8 @@ static func needs(e: Dictionary) -> Array:
 	if (float(F.get("wt", 0.0)) > 0 and not F.out.has("power")) or float(F.get("wp", 0.0)) > 0:
 		if not want.has("water"):
 			want["water"] = "вода"
+	if float(F.get("wk", 0.0)) > 0 and e.k != "oil_rig":
+		want["pass"] = "працівники з міст"
 	var out := []
 	for k in ORDER:
 		if want.has(k):

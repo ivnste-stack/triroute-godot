@@ -32,7 +32,7 @@ const T_LAND := .04       # $ a tonne-km by land
 const T_SEA := .012       # $ a tonne-km by sea
 ## the player's networks and what each carries: electricity the power lines, water the water mains, gas and crude
 ## oil their pipelines, the internet the fibre; every other good the roads. Heat and sewage stay in their town.
-const NETS := ["road", "power", "water", "gas", "oil", "net", "local"]
+const NETS := ["road", "power", "water", "gas", "oil", "net", "pass", "local"]
 const NET_OF := {"power": "power", "water_t": "water", "water_p": "water", "gas": "gas", "oil": "oil", "internet": "net",
 	"heat": "local", "sewage": "local"}
 const KM_ := 1000000      # a group's key: its network's number × KM_ + its root (a settlement's id, or EN_ + an enterprise's)
@@ -42,18 +42,35 @@ const EN_ := 500000
 const BASE := .6
 ## an enterprise out of town with no power line or water main: its own diesel generator, its own well
 const AUTO := {"power": .5, "water_t": .5, "water_p": .5}
-## the workers of an enterprise out of town with no road to a settlement: the locals at first, and they leave
-## day by day (to nobody in a few months)
+## the workers: specialists of each class of industry (InfData.CLS) live in the settlements (ct.lab). An enterprise
+## in a town takes them from its town; one out of town from the settlements a passenger route of the player's
+## brings them from — and all the settlements one route joins share their specialists. With no route only the
+## locals work there: half at first, and they leave day by day (to nobody in a few months). Every month the
+## specialists move where their work is: from the towns where they are idle to those short of them, in their
+## state first, then from the other states.
 const WK0 := .5
 const WK_LEAVE := .97
+const MIG := .2           # the share of the idle specialists (or of the shortage) that moves in a month
 
 
-## the share of the workers an enterprise has: its country's, less for one out of town no road brings them to
+## the passenger group an enterprise or a settlement is in (a platform's people fly from its town)
+static func kp(I: Dictionary, o: Dictionary) -> int:
+	if o.get("k", "") == "oil_rig":
+		return int(I.cities[int(o.city)].gk.get("pass", -1))
+	return int(o.get("gk", {}).get("pass", -1))
+
+
+## the share of the workers an enterprise has
 static func wk_of(I: Dictionary, e: Dictionary) -> float:
-	var w: float = float(I.wk_r.get(int(e.cid), 1.0))
-	if e.get("in", false) or e.k == "oil_rig" or I.get("ckeys", {}).has(kof(e, "road")):   # (a platform: by helicopter)
-		return w
-	return w * float(e.get("wkl", WK0))
+	var k := kp(I, e)
+	if I.get("ckeys", {}).has(k):
+		return clampf(float(I.get("wk_k", {}).get(k, {}).get(int(e.c), 1.0)), 0.0, 1.0)
+	return float(e.get("wkl", WK0))
+
+
+## the workers an enterprise needs at its load
+static func jobs(e: Dictionary) -> float:
+	return float(InfData.FAC[e.k].get("wk", 0.0)) * float(e.cap) * float(e.get("load", 1.0)) / 1000.0
 
 
 static func net_of(r: String) -> String:
@@ -141,6 +158,20 @@ static func prime(sim: Variant) -> void:
 		I.cen[c] = Vector2(x / w, z / w) if w > 0 else Vector2.ZERO
 	I.hist = {"out": [], "short": []}
 	groups(I)
+	# the specialists: each state's jobs of each class shared among its settlements by their people
+	var J := {}
+	var P := {}
+	for e in I.ents:
+		var c: int = int(e.cid)
+		if not J.has(c):
+			J[c] = {}
+		J[c][int(e.c)] = float(J[c].get(int(e.c), 0.0)) + float(InfData.FAC[e.k].get("wk", 0.0)) * float(e.cap) / 1000.0
+	for ct in I.cities:
+		P[int(ct.cid)] = float(P.get(int(ct.cid), 0.0)) + float(ct.pop)
+	for ct in I.cities:
+		ct.lab = {}
+		for cl in J.get(int(ct.cid), {}):
+			ct.lab[cl] = float(J[int(ct.cid)][cl]) * float(ct.pop) / maxf(.001, float(P[int(ct.cid)]))
 	for e in I.ents:
 		if int(e.g) < 0:
 			_off(e)
@@ -279,13 +310,21 @@ static func _demand(sim: Variant, I: Dictionary) -> Dictionary:
 	var D := {}
 	for k in I.keys:
 		D[k] = {"power": 0.0, "heat": 0.0, "water_t": 0.0, "water_p": 0.0, "internet": 0.0}
-	var WK := {}   # a country: [the workers its enterprises want, its people]
-	for c in sim.states.size():
-		WK[c] = [0.0, 0.0]
+	var SUP := {}   # a passenger group → a class → the specialists living there
+	var DEM := {}   # … the workers its enterprises want
+	for ct in I.cities:
+		var k := kp(I, ct)
+		if not SUP.has(k):
+			SUP[k] = {}
+		for cl in ct.get("lab", {}):
+			SUP[k][cl] = float(SUP[k].get(cl, 0.0)) + float(ct.lab[cl])
 	for e in I.ents:
 		var F: Dictionary = InfData.FAC[e.k]
-		if not e.get("in", false) and e.k != "oil_rig":   # the locals leave an enterprise no road joins to a settlement
-			e.wkl = WK0 if I.ckeys.has(kof(e, "road")) else float(e.get("wkl", WK0)) * WK_LEAVE
+		var k := kp(I, e)
+		if not I.ckeys.has(k):   # the locals leave an enterprise no passenger route joins to a settlement
+			e.wkl = float(e.get("wkl", WK0)) * WK_LEAVE
+		else:
+			e.wkl = WK0
 		if int(e.g) < 0:
 			_off(e)
 			continue
@@ -295,7 +334,11 @@ static func _demand(sim: Variant, I: Dictionary) -> Dictionary:
 			_dem(D, kof(e, "power"), "power", float(F.get("pw", 0.0)) * y)
 		_dem(D, kof(e, "water_t"), "water_t", float(F.get("wt", 0.0)) * y)
 		_dem(D, kof(e, "water_p"), "water_p", float(F.get("wp", 0.0)) * y)
-		WK[int(e.cid)][0] += float(F.get("wk", 0.0)) * y
+		var kk := kp(I, e)
+		if I.ckeys.has(kk):
+			if not DEM.has(kk):
+				DEM[kk] = {}
+			DEM[kk][int(e.c)] = float(DEM[kk].get(int(e.c), 0.0)) + float(F.get("wk", 0.0)) * y
 		if F.get("tc", 0):
 			_dem(D, kof(e, "internet"), "internet", float(F.get("wk", 0.0)) * y * NET_WK)
 	for ct in I.cities:
@@ -307,9 +350,12 @@ static func _demand(sim: Variant, I: Dictionary) -> Dictionary:
 		for r in FLOWS:
 			if nd.has(r):
 				_dem(D, kof(ct, r), r, float(nd[r]) * (float(I.nat[c].heat) if r == "heat" else 1.0))
-		WK[c][1] += float(ct.pop)
-	for c in WK:
-		I.wk_r[c] = clampf(float(WK[c][1]) * 1e6 * WORK / maxf(1.0, float(WK[c][0])), 0.0, 1.0)
+	I.wk_k = {}
+	I.wk_sd = [SUP, DEM]
+	for k in DEM:
+		I.wk_k[k] = {}
+		for cl in DEM[k]:
+			I.wk_k[k][cl] = clampf(float(SUP.get(k, {}).get(cl, 0.0)) / maxf(1.0, float(DEM[k][cl])), 0.0, 1.0)
 	return D
 
 
@@ -865,6 +911,7 @@ static func _develop(sim: Variant, I: Dictionary) -> void:
 		elif days > 25:
 			k = .97
 		I.price[r] = clampf(float(I.price[r]) * k, float(InfData.RES[r][3]) * .5, float(InfData.RES[r][3]) * 2.5)
+	_migrate(sim, I)
 	# the settlements: grow when they live well, lose people when the basics fail for long
 	var moved := {}
 	for ct in I.cities:
@@ -905,6 +952,78 @@ static func _develop(sim: Variant, I: Dictionary) -> void:
 	for k in I.hist:
 		if I.hist[k].size() > 60:
 			I.hist[k].pop_front()
+
+
+## the specialists move to their work: from the passenger groups where they are idle to those short of them —
+## in their own state first, then across the borders; they settle in the town of the group nearest to the work
+static func _migrate(sim: Variant, I: Dictionary) -> void:
+	if not I.has("wk_sd"):
+		return
+	var SUP: Dictionary = I.wk_sd[0]
+	var DEM: Dictionary = I.wk_sd[1]
+	var kc := {}   # a passenger group → its state (its first settlement's) and its settlements
+	var members := {}
+	for ct in I.cities:
+		var k := kp(I, ct)
+		if not members.has(k):
+			members[k] = []
+			kc[k] = int(ct.cid)
+		members[k].append(ct)
+	var abroad := 0.0
+	for cl in InfData.CLS.size():
+		var idle := {}
+		var short := {}
+		for k in members:
+			var sp: float = float(SUP.get(k, {}).get(cl, 0.0))
+			var dm: float = float(DEM.get(k, {}).get(cl, 0.0))
+			if sp > dm * 1.05 + 1.0:
+				idle[k] = (sp - dm) * MIG
+			elif dm > sp + 1.0:
+				short[k] = (dm - sp) * MIG
+		if idle.is_empty() or short.is_empty():
+			continue
+		for pass_ in 2:   # 0: in the state, 1: from abroad
+			for k in short:
+				for f in idle:
+					if float(short[k]) <= 0:
+						break
+					if float(idle[f]) <= 0 or (pass_ == 0) != (int(kc[f]) == int(kc[k])):
+						continue
+					var n: float = minf(float(idle[f]), float(short[k]))
+					idle[f] = float(idle[f]) - n
+					short[k] = float(short[k]) - n
+					_move(I, members[f], members[k], cl, n, DEM.get(k, {}))
+					if pass_ == 1:
+						abroad += n
+	if abroad > 2000:
+		news(sim, "info", "За роботою переїхали з інших держав %s фахівців" % Ui.grp(roundi(abroad)))
+
+
+## n specialists of a class from the settlements of one group (from each by its share) to the one of another
+## nearest to that group's work
+static func _move(I: Dictionary, from: Array, to: Array, cl: int, n: float, dem: Dictionary) -> void:
+	var have := 0.0
+	for ct in from:
+		have += float(ct.lab.get(cl, 0.0))
+	if have <= 0:
+		return
+	for ct in from:
+		var x: float = n * float(ct.lab.get(cl, 0.0)) / have
+		ct.lab[cl] = float(ct.lab.get(cl, 0.0)) - x
+		ct.pop = maxf(.002, float(ct.pop) - x / WORK / 1e6)
+	var dst: Dictionary = to[0]
+	if to.size() > 1:   # the town nearest to the work of the class
+		var best := INF
+		for ct in to:
+			var d := 0.0
+			for e in I.ents:
+				if int(e.c) == cl and kp(I, e) == kp(I, ct) and not e.get("in", false):
+					d = minf(d if d > 0 else INF, Vector2(e.x - ct.x, e.z - ct.z).length())
+			if d > 0 and d < best:
+				best = d
+				dst = ct
+	dst.lab[cl] = float(dst.lab.get(cl, 0.0)) + n
+	dst.pop = float(dst.pop) + n / WORK / 1e6
 
 
 static func news(sim: Variant, kind: String, text: String, cid: int = -1) -> void:
