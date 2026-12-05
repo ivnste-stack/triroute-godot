@@ -1,5 +1,5 @@
 // «Інфраструктура»: the networks' lines (InfLayer): solid, with pulses of light running along them from the
-// enterprises that make what a network carries to those who use it. A quad a side of the lattice, built on the
+// enterprises that make what a network carries to those who use it, within the line's width. A quad a side of the lattice, built on the
 // CPU in screen space when the camera moves; the pulses move here, by TIME, so nothing is redrawn for them.
 // UV.x: km along the flow from the nearest maker (< 0: nothing flows there); UV.y: -1 … 1 across the quad.
 // COLOR.a: 1 the player's line, less a state's (thinner, dimmer).
@@ -23,9 +23,7 @@ void fragment() {
 		p = (1.0 - smoothstep(0.0, tail, ph)) * smoothstep(period, period - 6.0, ph);
 	}
 	float k = own ? 1.0 : 0.6;
-	float g = max(0.0, (a - core) / (1.0 - core));          // 0 at the line's edge, 1 at the quad's
-	float halo = p * k * exp(-g * 3.2) * (1.0 - smoothstep(0.85, 1.0, g));
-	vec3 rgb = mix(COLOR.rgb, vec3(1.0), p * k * 0.85);
-	vec3 glow = mix(COLOR.rgb, vec3(1.0), 0.35);
-	COLOR = vec4(mix(glow, rgb, line), max(line * max(COLOR.a, p * k), halo));
+	float c = 1.0 - clamp(a / core, 0.0, 1.0);              // 1 on the line's axis, 0 at its edge: the light stays inside
+	vec3 rgb = mix(COLOR.rgb, vec3(1.0), p * k * (0.45 + 0.5 * c));
+	COLOR = vec4(rgb, line * max(COLOR.a, p * k));
 }

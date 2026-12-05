@@ -216,10 +216,10 @@ func _sides(I: Dictionary) -> Array:
 ## as many pieces); the states' old lines thin and dim, the player's bright; pulses of light run along them from
 ## the makers to the users (the shader). Only the sides on the screen; all of them one triangle array
 func _roads(I: Dictionary) -> void:
-	var rw := clampf(26.0 / camera.dist, 2.0, 3.6)   # the player's line in px; a state's is .6 of it
-	var hw := rw * .5 + 5.0                          # the quad's half-width: the line and its glow
+	var rw := clampf(44.0 / camera.dist, 3.2, 6.5)   # the player's line in px; a state's is .65 of it
+	var hw := rw * .5 + 1.5                          # the quad's half-width: the line and a pixel to smooth its edge
 	_lmat.set_shader_parameter("core_own", rw * .5 / hw)
-	_lmat.set_shader_parameter("core_state", rw * .3 / hw)
+	_lmat.set_shader_parameter("core_state", rw * .325 / hw)
 	var R := Rect2(Vector2(-20, -20), size + Vector2(40, 40))
 	var FD := _flow(I)
 	var P := {}   # a node → its point on the screen (null: behind the camera)
