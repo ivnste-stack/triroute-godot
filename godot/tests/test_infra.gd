@@ -148,7 +148,7 @@ func test_infra_road_connects() -> String:
 	var ct: Dictionary = I.cities[int(e.city)]
 	var a := InfRoads.city_node(sim, ct)
 	var b := InfRoads.ent_node(sim, e)
-	var ns := PolProd.way_to(sim, a, b)
+	var ns := InfRoads.route(sim, a, b, "road")
 	if ns[ns.size() - 1] != b:
 		return "no way along the lattice from %s to %s" % [a, b]
 	var ck := InfRoads.check(sim, ns)
@@ -170,7 +170,7 @@ func test_infra_road_connects() -> String:
 	var pa := a
 	for x in pps:
 		var c0 := InfRoads.city_node(sim, I.cities[int(x.city)])
-		var w := PolProd.way_to(sim, c0, InfRoads.ent_node(sim, x))
+		var w := InfRoads.route(sim, c0, InfRoads.ent_node(sim, x), "power")
 		if w.size() > 1 and w[w.size() - 1] == InfRoads.ent_node(sim, x) and InfRoads.check(sim, w, "power")[3] == "":
 			pp = x
 			pa = c0
@@ -179,8 +179,8 @@ func test_infra_road_connects() -> String:
 		return "no power station out of town a power line can reach"
 	if pp != null:
 		var pn := InfRoads.ent_node(sim, pp)
-		var pw := PolProd.way_to(sim, pa, pn)
-		InfRoads.act_run(sim, pw, "road")
+		InfRoads.act_run(sim, InfRoads.route(sim, pa, pn, "road"), "road")
+		var pw := InfRoads.route(sim, pa, pn, "power")
 		if pp.st != "off":
 			return "a road switched on a power station: it needs a power line"
 		var pr := InfRoads.act_run(sim, pw, "power")
@@ -199,7 +199,7 @@ func test_infra_road_connects() -> String:
 		var sc := InfRoads.step_cost(sim, ns[i - 1], ns[i])
 		InfRoads.act_unstep(sim, ns[i - 1], ns[i], float(sc[1]))
 	if pp != null:   # the road to the power station may pass by the enterprise: up with it too
-		var pw := PolProd.way_to(sim, pa, InfRoads.ent_node(sim, pp))
+		var pw := InfRoads.route(sim, pa, InfRoads.ent_node(sim, pp), "road")
 		for i in range(pw.size() - 1, 0, -1):
 			InfRoads.act_unstep(sim, pw[i - 1], pw[i], 0.0, "road")
 	if e.st != "off":
@@ -241,7 +241,7 @@ func test_infra_contracts_pay() -> String:
 	if r.tone != "good" or x.st != "taken":
 		return "the contract was not taken: %s" % r
 	var e: Dictionary = InfSim._ent(I, int(x.ent))
-	var ns := PolProd.way_to(sim, InfRoads.city_node(sim, I.cities[int(e.city)]), InfRoads.ent_node(sim, e))
+	var ns := InfRoads.route(sim, InfRoads.city_node(sim, I.cities[int(e.city)]), InfRoads.ent_node(sim, e), x.net)
 	var run := InfRoads.act_run(sim, ns, x.net)
 	if run.get("tone", "") == "warn":
 		return "the line to order cannot be laid: %s" % run.d

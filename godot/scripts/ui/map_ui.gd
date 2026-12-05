@@ -1415,6 +1415,21 @@ func _r_has(a: Vector2i, b: Vector2i) -> bool:
 	return InfRoads.has_edge(InfWorld.of(sim), a, b, road_kind) if InfWorld.on(sim) else PolProd.has_edge(sim, a, b)
 
 
+var _rw_key := ""
+var _rw: Array = []
+
+
+## the way from the end to b: «Інфраструктура» goes round the sides other networks take (InfRoads.route)
+func _r_way(b: Vector2i) -> Array:
+	if not InfWorld.on(sim):
+		return PolProd.way_to(sim, _road_at, b)
+	var key := "%s|%s|%s|%d" % [_road_at, b, road_kind, int(InfWorld.of(sim).get("rver", 0))]
+	if key != _rw_key:
+		_rw_key = key
+		_rw = InfRoads.route(sim, _road_at, b, road_kind)
+	return _rw
+
+
 ## [new steps, why not] of a run of nodes
 func _r_check(ns: Array) -> Array:
 	if InfWorld.on(sim):
@@ -1531,7 +1546,7 @@ func _road_show(q: Variant) -> void:
 	if b == _road_at:
 		_rl().draft_hover = []
 		return
-	var ns := PolProd.way_to(sim, _road_at, b)
+	var ns := _r_way(b)
 	_rl().draft_hover = ns
 	var ck := _r_check(ns)
 	_rl().draft_ok = ck[1] == "" or (ns.size() > 1 and int(ck[0]) == 0 and ck[1] == "Тут дорога вже є")
@@ -1541,6 +1556,8 @@ func _road_show(q: Variant) -> void:
 			hc = "цей відрізок: %d км, %s" % [roundi(float(ck[2])), Ui.usd(float(ck[3]))]
 			if ck[1] != "":
 				hc += " — " + String(ck[1])
+		elif ns.size() > 1 and ck[1] != "" and ck[1] != "Тут вона вже є":
+			hc = String(ck[1])
 		if hc != _road_hc:
 			_road_hc = hc
 			_road_note()
@@ -1550,7 +1567,7 @@ func _road_show(q: Variant) -> void:
 func road_to(b: Vector2i) -> bool:
 	if b == _road_at:
 		return false
-	var ns := PolProd.way_to(sim, _road_at, b)
+	var ns := _r_way(b)
 	if ns.size() < 2:
 		return false
 	var new_e := []

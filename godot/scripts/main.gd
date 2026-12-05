@@ -880,7 +880,7 @@ func _on_world(w: Dictionary) -> void:
 			var I := InfWorld.of(sm)
 			var rig: Dictionary = I.ents.filter(func(e): return e.k == "oil_rig")[0]
 			var ct: Dictionary = I.cities[int(rig.city)]
-			InfRoads.act_run(sm, PolProd.way_to(sm, InfRoads.city_node(sm, ct), InfRoads.ent_node(sm, rig)), "oil")
+			InfRoads.act_run(sm, InfRoads.route(sm, InfRoads.city_node(sm, ct), InfRoads.ent_node(sm, rig), "oil"), "oil")
 			for d in 5:
 				sm.co_day_begin()
 			map.camera.look_at_point(Vector2((rig.x + ct.x) / 2.0, (rig.z + ct.z) / 2.0), float(_args.infrig))
@@ -895,9 +895,8 @@ func _on_world(w: Dictionary) -> void:
 			near.sort_custom(func(a, b): return Vector2(a.x - ct.x, a.z - ct.z).length() < Vector2(b.x - ct.x, b.z - ct.z).length())
 			var a := InfRoads.city_node(sm, ct)
 			for e in near.slice(0, mini(2, near.size())):   # a road, and a power line and the fibre along it
-				var wy := PolProd.way_to(sm, a, InfRoads.ent_node(sm, e))
 				for nk in ["road", "power", "gas", "net"]:
-					InfRoads.act_run(sm, wy, nk)
+					InfRoads.act_run(sm, InfRoads.route(sm, a, InfRoads.ent_node(sm, e), nk), nk)
 			for d in 10:
 				sm.co_day_begin()
 			map.camera.look_at_point(Vector2(ct.x, ct.z), float(_args.infroad))
@@ -920,7 +919,7 @@ func _on_world(w: Dictionary) -> void:
 				InfCtr.act_take(sm, int(x.id))
 				if x.k == "link" and built.is_empty():
 					var e: Dictionary = InfSim._ent(I, int(x.ent))
-					InfRoads.act_run(sm, PolProd.way_to(sm, InfRoads.city_node(sm, I.cities[int(e.city)]), InfRoads.ent_node(sm, e)), x.net)
+					InfRoads.act_run(sm, InfRoads.route(sm, InfRoads.city_node(sm, I.cities[int(e.city)]), InfRoads.ent_node(sm, e), x.net), x.net)
 					built = e
 			for d in 3:
 				sm.co_day_begin()

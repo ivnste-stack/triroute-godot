@@ -206,7 +206,7 @@ func _sides(I: Dictionary) -> Array:
 ## cut at its edges, and all the dashes of a colour in one draw
 func _roads(I: Dictionary) -> void:
 	var rw := clampf(22.0 / camera.dist, 1.8, 3.0)
-	var gap := rw + 1.5   # the lines side by side
+	var gap := rw + 1.5
 	var R := Rect2(Vector2(-20, -20), size + Vector2(40, 40))
 	var P := {}   # a node → its point on the screen (null: behind the camera)
 	var B := {}   # [colour, width] → the dashes' ends
@@ -223,15 +223,15 @@ func _roads(I: Dictionary) -> void:
 			continue
 		if not R.intersects(Rect2(qa, Vector2.ZERO).expand(qb).grow(gap * 3.0)):
 			continue
-		var nv: Vector2 = (qb - qa).orthogonal().normalized()
-		var ks: Array = sd[2]
-		for i in ks.size():
-			var o: Vector2 = nv * gap * (float(i) - float(ks.size() - 1) / 2.0)
-			var own: bool = ks[i][1]
-			var bk := [ks[i][0], own]
+		var ks: Array = sd[2]   # several networks on a side (by a town or an enterprise): one line, the dashes in their colours by turns
+		var own: bool = ks.any(func(x): return x[1])
+		var arrs := []
+		for x in ks:
+			var bk := [x[0], own]
 			if not B.has(bk):
 				B[bk] = PackedVector2Array()
-			_dashes(B[bk], qa + o, qb + o, 9.0 if own else 5.0, R)
+			arrs.append(B[bk])
+		_dashes(arrs, qa, qb, 9.0 if own else 5.0, R)
 	for bk in B:
 		var own: bool = bk[1]
 		draw_multiline(B[bk], Color(InfRoads.KINDS[bk[0]][3], 1.0 if own else .38), rw if own else rw * .6, true)
@@ -251,8 +251,9 @@ func _roads(I: Dictionary) -> void:
 
 
 
-## the dashes of a line (dash and gap of d px, counted from its start so they stay put as it is cut) inside R
-static func _dashes(out: PackedVector2Array, a: Vector2, b: Vector2, d: float, R: Rect2) -> void:
+## the dashes of a line (dash and gap of d px, counted from its start so they stay put as it is cut) inside R;
+## the n-th dash to the n-th of the arrays by turns (the colours of the networks on the side)
+static func _dashes(outs: Array, a: Vector2, b: Vector2, d: float, R: Rect2) -> void:
 	var L := a.distance_to(b)
 	if L < .5:
 		return
@@ -275,15 +276,19 @@ static func _dashes(out: PackedVector2Array, a: Vector2, b: Vector2, d: float, R
 		if t0 > t1:
 			return
 	var per := d * 2.0
-	var s := floorf(t0 * L / per) * per
+	var j := int(floorf(t0 * L / per))
+	var s := float(j) * per
 	var u := dv / L
+	var n := outs.size()
 	while s < t1 * L:
 		var e0 := maxf(s, t0 * L)
 		var e1 := minf(s + d, t1 * L)
 		if e1 > e0:
+			var out: PackedVector2Array = outs[j % n]
 			out.append(a + u * e0)
 			out.append(a + u * e1)
 		s += per
+		j += 1
 
 
 ## a name on the map's own label plate (TownLayer): dark, a faint border, Inter; at its left middle

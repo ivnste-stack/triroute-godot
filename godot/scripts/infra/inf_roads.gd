@@ -72,6 +72,48 @@ static func has_edge(I: Dictionary, a: Vector2i, b: Vector2i, kind: String = "ro
 	return edges(I, kind).has(k) or sedges(I, kind).has(k)
 
 
+## the network on a side (a side of the lattice carries one network only: no bundles of lines), "" when free
+static func occ(I: Dictionary, a: Vector2i, b: Vector2i) -> String:
+	var k := PolProd._ek(a, b)
+	for kind in ORDER:
+		if edges(I, kind).has(k) or sedges(I, kind).has(k):
+			return kind
+	return ""
+
+
+static var _hub := {}
+static var _hub_k := ""
+
+
+## the nodes of the settlements and of the enterprises out of town: the lines meet there, so the sides that
+## touch one may carry several networks
+static func hubs(sim: Variant, I: Dictionary) -> Dictionary:
+	var k := "%d|%d|%d" % [int(sim.seed_value), I.cities.size(), I.ents.size()]
+	if k != _hub_k:
+		_hub_k = k
+		_hub = {}
+		for ct in I.cities:
+			_hub[city_node(sim, ct)] = true
+		for e in I.ents:
+			if not e.get("in", false):
+				_hub[ent_node(sim, e)] = true
+	return _hub
+
+
+## another network on a side where it may not share: [] when the kind may go there, else [the other kind]
+static func blocked(sim: Variant, I: Dictionary, a: Vector2i, b: Vector2i, kind: String) -> String:
+	var o := ""
+	var k := PolProd._ek(a, b)
+	for x in ORDER:
+		if x != kind and (edges(I, x).has(k) or sedges(I, x).has(k)):
+			o = x
+			break
+	if o == "":
+		return ""
+	var H := hubs(sim, I)
+	return "" if H.has(a) or H.has(b) else o
+
+
 static func own_edge(I: Dictionary, a: Vector2i, b: Vector2i, kind: String = "road") -> bool:
 	return edges(I, kind).has(PolProd._ek(a, b))
 
@@ -110,15 +152,34 @@ static func _mount(sim: Variant, t: int) -> float:
 
 
 ## a side's kilometres and its price for a kind; -1 off the land
+static var _sc := {}        # the sides' km and how dear the ground is (the ground does not change)
+static var _sc_w := -1
+
+
 static func step_cost(sim: Variant, a: Vector2i, b: Vector2i, kind: String = "road") -> Array:
+	if _sc_w != int(sim.seed_value) or _sc.size() > 400000:
+		_sc = {}
+		_sc_w = int(sim.seed_value)
+	var k := PolProd._ek(a, b)
+	var g: Variant = _sc.get(k)
+	if g == null:
+		g = _ground(sim, a, b)
+		_sc[k] = g
+	if float(g[1]) < 0:   # the sea: only the pipelines, on the bottom, dearer
+		return [g[0], float(g[0]) * float(KINDS[kind][2]) * SEA] if SEA_OK.has(kind) else [0.0, -1.0]
+	return [g[0], float(g[0]) * float(KINDS[kind][2]) * float(g[1])]
+
+
+## a side's km and the dearness of its ground (1 the plain … MOUNT the mountains; -1 the sea)
+static func _ground(sim: Variant, a: Vector2i, b: Vector2i) -> Array:
 	var ts := _tris(sim, a, b)
 	var km: float = Vector2(b - a).length() / PolProd.RF * PolProd.SQ * InfWorld.KM_U
-	if ts.is_empty():   # the sea: only the pipelines, on the bottom, dearer
-		return [km, km * float(KINDS[kind][2]) * SEA] if SEA_OK.has(kind) else [0.0, -1.0]
+	if ts.is_empty():
+		return [km, -1.0]
 	var mt := 0.0
 	for t in ts:
 		mt = maxf(mt, _mount(sim, t))
-	return [km, km * float(KINDS[kind][2]) * (1.0 + (MOUNT - 1.0) * mt)]
+	return [km, 1.0 + (MOUNT - 1.0) * mt]
 
 
 ## what a run along the lattice would cost and whether it can be laid: [new steps, km, $, why not]
@@ -135,6 +196,9 @@ static func check(sim: Variant, nodes: Array, kind: String = "road") -> Array:
 		var sc := step_cost(sim, nodes[i - 1], nodes[i], kind)
 		if float(sc[1]) < 0:
 			return [0, 0.0, 0.0, "Морем ідуть лише нафто- й газопроводи (по дну)"]
+		var o := blocked(sim, I, nodes[i - 1], nodes[i], kind)
+		if o != "":
+			return [0, 0.0, 0.0, "Тут уже проходить мережа «%s»: одна сторона сітки — одна мережа (сходяться вони лише біля міст і підприємств)" % KINDS[o][1]]
 		if not has_edge(I, nodes[i - 1], nodes[i], kind):
 			n += 1
 			km += float(sc[0])
@@ -291,6 +355,120 @@ static func needs(e: Dictionary) -> Array:
 	return out
 
 
+# ====================================================================== the way
+## the cheapest way of a kind from a to b along the lattice: around the sides other networks take, on the land
+## (the pipelines also by sea), the mountains dearer, along its own kind's lines almost free. A* in a box round
+## the two ends; the straight way when there is none (check then says why)
+static func route(sim: Variant, a: Vector2i, b: Vector2i, kind: String) -> Array:
+	if a == b:
+		return [a]
+	var I := of(sim)
+	var M := 12
+	var lo := Vector2i(mini(a.x, b.x) - M, mini(a.y, b.y) - M)
+	var hi := Vector2i(maxi(a.x, b.x) + M, maxi(a.y, b.y) + M)
+	var unit: float = PolProd.SQ / PolProd.RF * InfWorld.KM_U
+	var g := {a: 0.0}
+	var came := {}
+	var hp := [[Vector2(b - a).length() * unit, a]]   # a binary heap of [f, node]
+	var shut := {}
+	var n := 0
+	while hp.size() and n < 20000:
+		var top: Array = _pop(hp)
+		var u: Vector2i = top[1]
+		if shut.has(u):
+			continue
+		if u == b:
+			var out := [b]
+			while came.has(out[0]):
+				out.push_front(came[out[0]])
+			return out
+		shut[u] = true
+		n += 1
+		for w in PolProd.nbrs(sim, u):
+			if w.x < lo.x or w.y < lo.y or w.x > hi.x or w.y > hi.y or shut.has(w):
+				continue
+			var c: float
+			if has_edge(I, u, w, kind):
+				c = float(step_cost(sim, u, w, kind)[0]) * .05
+			elif blocked(sim, I, u, w, kind) != "":
+				continue
+			else:
+				var sc := step_cost(sim, u, w, kind)
+				if float(sc[1]) < 0:
+					continue
+				c = float(sc[1]) / float(KINDS[kind][2])
+			var ng: float = float(g[u]) + c
+			if ng < float(g.get(w, INF)):
+				g[w] = ng
+				came[w] = u
+				_push(hp, [ng + Vector2(b - w).length() * unit, w])
+	return PolProd.way_to(sim, a, b)
+
+
+static func _push(h: Array, x: Array) -> void:
+	h.append(x)
+	var i := h.size() - 1
+	while i > 0:
+		var p := (i - 1) >> 1
+		if float(h[p][0]) <= float(h[i][0]):
+			break
+		var t: Array = h[p]
+		h[p] = h[i]
+		h[i] = t
+		i = p
+
+
+static func _pop(h: Array) -> Array:
+	var top: Array = h[0]
+	var last: Array = h.pop_back()
+	if h.size():
+		h[0] = last
+		var i := 0
+		while true:
+			var l := i * 2 + 1
+			var r := l + 1
+			var m := i
+			if l < h.size() and float(h[l][0]) < float(h[m][0]):
+				m = l
+			if r < h.size() and float(h[r][0]) < float(h[m][0]):
+				m = r
+			if m == i:
+				break
+			var t: Array = h[m]
+			h[m] = h[i]
+			h[i] = t
+			i = m
+	return top
+
+
+## a state's way of a kind between two nodes: straight, or bent through a point off to a side (1, 2, 3 squares
+## either way) where the straight one would take sides other networks have; [] when none is free
+static func _sway(sim: Variant, I: Dictionary, a: Vector2i, b: Vector2i, kind: String) -> Array:
+	var d := Vector2(b - a)
+	var nv := d.orthogonal().normalized()
+	for k in [0, 1, -1, 2, -2, 3, -3]:
+		var ns: Array
+		if k == 0:
+			ns = PolProd.way_to(sim, a, b)
+		else:
+			var m := PolProd.rnode_round(Vector2(a) + d / 2.0 + nv * 2.0 * k)
+			var p1: Array = PolProd.way_to(sim, a, m)
+			var p2: Array = PolProd.way_to(sim, m, b)
+			if p1[p1.size() - 1] != m:
+				continue
+			ns = p1 + p2.slice(1)
+		if ns.size() < 2 or ns[ns.size() - 1] != b:
+			continue
+		var ok := true
+		for i in range(1, ns.size()):
+			if blocked(sim, I, ns[i - 1], ns[i], kind) != "" or float(step_cost(sim, ns[i - 1], ns[i], kind)[1]) < 0:
+				ok = false
+				break
+		if ok:
+			return ns
+	return []
+
+
 # ====================================================================== the states' own networks
 ## the share of a state's settlements joined to their neighbours by its old lines, by how developed it is
 ## (dev 0 … 1): [at dev 0, more at dev 1]
@@ -322,33 +500,37 @@ static func state_build(sim: Variant) -> void:
 			if done.has(pk) or (i == 1 and R.next() < .5):
 				continue
 			done[pk] = true
-			var ns: Array = PolProd.way_to(sim, city_node(sim, ct), city_node(sim, o))
-			if ns.size() < 2 or ns.size() > S_MAX + 1 or ns[ns.size() - 1] != city_node(sim, o):
+			var a := city_node(sim, ct)
+			var b := city_node(sim, o)
+			if PolProd.way_to(sim, a, b).size() > S_MAX + 1:
 				continue
 			var d: float = dev.call(int(ct.cid))
-			for kind in S_LINK:
+			for kind in S_LINK:   # each network its own way: no bundles of lines
 				if R.next() < float(S_LINK[kind][0]) + float(S_LINK[kind][1]) * d:
-					_slay(sim, I, ns, kind)
+					_slay(sim, I, _sway(sim, I, a, b, kind), kind)
 	for e in I.ents:
 		if e.get("in", false):
 			continue
 		if R.next() >= S_ENT[0] + S_ENT[1] * dev.call(int(e.cid)) * (.5 if e.k == "oil_rig" else 1.0):
 			continue
-		var ct: Dictionary = I.cities[int(e.city)]
-		var ns: Array = PolProd.way_to(sim, city_node(sim, ct), ent_node(sim, e))
-		if ns.size() < 2 or ns[ns.size() - 1] != ent_node(sim, e):
-			continue
+		var a := city_node(sim, I.cities[int(e.city)])
+		var b := ent_node(sim, e)
 		var r0: String = InfData.FAC[e.k].out.keys()[0]
+		var ks := []
 		for nd in needs(e):
 			if nd[0] == InfSim.net_of(r0) or R.next() < .7:   # its main good's network always, the rest mostly
-				_slay(sim, I, ns, nd[0])
+				ks.append(nd[0])
 		if e.k == "oil_rig":
-			_slay(sim, I, ns, "oil")
+			ks = ["oil"]
+		for kind in ks:
+			_slay(sim, I, _sway(sim, I, a, b, kind), kind)
 	relink(sim)
 
 
 ## a state's line along the nodes, where the ground lets this kind go
 static func _slay(sim: Variant, I: Dictionary, ns: Array, kind: String) -> void:
+	if ns.size() < 2:
+		return
 	for i in range(1, ns.size()):
 		if float(step_cost(sim, ns[i - 1], ns[i], kind)[1]) < 0:
 			return

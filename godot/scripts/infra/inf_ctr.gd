@@ -219,7 +219,7 @@ static func gen(sim: Variant, I: Dictionary, n: int) -> void:
 
 ## the price of a line of a kind along the lattice from one node to another (-1: it cannot go there)
 static func est(sim: Variant, a: Vector2i, b: Vector2i, kind: String) -> float:
-	var ns: Array = PolProd.way_to(sim, a, b)
+	var ns: Array = InfRoads.route(sim, a, b, kind)
 	if ns.size() < 2 or ns[ns.size() - 1] != b:
 		return -1.0
 	var ck := InfRoads.check(sim, ns, kind)
