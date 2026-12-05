@@ -69,7 +69,7 @@ var _mode_cell: Control          # the map layers of the logistics modes
 var _mode_cell_pol: Control      # «Держава»: only the political and the routes
 var _mode_cell_inf: Control      # «Інфраструктура»: the political, the resources and a layer for each network
 var _inf_dd: Dropdown
-var _inf_base := "pol"           # the map's own layer under the network shown
+var _inf_base := "pol"           # the map's own layer when no network is shown
 var _pol_on := false
 var _inf_on := false
 var _top_inf: Control            # «Інфраструктура»: the corporation's bar
@@ -260,13 +260,20 @@ func _inf_refresh() -> void:
 func _inf_layer(v: String) -> void:
 	if v.begins_with("net:"):
 		MapVis.set_inf_net(v.substr(4))
-		if _inf_base != "pol":
-			_inf_base = "pol"
-			mode_changed.emit("pol")
+		_inf_mode("net")
 		return
 	MapVis.set_inf_net("")
 	_inf_base = v
-	mode_changed.emit(v)
+	_inf_mode(v)
+
+
+var _inf_map := "pol"   # the map's mode as last set from here
+
+
+func _inf_mode(m: String) -> void:
+	if m != _inf_map:
+		_inf_map = m
+		mode_changed.emit(m)
 
 
 ## the picker shows the network switched on elsewhere (laying one)
@@ -275,9 +282,7 @@ func _inf_layer_sync() -> void:
 	if _inf_dd.value != want:
 		_inf_dd.value = want
 		_inf_dd._show_value()
-		if MapVis.inf_net != "" and _inf_base != "pol":
-			_inf_base = "pol"
-			mode_changed.emit("pol")
+		_inf_mode("net" if MapVis.inf_net != "" else _inf_base)
 
 
 func _inf_prices_refresh() -> void:

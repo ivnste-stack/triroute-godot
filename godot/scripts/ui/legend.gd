@@ -50,6 +50,8 @@ func _build(folded: bool) -> void:
 		c.queue_free()
 	var title: String = {"co": "Мережа " + String(sim.CO.get("name", "")), "grid": "Логістичні шляхи", "risk": "Ризики перевезень",
 		"pol": "Політична карта", "dem": "Світовий попит на доставку", "res": "Природні ресурси"}.get(mode, "")
+	if mode == "net" and MapVis.inf_net != "":
+		title = InfRoads.KINDS[MapVis.inf_net][0]
 	# folded: the title and the button side by side, nothing between; open: the button at the right edge
 	var head := Ui.hbox(10, [Ui.lbl(title)] if folded else [Ui.lbl(title), Ui.spacer()])
 	var fold := Button.new()
@@ -116,7 +118,7 @@ func _row(mark: Dictionary, text: String) -> Control:
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var h := Ui.hbox(10, [m, l])
 	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var key := MapVis.key_of(text) if mode in ["co", "grid", "pol", "dem"] else ""
+	var key := MapVis.key_of(text) if mode in ["co", "grid", "pol", "dem", "net"] else ""
 	if key == "":
 		return h
 	var p := PanelContainer.new()
@@ -268,7 +270,7 @@ func _ways() -> Array:
 func _entries() -> Array:
 	var out := []
 	match mode:
-		"pol":
+		"pol", "net":
 			out.append([{"t": "line", "c": Color("#0b1520"), "h": 2.0, "b": Color(1, 1, 1, .25)}, "Кордони держав"])
 			if InfWorld.on(sim):   # «Інфраструктура»: the settlements, the enterprises out of town by class, the states
 				out.append([{"t": "inf", "c": Color(InfData.STATE.ok[1])}, "Місто чи село"])

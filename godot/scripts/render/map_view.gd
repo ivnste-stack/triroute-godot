@@ -757,7 +757,7 @@ func company_colors() -> void:
 				cols.append(Color(.27, .3, .33))
 			set_colors(cols)
 			return
-		"grid":
+		"grid", "net":   # «Інфраструктура»: a network's layer on the logistics' light land
 			for c in world.states:
 				cols.append(Color(.6, .63, .67) if MapVis.vis("land") else Color(.3, .33, .36))
 			set_colors(cols)

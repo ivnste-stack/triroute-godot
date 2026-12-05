@@ -20,6 +20,7 @@ var draft_ok := true
 
 var _lines: InfLines         # the networks' lines under the marks (on the GPU: shaders/inf_flow.gdshader)
 var _lk := ""
+var _mk: InfMarks            # the enterprises and the settlements (on the GPU, an atlas)
 
 
 func _ready() -> void:
@@ -30,6 +31,9 @@ func _ready() -> void:
 	_lines.show_behind_parent = true
 	_lines.visible = false
 	add_child(_lines)
+	_mk = InfMarks.new()
+	_mk.show_behind_parent = true
+	add_child(_mk)
 
 
 func _on() -> bool:
@@ -39,13 +43,20 @@ func _on() -> bool:
 func _process(_d: float) -> void:
 	if not _on():
 		_lines.visible = false
+		_mk.visible = false
 		if not hits.is_empty():
 			hits = []
 			queue_redraw()
 		return
 	var I := InfWorld.of(session.sim)
 	_net_lines(I)
-	var k := "%s|%s|%d|%s|%s|%d|%d|%d|%s|%s|%s" % [camera.global_transform, size, int(I.get("ver", 0)) / 3, hover, sel, MapVis.ver, int(I.get("rver", 0)), draft.size(), draft_hover, draft_ok, InfCtr.taken(I).map(func(x): return x.id)]
+	_marks(I)
+	_mk.visible = true
+	_mk.set_camera(camera, size)
+	# the few drawn here (the road being laid, the rings of the selection and the contracts, the hovered name):
+	# again with the camera only while there are any
+	var few: bool = draft.size() > 0 or draft_hover.size() > 0 or sel != null or (hover != null and hover.kind == "ent") or InfCtr.taken(I).size() > 0
+	var k := "%s|%s|%d|%s|%s|%d|%d|%d|%s|%s|%s" % [camera.global_transform if few else "", size, int(I.get("ver", 0)) / 3, hover, sel, MapVis.ver, int(I.get("rver", 0)), draft.size(), draft_hover, draft_ok, InfCtr.taken(I).map(func(x): return x.id)]
 	if k != _key:
 		_key = k
 		queue_redraw()
@@ -60,6 +71,11 @@ func _proj(x: float, z: float) -> Variant:
 
 ## what is under the pointer: the nearest badge within its radius
 func hit(mp: Vector2) -> Variant:
+	var nr: Variant = _near(mp)
+	if nr != null:
+		hits = nr
+	else:
+		_hits()
 	var best: Variant = null
 	var bd := INF
 	for h in hits:
@@ -79,10 +95,10 @@ const EDGE := Color(160 / 255.0, 180 / 255.0, 198 / 255.0, .28)          # and i
 
 
 ## an enterprise's square: the plate of the map's labels
-func _sq(q: Vector2, s: float) -> void:
+static func _sq(ci: CanvasItem, q: Vector2, s: float) -> void:
 	var r := Rect2(q - Vector2(s, s), Vector2(s, s) * 2.0)
-	draw_rect(r, PLATE)
-	draw_rect(r.grow(-.5), EDGE, false, 1.0)
+	ci.draw_rect(r, PLATE)
+	ci.draw_rect(r.grow(-.5), EDGE, false, 1.0)
 
 
 static func _dia(c: Vector2, h: float) -> PackedVector2Array:
@@ -90,11 +106,11 @@ static func _dia(c: Vector2, h: float) -> PackedVector2Array:
 
 
 ## a settlement: the map's own town diamond, filled with the colour of its state, a dark edge
-func _town(q: Vector2, h: float, col: Color) -> void:
+static func _town(ci: CanvasItem, q: Vector2, h: float, col: Color) -> void:
 	var pts := _dia(q, h)
-	draw_colored_polygon(pts, col)
+	ci.draw_colored_polygon(pts, col)
 	pts.append(pts[0])
-	draw_polyline(pts, Color("#071420"), 1.3, true)
+	ci.draw_polyline(pts, Color("#071420"), 1.3, true)
 
 
 func _draw() -> void:
@@ -104,59 +120,30 @@ func _draw() -> void:
 
 
 func _draw_t() -> void:
-	hits = []
 	if not _on() or camera.dist > 60:
 		return
 	var I := InfWorld.of(session.sim)
-	var vw := size
-	var far: bool = camera.dist > 16.0
-	var h := clampf(80.0 / camera.dist, 9.5, 13.0)   # an enterprise's half-diagonal
+	var h := EH
 	_draft()
-	# the enterprises out of town
-	var hid := {}
-	for i in InfData.CLS.size():
-		if not MapVis.vis("ic:%d" % i):
-			hid[i] = true
-	for e in I.ents:
-		if e.get("in", false) or hid.has(int(e.c)):
-			continue
-		var q: Variant = _proj(e.x, e.z)
-		if q == null or q.x < -30 or q.y < -30 or q.x > vw.x + 30 or q.y > vw.y + 30:
-			continue
-		var col := Color(InfData.STATE[e.st][1])
-		var hv: bool = hover != null and hover.kind == "ent" and int(hover.id) == int(e.id)
-		var sl: bool = sel != null and sel.kind == "ent" and int(sel.id) == int(e.id)
-		if far:
-			draw_rect(Rect2(q - Vector2(3.6, 3.6), Vector2(7.2, 7.2)), PLATE)
-			draw_rect(Rect2(q - Vector2(2.2, 2.2), Vector2(4.4, 4.4)), col)
-			hits.append({"kind": "ent", "id": int(e.id), "p": q, "r": 5.0})
-			continue
-		var hh := h
-		var sq := hh * .9
-		_sq(q, sq)
-		var ic := snappedf(sq * 1.45, 2.0)   # a few sizes only: each is an icon rasterized once
-		draw_texture_rect(Icons.tex(InfData.CLS[int(e.c)][2], col, ic, 1.8), Rect2(q - Vector2(ic, ic) / 2.0, Vector2(ic, ic)), false)
-		if sl:
-			draw_rect(Rect2(q - Vector2(sq, sq), Vector2(sq, sq) * 2.0).grow(4.0), Ui.ACCENT, false, 2.0)
-		hits.append({"kind": "ent", "id": int(e.id), "p": q, "r": hh + 4.0})
-	# the settlements over the enterprises: the bigger the settlement, the bigger its diamond; the big towns are
-	# seen from afar, the small ones closer, the villages close up (the diamond goes with its name)
-	for ct in I.cities:
-		var lv: int = int(ct.lvl)
-		var sl: bool = sel != null and sel.kind == "city" and int(sel.id) == int(ct.id)
-		if camera.dist >= SHOW[lv] and not sl:
-			continue
+	# the selection: a ring; a settlement picked while too small to be seen from here, drawn here
+	if sel != null and sel.kind == "ent":
+		var e: Dictionary = ent(I, int(sel.id))
+		var q: Variant = _proj(e.x, e.z) if not e.is_empty() and not e.get("in", false) else null
+		if q != null and camera.dist <= FAR:
+			draw_rect(Rect2(q - Vector2(ES, ES), Vector2(ES, ES) * 2.0).grow(4.0), Ui.ACCENT, false, 2.0)
+	if sel != null and sel.kind == "city" and int(sel.id) >= 0 and int(sel.id) < I.cities.size():
+		var ct: Dictionary = I.cities[int(sel.id)]
 		var q: Variant = _proj(ct.x, ct.z)
-		if q == null or q.x < -80 or q.y < -30 or q.x > vw.x + 80 or q.y > vw.y + 30:
-			continue
-		var ch: float = SIZE[lv]
-		_town(q, ch, Color(InfData.STATE[ct.get("st", "ok")][1]))
-		if sl:
+		if q != null:
+			var lv: int = int(ct.lvl)
+			var ch: float = SIZE[lv]
+			if camera.dist >= SHOW[lv]:
+				_town(self, q, ch, Color(InfData.STATE[ct.get("st", "ok")][1]))
+				var fs := 12 if lv >= 2 else (11 if lv >= 1 else 10)
+				_label(self, q + Vector2(ch + 6.0, 0), I18n.t(String(ct.name)), fs, TownLayer.F_INTER_B if lv >= 2 else TownLayer.F_INTER_SB)
 			var pts := _dia(q, ch + 9.0)
 			pts.append(pts[0])
 			draw_polyline(pts, Ui.ACCENT, 2.0, true)
-		hits.append({"kind": "city", "id": int(ct.id), "p": q, "r": ch + 4.0})
-		_label(q + Vector2(ch + 6.0, 0), I18n.t(String(ct.name)), 12 if lv >= 2 else (11 if lv >= 1 else 10), TownLayer.F_INTER_B if lv >= 2 else TownLayer.F_INTER_SB)
 	# the targets of the contracts in work: a gold ring
 	for x in InfCtr.taken(I):
 		var pts := []
@@ -180,10 +167,163 @@ func _draw_t() -> void:
 		var e: Dictionary = ent(I, int(hover.id))
 		var q: Variant = _proj(e.x, e.z) if not e.is_empty() else null
 		if q != null:
-			_label(q + Vector2(h * .9 + 6.0, 0), "%s · %s" % [InfData.FAC[e.k].n, InfData.STATE[e.st][0]], 11, TownLayer.F_INTER_SB)
+			_label(self, q + Vector2(h * .9 + 6.0, 0), "%s · %s" % [InfData.FAC[e.k].n, InfData.STATE[e.st][0]], 11, TownLayer.F_INTER_SB)
 
 
 const GOLD := Color("#f5c84b")
+
+
+const EH := 11.0    # an enterprise's half-diagonal on the map, px
+const ES := 10.0    # the half-side of its square
+const FAR := 16.0   # the camera's distance past which an enterprise is only a small square of its state
+const OFF := 60.0   # and past which nothing of the world is drawn
+
+var _mk_key := ""
+var _em: Array = []   # the enterprises out of town: [world point, id]
+var _cm: Array = []   # the settlements: [world point, id, level, label rectangle round the place]
+
+
+## the marks (InfMarks): again when the world or the legend change; the camera only moves them
+func _marks(I: Dictionary) -> void:
+	var key := "%d|%d|%d|%d|%s" % [int(I.get("ver", 0)), MapVis.ver, I.ents.size(), I.cities.size(), I18n.lang()]
+	if key == _mk_key:
+		return
+	_mk_key = key
+	_hk = ""
+	_em = []
+	_cm = []
+	var hid := {}
+	for i in InfData.CLS.size():
+		if not MapVis.vis("ic:%d" % i):
+			hid[i] = true
+	var sc := {}
+	for k in InfData.STATE:
+		sc[k] = Color(InfData.STATE[k][1])
+	var ms := []
+	var ic := 16.0
+	for e in I.ents:
+		if e.get("in", false) or hid.has(int(e.c)):
+			continue
+		var p := Vector2(e.x, e.z)
+		_em.append([p, int(e.id)])
+		var col: Color = sc[e.st]
+		var icn: String = InfData.CLS[int(e.c)][2]
+		ms.append(["e|%s|%s" % [icn, e.st], func(ci: CanvasItem) -> void:
+			_sq(ci, Vector2.ZERO, ES)
+			ci.draw_texture_rect(Icons.tex(icn, col, ic, 1.8), Rect2(-Vector2(ic, ic) / 2.0, Vector2(ic, ic)), false),
+			Rect2(-ES - 1, -ES - 1, ES * 2 + 2, ES * 2 + 2), p.x, p.y, 0.0, FAR])
+		ms.append(["f|%s" % e.st, func(ci: CanvasItem) -> void:
+			ci.draw_rect(Rect2(-3.6, -3.6, 7.2, 7.2), PLATE)
+			ci.draw_rect(Rect2(-2.2, -2.2, 4.4, 4.4), col),
+			Rect2(-5, -5, 10, 10), p.x, p.y, FAR, OFF])
+	# the settlements over the enterprises: the bigger the settlement, the bigger its diamond; the big towns are
+	# seen from afar, the small ones closer, the villages close up (the diamond goes with its name)
+	var lbs := []
+	for ct in I.cities:
+		var lv: int = int(ct.lvl)
+		var p := Vector2(ct.x, ct.z)
+		var ch: float = SIZE[lv]
+		var col: Color = sc[ct.get("st", "ok")]
+		var fs := 12 if lv >= 2 else (11 if lv >= 1 else 10)
+		var fnt: Font = TownLayer.F_INTER_B if lv >= 2 else TownLayer.F_INTER_SB
+		var t := I18n.t(String(ct.name))
+		var lr := _label_r(Vector2(ch + 6.0, 0), t, fs, fnt)
+		var upto: float = minf(SHOW[lv], OFF)
+		_cm.append([p, int(ct.id), lv, lr])
+		ms.append(["c|%d|%s" % [lv, ct.get("st", "ok")], func(ci: CanvasItem) -> void: _town(ci, Vector2.ZERO, ch, col),
+			Rect2(-ch - 2, -ch - 2, ch * 2 + 4, ch * 2 + 4), p.x, p.y, 0.0, upto])
+		lbs.append(["l|%d" % int(ct.id), func(ci: CanvasItem) -> void: _label(ci, Vector2(ch + 6.0, 0), t, fs, fnt),
+			lr.grow(1.0), p.x, p.y, 0.0, upto])
+	ms.append_array(lbs)   # the names over every diamond
+	_mk.build(ms)
+
+
+var _hk := ""
+
+
+## the marks near the pointer only: its point on the board and a radius in world units (on the flat map; null
+## on the ball, where they are all projected)
+func _near(mp: Vector2) -> Variant:
+	if not _on() or Globe.on:
+		return null
+	var o := camera.project_ray_origin(mp)
+	var n := camera.project_ray_normal(mp)
+	var o2 := camera.project_ray_origin(mp + Vector2(24, 0))
+	var n2 := camera.project_ray_normal(mp + Vector2(24, 0))
+	if n.y > -1e-3 or n2.y > -1e-3:
+		return null
+	var w := o + n * (-o.y / n.y)
+	var w2 := o2 + n2 * (-o2.y / n2.y)
+	var g := Vector2(w.x, w.z)
+	var R := Vector2(w2.x - w.x, w2.z - w.z).length() * 2.0   # ~48 px round the pointer
+	var out := []
+	var d := camera.dist
+	if d > OFF:
+		return out
+	for m in _em:
+		if (m[0] as Vector2).distance_squared_to(g) < R * R:
+			var q: Variant = _proj(m[0].x, m[0].y)
+			if q != null:
+				out.append({"kind": "ent", "id": m[1], "p": q, "r": 5.0 if d > FAR else EH + 4.0})
+	for m in _cm:
+		if d < SHOW[m[2]] and (m[0] as Vector2).distance_squared_to(g) < R * R:
+			var q: Variant = _proj(m[0].x, m[0].y)
+			if q != null:
+				out.append({"kind": "city", "id": m[1], "p": q, "r": SIZE[m[2]] + 4.0})
+	return out
+
+
+## the marks on the screen for the pointer (only when it asks and the camera has moved)
+func _hits() -> void:
+	if not _on():
+		hits = []
+		return
+	var k := "%s|%s|%s" % [camera.global_transform, size, _mk_key]
+	if k == _hk:
+		return
+	_hk = k
+	hits = []
+	var d := camera.dist
+	if d > OFF:
+		return
+	var vw := size
+	var V := _vrect()
+	var cull := V.has_area()
+	for m in _em:
+		if cull and not V.has_point(m[0]):
+			continue
+		var q: Variant = _proj(m[0].x, m[0].y)
+		if q != null and q.x > -30 and q.y > -30 and q.x < vw.x + 30 and q.y < vw.y + 30:
+			hits.append({"kind": "ent", "id": m[1], "p": q, "r": 5.0 if d > FAR else EH + 4.0})
+	for m in _cm:
+		if d >= SHOW[m[2]]:
+			continue
+		if cull and not V.has_point(m[0]):
+			continue
+		var q: Variant = _proj(m[0].x, m[0].y)
+		if q != null and q.x > -80 and q.y > -30 and q.x < vw.x + 80 and q.y < vw.y + 30:
+			hits.append({"kind": "city", "id": m[1], "p": q, "r": SIZE[m[2]] + 4.0})
+
+
+## the part of the board on the screen, a margin round it (world x, z); empty: it cannot be told (the ball,
+## the horizon in view) and nothing is left out by it
+func _vrect() -> Rect2:
+	if Globe.on:
+		return Rect2()
+	var vs := get_viewport().get_visible_rect().size
+	var r := Rect2()
+	for i in 4:
+		var c := Vector2(vs.x * (i % 2), vs.y * (i / 2))
+		var o := camera.project_ray_origin(c)
+		var n := camera.project_ray_normal(c)
+		if n.y > -1e-3:
+			return Rect2()
+		var p := o + n * (-o.y / n.y)
+		if i == 0:
+			r = Rect2(p.x, p.z, 0, 0)
+		else:
+			r = r.expand(Vector2(p.x, p.z))
+	return r.grow(camera.dist * .2)
 
 
 func _proj_n(n: Vector2i) -> Variant:
@@ -358,15 +498,19 @@ static func flow_km(F: Dictionary, a: Vector2i, b: Vector2i) -> Vector2:
 
 
 ## a name on the map's own label plate (TownLayer): dark, a faint border, Inter; at its left middle
-func _label(at: Vector2, t: String, fs: int, fnt: Font) -> void:
-	var tw := fnt.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 12.0
-	var th := float(fs) + 8.0
-	var r := Rect2(at - Vector2(0, th / 2.0), Vector2(tw, th))
-	draw_rect(r, PLATE)
-	draw_rect(r.grow(-.5), EDGE, false, 1.0)
+static func _label(ci: CanvasItem, at: Vector2, t: String, fs: int, fnt: Font, w: float = -1.0) -> void:
+	var r := _label_r(at, t, fs, fnt, w)
+	ci.draw_rect(r, PLATE)
+	ci.draw_rect(r.grow(-.5), EDGE, false, 1.0)
 	var asc := fnt.get_ascent(fs)
 	var desc := fnt.get_descent(fs)
-	draw_string(fnt, Vector2(r.position.x + 6.0, at.y + (asc - desc) / 2.0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color("#c9d4de"))
+	ci.draw_string(fnt, Vector2(r.position.x + 6.0, at.y + (asc - desc) / 2.0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color("#c9d4de"))
+
+
+static func _label_r(at: Vector2, t: String, fs: int, fnt: Font, w: float = -1.0) -> Rect2:
+	var tw := (w if w >= 0.0 else fnt.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x) + 12.0
+	var th := float(fs) + 8.0
+	return Rect2(at - Vector2(0, th / 2.0), Vector2(tw, th))
 
 
 static func ent(I: Dictionary, id: int) -> Dictionary:
