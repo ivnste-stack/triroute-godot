@@ -906,6 +906,9 @@ func _on_world(w: Dictionary) -> void:
 			if near.size() > 2:
 				map_ui.road_start(a, "gas")
 				map_ui.road_hover_at(InfRoads.ent_node(sm, near[2]))
+			if _args.has("infnet"):   # test: a network's layer, the tool off
+				map_ui.road_stop()
+				MapVis.set_inf_net(String(_args.infnet))
 			if _args.has("infcity"):   # test: the settlement's window
 				map_ui.road_stop()
 				map_ui.show_inf("city", int(ct.id))

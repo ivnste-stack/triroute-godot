@@ -8,6 +8,17 @@ static var hid := {}
 static var ver := 0
 ## the grid level the legend lights up (UI.lf of the HTML version): "sector", "quarter", "cell" or ""
 static var lf := ""
+## «Інфраструктура»: the network shown on the map ("" none): one at a time, a layer of the map (the HUD's
+## «Шар мапи»; laying a network switches to its own)
+static var inf_net := ""
+
+
+static func set_inf_net(k: String) -> void:
+	if k != inf_net:
+		inf_net = k
+		ver += 1
+
+
 ## what the game mode keeps off whatever the legend says («Держава»: the company's hubs and vehicles)
 static var off := {}
 
@@ -44,7 +55,7 @@ const LV_MAP := [["Хаби", "hub"], ["Кордони держав", "pol_b"], 
 	["Перекриті дороги", "jam"], ["Закриті кордони", "clb"], ["Негода", "wx"], ["Закриті порти", "clp"], ["Закрите небо", "sky"],
 	["Зона бандитів", "band"], ["Платні швидкісні", "toll"], ["Заборона для важкого", "hban"], ["Напад", "mark"], ["Автомагістралі й", "roads"], ["Автомагістралі", "r3"], ["Дороги", "r2"],
 	["Залізнична станція", "rails"], ["Залізниця", "rail"], ["Пропускний", "cp"], ["Заправки", "fuel"], ["Морський порт", "port"], ["Аеропорт", "air"],
-	["Ваші дороги", "own_road"], ["Ваші ЛЕП", "own_power"], ["Ваші водогони", "own_water"], ["Ваші газопроводи", "own_gas"], ["Ваші нафтопроводи", "own_oil"], ["Ваше оптоволокно", "own_net"], ["Ваші пасажирські маршрути", "own_pass"], ["Суходіл", "land"], ["Сектор", "lf:sector"], ["Квартал", "lf:quarter"], ["Клітинка", "lf:cell"], ["Столиці", "s_city"], ["Малі міста", "s_town"]]
+	["Ваші дороги", "own_road"], ["Суходіл", "land"], ["Сектор", "lf:sector"], ["Квартал", "lf:quarter"], ["Клітинка", "lf:cell"], ["Столиці", "s_city"], ["Малі міста", "s_town"]]
 
 
 static func key_of(text: String) -> String:

@@ -5,8 +5,7 @@
 // screen space, so moving the camera costs the CPU nothing; the pulses move by TIME.
 // Per instance: INSTANCE_CUSTOM = the ends (a.x, a.z, b.x, b.z) in world units; COLOR = (the network's index
 // in pal, code = own + 2 · slot + 32 · lines on the side + 512 · a is a hub + 1024 · b is, km of the flow at a, at b; < 0: nothing flows).
-// Two passes over the same instances: the dark casing under (casing = true), the colour over it, so the round
-// ends overlap into clean joins.
+// Round ends that overlap into clean joins; no casing.
 shader_type canvas_item;
 render_mode skip_vertex_transform;
 
@@ -15,9 +14,6 @@ uniform vec2 screen;
 uniform float w_own = 5.0;        // the player's line, px
 uniform float w_state = 3.2;      // a state's
 uniform float gap = 1.5;          // between the lines that share a side
-uniform bool casing = false;
-uniform float case_px = 1.0;      // the casing's width on each side
-uniform vec4 case_col : source_color = vec4(0.03, 0.08, 0.12, 0.9);
 uniform vec3 pal[8];
 uniform float period = 170.0;    // km between two pulses
 uniform float tail = 55.0;       // km of a pulse's fading tail
@@ -55,15 +51,13 @@ void vertex() {
 	float w = own ? w_own : w_state;
 	float pitch = w_own + gap;
 	float off = (slot - (n - 1.0) * 0.5) * pitch;
-	if (casing)
-		w += case_px * 2.0;
 	float ext = w * 0.5 + 1.0;
 	v_w = w;
 	v_u = COLOR.ba;
 	v_k = own ? 1.0 : 0.6;
 	int ci = int(COLOR.r + 0.5);
 	vec3 c = pal[clamp(ci, 0, 7)];
-	v_c = casing ? case_col.rgb : (own ? c : mix(c, vec3(0.42, 0.46, 0.5), 0.3) * 0.9);
+	v_c = own ? c : mix(c, vec3(0.42, 0.46, 0.5), 0.3) * 0.9;
 	const float EPS = 0.1;
 	vec2 s = vec2(-1e5);
 	v_p = vec2(0.0);
@@ -98,9 +92,7 @@ void fragment() {
 	float hw = v_w * 0.5;
 	float a = clamp(hw + 0.5 - d, 0.0, 1.0);
 	if (a <= 0.0) discard;
-	if (casing) {
-		COLOR = vec4(v_c, a * case_col.a);
-	} else {
+	{
 		vec3 rgb = v_c;
 		if (v_u.x >= 0.0) {
 			float km = mix(v_u.x, v_u.y, clamp(v_p.x / max(v_len, 1e-3), 0.0, 1.0));

@@ -2,17 +2,15 @@ class_name InfLines
 extends Node2D
 ## «Інфраструктура»: the networks' lines on the map (shaders/inf_flow.gdshader). One MultiMesh instance a side
 ## of the lattice and a network on it, built when the networks (or the legend's toggles, or the flows every
-## few days) change; the GPU projects and widens them, so the camera moving costs the CPU nothing. Drawn twice:
-## the dark casing, then the colour (round ends that overlap into clean joins). The networks that share a side
+## few days) change; the GPU projects and widens them, so the camera moving costs the CPU nothing. Round ends
+## that overlap into clean joins. The networks that share a side
 ## (by a town or an enterprise) run side by side.
 
 static var _shader: Shader
 static var _quad: ArrayMesh
 
 var _mm: MultiMesh
-var _case: MultiMeshInstance2D
 var _fill: MultiMeshInstance2D
-var _mc: ShaderMaterial
 var _mf: ShaderMaterial
 var _cam_key := ""
 
@@ -38,24 +36,16 @@ func _init() -> void:
 		pal.append(Vector3(c.r, c.g, c.b))
 	while pal.size() < 8:
 		pal.append(Vector3.ONE)
-	_mc = ShaderMaterial.new()
-	_mc.shader = _shader
-	_mc.set_shader_parameter("casing", true)
 	_mf = ShaderMaterial.new()
 	_mf.shader = _shader
-	for m in [_mc, _mf]:
-		m.set_shader_parameter("pal", pal)
-	_case = MultiMeshInstance2D.new()
-	_case.multimesh = _mm
-	_case.material = _mc
-	add_child(_case)
+	_mf.set_shader_parameter("pal", pal)
 	_fill = MultiMeshInstance2D.new()
 	_fill.multimesh = _mm
 	_fill.material = _mf
 	add_child(_fill)
 
 
-## sides: [node a, node b, [[kind, the player's], …]]; flow: kind → {node: km}; xz: node → its world point;
+## sides: [node a, node b, [[kind, the player's], …]]; flow: kind → InfLayer._flow's; xz: node → its world point;
 ## hubs: the nodes where networks share sides (towns, enterprises): the lines run side by side there and come
 ## together towards the other end
 func build(sides: Array, flow: Dictionary, xz: Callable, hubs: Dictionary) -> void:
@@ -78,12 +68,9 @@ func build(sides: Array, flow: Dictionary, xz: Callable, hubs: Dictionary) -> vo
 		var hb: bool = hubs.has(sd[1])
 		for s in m:
 			var kind: String = ks[s][0]
-			var D: Dictionary = flow.get(kind, {})
-			var da: float = float(D.get(sd[0], -1.0))
-			var db: float = float(D.get(sd[1], -1.0))
-			if da < 0 or db < 0:
-				da = -1.0
-				db = -1.0
+			var km := InfLayer.flow_km(flow.get(kind, {}), sd[0], sd[1])
+			var da := km.x
+			var db := km.y
 			var code := (1.0 if ks[s][1] else 0.0) + 2.0 * s + 32.0 * m
 			if m > 1 and ha != hb:
 				# side by side from the hub for most of the way, then together into the other end
@@ -125,7 +112,7 @@ func set_camera(camera: MapCamera, screen: Vector2, w_own: float) -> void:
 	if key == _cam_key:
 		return
 	_cam_key = key
-	for m in [_mc, _mf]:
+	for m in [_mf]:
 		m.set_shader_parameter("view_proj", vp)
 		m.set_shader_parameter("screen", screen)
 		m.set_shader_parameter("w_own", w_own)

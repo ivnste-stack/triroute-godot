@@ -20,10 +20,6 @@ const ORDER := ["road", "power", "water", "gas", "oil", "net", "pass"]
 const MOUNT := 2.5        # how much dearer it is in the mountains (at their highest)
 const SEA := 3.0          # a pipeline on the sea bottom: how much dearer
 const SEA_OK := {"oil": true, "gas": true}
-## the legend's lines → the kind (MapVis "own_<kind>")
-const LEG := {"road": "Ваші дороги", "power": "Ваші ЛЕП", "water": "Ваші водогони", "gas": "Ваші газопроводи",
-	"oil": "Ваші нафтопроводи", "net": "Ваше оптоволокно", "pass": "Ваші пасажирські маршрути"}
-
 
 static func of(sim: Variant) -> Dictionary:
 	return InfWorld.of(sim)

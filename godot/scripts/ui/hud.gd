@@ -67,6 +67,9 @@ var _pol_vals: Array = []
 var _pol_key := ""
 var _mode_cell: Control          # the map layers of the logistics modes
 var _mode_cell_pol: Control      # «Держава»: only the political and the routes
+var _mode_cell_inf: Control      # «Інфраструктура»: the political, the resources and a layer for each network
+var _inf_dd: Dropdown
+var _inf_base := "pol"           # the map's own layer under the network shown
 var _pol_on := false
 var _inf_on := false
 var _top_inf: Control            # «Інфраструктура»: the corporation's bar
@@ -253,6 +256,30 @@ func _inf_refresh() -> void:
 
 
 ## «Інфраструктура»: the three resources whose world price is furthest from the usual, all in the tooltip
+## a layer picked: a network (on the political map) or the map's own
+func _inf_layer(v: String) -> void:
+	if v.begins_with("net:"):
+		MapVis.set_inf_net(v.substr(4))
+		if _inf_base != "pol":
+			_inf_base = "pol"
+			mode_changed.emit("pol")
+		return
+	MapVis.set_inf_net("")
+	_inf_base = v
+	mode_changed.emit(v)
+
+
+## the picker shows the network switched on elsewhere (laying one)
+func _inf_layer_sync() -> void:
+	var want := ("net:" + MapVis.inf_net) if MapVis.inf_net != "" else _inf_base
+	if _inf_dd.value != want:
+		_inf_dd.value = want
+		_inf_dd._show_value()
+		if MapVis.inf_net != "" and _inf_base != "pol":
+			_inf_base = "pol"
+			mode_changed.emit("pol")
+
+
 func _inf_prices_refresh() -> void:
 	var I := InfWorld.of(session.sim)
 	var key := "%d" % (int(I.get("ver", 0)) / 30)
@@ -595,6 +622,18 @@ func _build_bar() -> void:
 	mp.visible = false
 	row.add_child(mp)
 	_mode_cell_pol = mp
+	# «Інфраструктура»: one network at a time, each its own layer (laying one switches to it)
+	var mi := PanelContainer.new()
+	mi.add_theme_stylebox_override("panel", _cell_box(true, Vector4(16, 7, 16, 7)))
+	mi.tooltip_text = "Шар мапи\nПолітична — держави, міста й підприємства без мереж. Природні ресурси — ліси, кам'яні породи й родючі ґрунти. Кожна мережа — окремий шар: яскраві лінії ваші, тьмяніші — державні, світло біжить від виробників до споживачів. Коли прокладаєте мережу, її шар вмикається сам."
+	var io := [["pol", "Політична", "mapIc"], ["res", "Природні ресурси", "tree"]]
+	for k in InfRoads.ORDER:
+		io.append(["net:" + k, InfRoads.KINDS[k][1], InfRoads.KINDS[k][4]])
+	_inf_dd = Dropdown.make(io, "pol", func(v): _inf_layer(String(v)), 30)
+	mi.add_child(Ui.vbox(4, [Ui.lbl("Шар мапи"), _inf_dd]))
+	mi.visible = false
+	row.add_child(mi)
+	_mode_cell_inf = mi
 	for c in [["date", "Дата", "1 день = 1 крок симуляції. Рейси рухаються щохвилини, економіка рахується щодня й щомісяця."],
 			["trips", "Рейси в дорозі", "Скільки рейсів вашої техніки зараз у дорозі."],
 			["fuel", "Пальне, барель", "Світова ціна барелю нафти. Від неї залежить вартість кожного рейсу. Стрибає при нафтових шоках, війнах і санкціях і поступово повертається до норми ≈ $80."],
@@ -709,6 +748,7 @@ func _process_t(delta: float) -> void:
 		if inf:
 			_inf_refresh()
 			_inf_prices_refresh()
+			_inf_layer_sync()
 		else:
 			_pol_refresh()
 			_prices_refresh()
@@ -817,7 +857,8 @@ func _pol_mode(on: bool) -> void:
 	_price_lbl.text = "Світові ціни щодо звичайних" if _inf_on else "Світові ціни за місяць"
 	_price_key = ""
 	_mode_cell.visible = not on
-	_mode_cell_pol.visible = on
+	_mode_cell_pol.visible = on and not _inf_on
+	_mode_cell_inf.visible = on and _inf_on
 	_price_cell.visible = on
 	for k in _cells:
 		var cell: Control = _cells[k].get_parent().get_parent()

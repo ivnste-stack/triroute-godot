@@ -1446,6 +1446,8 @@ var road_kind := "road"   # «Інфраструктура»: the network being 
 func road_start(n: Vector2i, kind: String = "") -> void:
 	if kind != "":
 		road_kind = kind
+	if InfWorld.on(sim):
+		MapVis.set_inf_net(road_kind)   # the layer of the network being laid, alone on the map
 	road_on = true
 	_road_at = n
 	_road_undo = []

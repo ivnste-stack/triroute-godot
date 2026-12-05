@@ -203,7 +203,7 @@ func _sides(I: Dictionary) -> Array:
 	_by_key = key
 	var by := {}
 	for kind in InfRoads.ORDER:
-		if not MapVis.vis("own_" + kind):
+		if kind != MapVis.inf_net:   # one network at a time: the map's layer (MapVis.inf_net)
 			continue
 		for own in [false, true]:
 			for k in (InfRoads.edges(I, kind) if own else InfRoads.sedges(I, kind)):
@@ -258,66 +258,101 @@ func _draft() -> void:
 
 
 var _fd_key := ""
-var _fd := {}
+var _fd := {}   # kind → {"d": node → km from its maker, "par": node → the node it is fed from, "use": the fed nodes}
 
 
-## how far along each network every node is from the nearest that makes what it carries (km): the pulses run
-## from the makers (the working enterprises; the towns for the passenger routes, whose people go to work)
-## outward. Again when the networks change and every few days (the makers start and stop)
+## where the light runs on the network of the layer: from those who make what it carries (the working
+## enterprises; the towns for the passenger routes, whose people go to work) along the shortest way to each
+## that uses it (the enterprises that take it in, the towns that need it; the jobs for the passengers), and
+## no further: it ends at whom it is for. The sides on no such way stay dark. Again when the networks change
+## and every few days (the makers start and stop)
 func _flow(I: Dictionary) -> Dictionary:
-	var key := "%d|%d|%d" % [int(I.get("rver", 0)), int(I.get("day", 0)) / 3, MapVis.ver]
+	var K := MapVis.inf_net
+	var key := "%d|%d|%s" % [int(I.get("rver", 0)), int(I.get("day", 0)) / 3, K]
 	if key == _fd_key:
 		return _fd
 	_fd_key = key
 	_fd = {}
+	if K == "":
+		return _fd
 	var sim: Variant = session.sim
 	var src := {}
-	for kind in InfRoads.ORDER:
-		src[kind] = {}
-	for ct in I.cities:
-		src["pass"][InfRoads.city_node(sim, ct)] = true
+	var dst := {}
+	if K == "pass":
+		for ct in I.cities:
+			src[InfRoads.city_node(sim, ct)] = true
+	else:
+		for ct in I.cities:
+			for r in InfData.NEED:
+				if InfSim.net_of(r) == K:
+					dst[InfRoads.city_node(sim, ct)] = true
+					break
 	for e in I.ents:
-		if e.st == "off" or float(e.get("f", 0.0)) < .02:
-			continue
 		var nd: Vector2i = InfRoads.city_node(sim, I.cities[int(e.city)]) if e.get("in", false) else InfRoads.ent_node(sim, e)
-		for r in InfData.FAC[e.k].out:
-			var k := InfSim.net_of(r)
-			if src.has(k):
-				src[k][nd] = true
-	var unit: float = PolProd.SQ / PolProd.RF * InfWorld.KM_U
-	for kind in InfRoads.ORDER:
-		if src[kind].is_empty():
+		if K == "pass":
+			if not e.get("in", false):
+				dst[nd] = true
 			continue
-		var adj := {}
-		for own in [true, false]:
-			for k in (InfRoads.edges(I, kind) if own else InfRoads.sedges(I, kind)):
-				var v: PackedStringArray = String(k).split(",")
-				var a := Vector2i(int(v[0]), int(v[1]))
-				var b := Vector2i(int(v[2]), int(v[3]))
-				if not adj.has(a):
-					adj[a] = []
-				if not adj.has(b):
-					adj[b] = []
-				adj[a].append(b)
-				adj[b].append(a)
-		var d := {}
-		var hp := []
-		for s in src[kind]:
-			if adj.has(s):
-				d[s] = 0.0
-				InfRoads._push(hp, [0.0, s])
-		while hp.size():
-			var top: Array = InfRoads._pop(hp)
-			var u: Vector2i = top[1]
-			if float(top[0]) > float(d[u]):
-				continue
-			for w in adj[u]:
-				var nd: float = float(d[u]) + Vector2(w - u).length() * unit
-				if nd < float(d.get(w, INF)):
-					d[w] = nd
-					InfRoads._push(hp, [nd, w])
-		_fd[kind] = d
+		if e.st != "off" and float(e.get("f", 0.0)) >= .02:
+			for r in InfData.FAC[e.k].out:
+				if InfSim.net_of(r) == K:
+					src[nd] = true
+		for r in InfData.ins(e.k, int(e.get("v", 0))):
+			if InfSim.net_of(r) == K:
+				dst[nd] = true
+	if src.is_empty():
+		return _fd
+	var unit: float = PolProd.SQ / PolProd.RF * InfWorld.KM_U
+	var adj := {}
+	for own in [true, false]:
+		for k in (InfRoads.edges(I, K) if own else InfRoads.sedges(I, K)):
+			var v: PackedStringArray = String(k).split(",")
+			var a := Vector2i(int(v[0]), int(v[1]))
+			var b := Vector2i(int(v[2]), int(v[3]))
+			if not adj.has(a):
+				adj[a] = []
+			if not adj.has(b):
+				adj[b] = []
+			adj[a].append(b)
+			adj[b].append(a)
+	var d := {}
+	var par := {}
+	var hp := []
+	for s in src:
+		if adj.has(s):
+			d[s] = 0.0
+			InfRoads._push(hp, [0.0, s])
+	while hp.size():
+		var top: Array = InfRoads._pop(hp)
+		var u: Vector2i = top[1]
+		if float(top[0]) > float(d[u]):
+			continue
+		for w in adj[u]:
+			var nd: float = float(d[u]) + Vector2(w - u).length() * unit
+			if nd < float(d.get(w, INF)):
+				d[w] = nd
+				par[w] = u
+				InfRoads._push(hp, [nd, w])
+	# the ways to the users, back along the tree to their makers
+	var use := {}
+	for c in dst:
+		var n: Variant = c
+		while par.has(n) and not use.has(n):
+			use[n] = true
+			n = par[n]
+	_fd[K] = {"d": d, "par": par, "use": use}
 	return _fd
+
+
+## km of the light at the two ends of a side, from the maker's end; (-1, -1): no light runs there
+static func flow_km(F: Dictionary, a: Vector2i, b: Vector2i) -> Vector2:
+	if F.is_empty():
+		return Vector2(-1, -1)
+	if F.use.has(b) and F.par[b] == a:
+		return Vector2(F.d[a], F.d[b])
+	if F.use.has(a) and F.par[a] == b:
+		return Vector2(F.d[a], F.d[b])
+	return Vector2(-1, -1)
 
 
 
