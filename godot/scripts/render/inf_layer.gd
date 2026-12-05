@@ -154,28 +154,42 @@ func _proj_n(n: Vector2i) -> Variant:
 	return _proj(c.x, c.y)
 
 
-## the player's roads: as the game's own roads, an amber line on a dark casing; the road being laid — the way
-## along the triangles' sides to where the pointer is (green: it can be laid), a ring at its end
+## the player's networks: the roads as the game's own (an amber line on a dark casing), the power lines thin and
+## light, the pipes and the fibre in their colours — side by side where they share a side of the lattice; the line
+## being laid — the way along the triangles' sides to where the pointer is (green: it can be laid), a ring at its end
+const OFF := {"road": 0, "power": 1, "water": -1, "gas": 2, "oil": -2, "net": 3}
+
+
 func _roads(I: Dictionary) -> void:
-	if not MapVis.vis("own_roads") and draft.is_empty():
-		return
 	var rw := clampf(30.0 / camera.dist, 2.0, 4.0)
 	var dark := Color(6 / 255.0, 12 / 255.0, 18 / 255.0, .7)
-	var amber := Color("#f4b453")
-	var segs := []
-	for k in (I.get("roads", {}) if MapVis.vis("own_roads") else {}):
-		var v: PackedStringArray = String(k).split(",")
-		var qa: Variant = _proj_n(Vector2i(int(v[0]), int(v[1])))
-		var qb: Variant = _proj_n(Vector2i(int(v[2]), int(v[3])))
-		if qa != null and qb != null:
-			segs.append([qa, qb])
-	for sg in segs:
-		draw_line(sg[0], sg[1], dark, rw + 2.5, true)
-	for sg in segs:
-		draw_line(sg[0], sg[1], amber, rw, true)
-	for sg in segs:   # round joints
-		draw_circle(sg[0], rw / 2.0, amber, true, -1.0, true)
-		draw_circle(sg[1], rw / 2.0, amber, true, -1.0, true)
+	var gap := clampf(24.0 / camera.dist, 2.0, 4.5)
+	for kind in InfRoads.ORDER:
+		if not MapVis.vis("own_" + kind):
+			continue
+		var col := Color(InfRoads.KINDS[kind][3])
+		var w: float = rw if kind == "road" else maxf(1.4, rw * (.45 if kind == "power" or kind == "net" else .7))
+		var segs := []
+		for k in InfRoads.edges(I, kind):
+			var v: PackedStringArray = String(k).split(",")
+			var qa: Variant = _proj_n(Vector2i(int(v[0]), int(v[1])))
+			var qb: Variant = _proj_n(Vector2i(int(v[2]), int(v[3])))
+			if qa == null or qb == null:
+				continue
+			var o: Vector2 = (qb - qa).orthogonal().normalized() * gap * float(OFF[kind])
+			segs.append([qa + o, qb + o])
+		var cas: Color = Color(.86, .88, .9, .75) if kind == "oil" else dark   # the black oil pipe on a light casing
+		for sg in segs:
+			draw_line(sg[0], sg[1], cas, w + 2.5, true)
+		for sg in segs:
+			if kind == "power" or kind == "net":   # a line on poles: dashes
+				draw_dashed_line(sg[0], sg[1], col, w, 6.0 if kind == "power" else 3.0, true, true)
+			else:
+				draw_line(sg[0], sg[1], col, w, true)
+		if kind != "power" and kind != "net":
+			for sg in segs:   # round joints
+				draw_circle(sg[0], w / 2.0, col, true, -1.0, true)
+				draw_circle(sg[1], w / 2.0, col, true, -1.0, true)
 	if draft_hover.size() > 1:
 		var pts := PackedVector2Array()
 		for n in draft_hover:

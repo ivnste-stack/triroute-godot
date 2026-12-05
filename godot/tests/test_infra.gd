@@ -42,19 +42,29 @@ func test_infra_world_runs() -> String:
 		sim.co_day_begin()
 	if out.any(func(e): return e.st != "off"):
 		return "an enterprise works out of town with no connection"
-	if I.cities.any(func(ct): return ct.st != "off"):
-		return "a settlement looks connected with no network"
+	if I.cities.any(func(ct): return ct.st == "off"):
+		return "a settlement is grey: a settlement always has its own economy"
 	var base := 0.0
+	var basic := 0.0
 	for ct in I.cities:
 		base += float(ct.sat.get("energy", 1.0)) / I.cities.size()
+		basic += float(ct.sat.get("base", 1.0)) / I.cities.size()
 	if base > .9:
 		return "the settlements keep their energy with no power stations connected (%d%%)" % roundi(base * 100)
-	# every enterprise linked to the nearest settlement, all the settlements of the world joined
-	for e in out:
-		e.link = InfWorld.near_city(I, e.x, e.z)
-	for ct in I.cities:
-		if int(ct.id) > 0:
-			I.links.append([0, int(ct.id)])
+	if basic < .45 or basic > .85:
+		return "with no networks the settlements should be provided middling, not %d%%" % roundi(basic * 100)
+	print("       no networks: energy %d%%, basic needs %d%%" % [roundi(base * 100), roundi(basic * 100)])
+	# every enterprise joined to the nearest settlement by every network, all the settlements of the world joined
+	for nk in InfSim.NETS:
+		if nk == "local":
+			continue
+		var L := []
+		for e in out:
+			L.append([InfWorld.near_city(I, e.x, e.z), InfSim.EN_ + int(e.id)])
+		for ct in I.cities:
+			if int(ct.id) > 0:
+				L.append([0, int(ct.id)])
+		I.lk[nk] = L
 	for d in 40:
 		sim.co_day_begin()
 	InfSim.month(sim)
@@ -82,7 +92,7 @@ func test_infra_road_connects() -> String:
 			continue
 		var ct: Dictionary = I.cities[int(e.city)]
 		var d := Vector2(e.x, e.z).distance_to(Vector2(ct.x, ct.z))
-		if d > .05 and d < bd:
+		if InfSim.net_of(InfData.FAC[e.k].out.keys()[0]) == "road" and d > .05 and d < bd:
 			bd = d
 			best = e
 	if best == null:
@@ -103,9 +113,35 @@ func test_infra_road_connects() -> String:
 		return "road refused: %s" % r.d
 	if e.st == "off" or int(e.g) < 0:
 		return "the enterprise is still off with a road to %s" % ct.name
-	if ct.st == "off":
-		return "the settlement is still grey with an enterprise on its road"
-	if absf(cash - float(sim.CO.cash) - float(ck[2])) > 1.0:
+	if InfSim.kof(e, "coal_e") != InfSim.kof(ct, "coal_e"):
+		return "the enterprise and the settlement are not in one road network"
+	# a power line from the settlement to a power station out of town: it switches on, a road does not do it
+	var pp: Variant = null
+	var pps: Array = I.ents.filter(func(x): return not x.get("in", false) and InfData.FAC[x.k].out.has("power"))
+	var dc := func(x): return Vector2(x.x - I.cities[int(x.city)].x, x.z - I.cities[int(x.city)].z).length()
+	pps.sort_custom(func(p1, p2): return dc.call(p1) < dc.call(p2))
+	var pa := a
+	for x in pps:
+		var c0 := InfRoads.city_node(sim, I.cities[int(x.city)])
+		var w := PolProd.way_to(sim, c0, InfRoads.ent_node(sim, x))
+		if w.size() > 1 and w[w.size() - 1] == InfRoads.ent_node(sim, x) and InfRoads.check(sim, w, "power")[3] == "":
+			pp = x
+			pa = c0
+			break
+	if pp == null:
+		return "no power station out of town a power line can reach"
+	if pp != null:
+		var pn := InfRoads.ent_node(sim, pp)
+		var pw := PolProd.way_to(sim, pa, pn)
+		InfRoads.act_run(sim, pw, "road")
+		if pp.st != "off":
+			return "a road switched on a power station: it needs a power line"
+		var pr := InfRoads.act_run(sim, pw, "power")
+		if pr.tone == "warn":
+			return "power line refused: %s" % pr.d
+		if pp.st == "off":
+			return "the power station is still off with a power line"
+	if pp == null and absf(cash - float(sim.CO.cash) - float(ck[2])) > 1.0:
 		return "the road cost %s, the cash went down by %s" % [ck[2], cash - float(sim.CO.cash)]
 	for d in 5:
 		sim.co_day_begin()
@@ -115,7 +151,11 @@ func test_infra_road_connects() -> String:
 	for i in range(ns.size() - 1, 0, -1):
 		var sc := InfRoads.step_cost(sim, ns[i - 1], ns[i])
 		InfRoads.act_unstep(sim, ns[i - 1], ns[i], float(sc[1]))
+	if pp != null:   # the road to the power station may pass by the enterprise: up with it too
+		var pw := PolProd.way_to(sim, pa, InfRoads.ent_node(sim, pp))
+		for i in range(pw.size() - 1, 0, -1):
+			InfRoads.act_unstep(sim, pw[i - 1], pw[i], 0.0, "road")
 	if e.st != "off":
 		return "the enterprise works with its road taken up"
-	print("       a road of %d km for %s: %s → %s works" % [roundi(float(ck[1])), Ui.usd(float(ck[2])), ct.name, InfData.FAC[e.k].n])
+	print("       a road of %d km for %s: %s → %s works; a power line to %s" % [roundi(float(ck[1])), Ui.usd(float(ck[2])), ct.name, InfData.FAC[e.k].n, InfData.FAC[pp.k].n if pp != null else "—"])
 	return ""

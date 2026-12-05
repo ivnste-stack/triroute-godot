@@ -1404,22 +1404,25 @@ func _rl() -> Control:
 
 
 func _r_has(a: Vector2i, b: Vector2i) -> bool:
-	return InfRoads.has_edge(InfWorld.of(sim), a, b) if InfWorld.on(sim) else PolProd.has_edge(sim, a, b)
+	return InfRoads.has_edge(InfWorld.of(sim), a, b, road_kind) if InfWorld.on(sim) else PolProd.has_edge(sim, a, b)
 
 
 ## [new steps, why not] of a run of nodes
 func _r_check(ns: Array) -> Array:
 	if InfWorld.on(sim):
-		var ck := InfRoads.check(sim, ns)
+		var ck := InfRoads.check(sim, ns, road_kind)
 		return [ck[0], ck[3], ck[1], ck[2]]
 	var c := PolProd.run_check(sim, ns)
 	return [c[0], c[2]]
 
 
 var _road_hc := ""   # what the way under the pointer would cost
+var road_kind := "road"   # «Інфраструктура»: the network being laid (InfRoads.KINDS)
 
 
-func road_start(n: Vector2i) -> void:
+func road_start(n: Vector2i, kind: String = "") -> void:
+	if kind != "":
+		road_kind = kind
 	road_on = true
 	_road_at = n
 	_road_undo = []
@@ -1434,17 +1437,39 @@ func road_start(n: Vector2i) -> void:
 			c.queue_free()
 	var lab := Ui.label("Наведи, куди вести дорогу, — клік прокладе її по сторонах трикутників; затисни й веди — піде за курсором.", 13)
 	var lab2 := Ui.label("Shift + клік — продовжити з іншої точки дороги, поселення чи родовища. Карту рухай правою кнопкою.", 12, Ui.FG2)
+	var ic := "road"
+	var kinds: Control = Control.new()
 	if InfWorld.on(sim):
-		lab2 = Ui.label("Дорога до міста вмикає підприємство; між містами — об'єднує їхні ринки. Shift + клік — продовжити з іншої точки дороги, міста чи підприємства.", 12, Ui.FG2)
+		var K: Array = InfRoads.KINDS[road_kind]
+		ic = K[4]
+		lab = Ui.label("%s: наведи, куди вести, — клік прокладе по сторонах трикутників; затисни й веди — піде за курсором." % K[0], 13)
+		lab2 = Ui.label("Несе %s. Лінія до міста вмикає підприємство; між містами — об'єднує їхні мережі. Shift + клік — продовжити з іншої точки лінії, міста чи підприємства." % K[5], 12, Ui.FG2)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 4)
+		for k in InfRoads.ORDER:
+			var kk: String = k
+			var b := W._btn(InfRoads.KINDS[k][1], "pri sm" if k == road_kind else "sm", InfRoads.KINDS[k][4], func(): _road_kind_set(kk))
+			b.tooltip_text = "%s — несе %s. %s за км на рівнині, у горах дорожче." % [InfRoads.KINDS[k][0], InfRoads.KINDS[k][5], Ui.usd(float(InfRoads.KINDS[k][2]))]
+			row.add_child(b)
+		kinds = row
 	_road_hc = ""
 	_road_lab = Ui.label("", 13, Ui.FG2)
 	var undo := W._btn("Скасувати", "sm", "undo", func(): road_undo())
 	var done := W._btn("Готово", "pri sm", "check", func(): road_stop())
-	_road_bar.add_child(Ui.margin(Ui.hbox(12, [Ui.icon("road", 16, Ui.ACCENT), Ui.vbox(2, [lab, lab2, _road_lab]), undo, done]), 14, 8))
+	_road_bar.add_child(Ui.margin(Ui.vbox(8, [Ui.hbox(12, [Ui.icon(ic, 16, Ui.ACCENT), Ui.vbox(2, [lab, lab2, _road_lab]), undo, done]), kinds]), 14, 8))
 	_road_note()
 	_road_bar.reset_size()
 	_road_bar.position = Vector2((get_viewport_rect().size.x - _road_bar.get_combined_minimum_size().x) / 2.0, 84)
 	_road_bar.visible = true
+
+
+## another kind of network to lay, from the same point
+func _road_kind_set(k: String) -> void:
+	var at := _road_at
+	var u := _road_undo
+	road_start(at, k)
+	_road_undo = u
+	_road_note()
 
 
 func _road_note() -> void:
@@ -1526,11 +1551,11 @@ func road_to(b: Vector2i) -> bool:
 			new_e.append([ns[i - 1], ns[i]])
 	if new_e.size():
 		var inf := InfWorld.on(sim)
-		var r: Dictionary = InfRoads.act_run(sim, ns) if inf else PolProd.act_run(sim, ns)
+		var r: Dictionary = InfRoads.act_run(sim, ns, road_kind) if inf else PolProd.act_run(sim, ns)
 		if r.tone == "warn":
 			acted.emit(r)
 			return false
-		_road_undo.append({"e": new_e, "w": float(r.get("cost" if inf else "wood", 0.0)), "at": _road_at})
+		_road_undo.append({"e": new_e, "w": float(r.get("cost" if inf else "wood", 0.0)), "at": _road_at, "k": road_kind})
 		if inf and r.t != "":
 			acted.emit(r)
 	_road_at = ns[ns.size() - 1]
@@ -1546,7 +1571,7 @@ func road_undo() -> void:
 	var u: Dictionary = _road_undo.pop_back()
 	for e in u.e:
 		if InfWorld.on(sim):
-			InfRoads.act_unstep(sim, e[0], e[1], float(u.w) / u.e.size())
+			InfRoads.act_unstep(sim, e[0], e[1], float(u.w) / u.e.size(), String(u.get("k", "road")))
 		else:
 			PolProd.act_unstep(sim, e[0], e[1], float(u.w) / u.e.size())
 	_road_at = u.at
@@ -1564,7 +1589,7 @@ func _road_can_start(n: Vector2i) -> bool:
 			return true
 		if I.ents.any(func(e): return not e.get("in", false) and InfRoads.ent_node(sim, e) == n):
 			return true
-		return InfRoads.on_road(I, sim, n)
+		return InfRoads.on_net(I, sim, n, road_kind)
 	var P := PolProd.of(sim)
 	if P.towns.any(func(t): return PolProd.town_rnode(t) == n):
 		return true
@@ -1587,7 +1612,7 @@ func _road_press(mp: Vector2, shift: bool = false) -> void:
 			_rl().draft = [b]
 			_rl().draft_hover = []
 		else:
-			acted.emit({"tone": "warn", "t": "Звідси дорогу не продовжити", "d": "Shift + клік — на дорозі, місті чи підприємстві" if InfWorld.on(sim) else "Shift + клік — на дорозі, поселенні або родовищі"})
+			acted.emit({"tone": "warn", "t": "Звідси дорогу не продовжити", "d": "Shift + клік — на лінії цієї мережі, місті чи підприємстві" if InfWorld.on(sim) else "Shift + клік — на дорозі, поселенні або родовищі"})
 		return
 	_road_stroke = [_road_at]
 	if road_to(b):

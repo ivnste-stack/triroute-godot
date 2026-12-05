@@ -30,6 +30,27 @@ const KM_DAY := 700.0     # the public logistics: km a day by land
 const SEA_DAY := 900.0    # km a day by sea
 const T_LAND := .04       # $ a tonne-km by land
 const T_SEA := .012       # $ a tonne-km by sea
+## the player's networks and what each carries: electricity the power lines, water the water mains, gas and crude
+## oil their pipelines, the internet the fibre; every other good the roads. Heat and sewage stay in their town.
+const NETS := ["road", "power", "water", "gas", "oil", "net", "local"]
+const NET_OF := {"power": "power", "water_t": "water", "water_p": "water", "gas": "gas", "oil": "oil", "internet": "net",
+	"heat": "local", "sewage": "local"}
+const KM_ := 1000000      # a group's key: its network's number × KM_ + its root (a settlement's id, or EN_ + an enterprise's)
+const EN_ := 500000
+## what a settlement gets with no network of the player's: its old networks and the trade it has give it about this
+## share of what it needs (and its factories of what they need)
+const BASE := .6
+## an enterprise out of town with no power line or water main: its own diesel generator, its own well
+const AUTO := {"power": .5, "water_t": .5, "water_p": .5}
+
+
+static func net_of(r: String) -> String:
+	return NET_OF.get(r, "road")
+
+
+## the group a settlement or an enterprise trades a resource in (-1: no network carries it there)
+static func kof(o: Dictionary, r: String) -> int:
+	return int(o.get("gk", {}).get(net_of(r), -1))
 
 
 static func of(sim: Variant) -> Dictionary:
@@ -73,8 +94,8 @@ static func prime(sim: Variant) -> void:
 	I.cfl = {}
 	I.cfl_s = {}
 	I.cpool = {}
-	if not I.has("links"):
-		I.links = []   # [settlement, settlement]: joined by the player's networks
+	if not I.has("lk"):
+		I.lk = {}   # a network → [[a, b], …]: what it joins (a settlement's id, or EN_ + an enterprise's)
 	for c in n:
 		I.cfl[c] = {}
 		I.cfl_s[c] = {}
@@ -83,8 +104,6 @@ static func prime(sim: Variant) -> void:
 		var F: Dictionary = InfData.FAC[e.k]
 		e.load = 1.0
 		e.zero = 0
-		if not e.has("link"):
-			e.link = -1   # out of town: the settlement it is linked to
 		var ins := InfData.ins(e.k, int(e.v))
 		for r in ins:
 			e.inp[r] = float(ins[r]) * float(e.cap) * BUF
@@ -116,29 +135,53 @@ static func prime(sim: Variant) -> void:
 
 
 # ====================================================================== the networks
-## each settlement's group (its key: the first settlement of what the player's networks join), each
-## enterprise's: its settlement's inside a town; out of town the group of the settlement it is linked to,
-## -1 with no link — then it works for nobody
+## each settlement's and enterprise's group in every network (gk: a network → its key): a settlement alone is
+## a group of its own in each; what a network of the player's joins is one. An enterprise inside a town is in its
+## town's; out of town it is in no group of a network that does not reach it (-1). It works (g 0) once the
+## network of its main good reaches it, else it is off (g -1).
 static func groups(I: Dictionary) -> void:
-	var par := {}
-	for ct in I.cities:
-		par[int(ct.id)] = int(ct.id)
-	for l in I.get("links", []):
-		var a := _root(par, int(l[0]))
-		var b := _root(par, int(l[1]))
-		if a != b:
-			par[maxi(a, b)] = mini(a, b)
 	var ks := {}
-	for ct in I.cities:
-		ct.g = _root(par, int(ct.id))
-		ks[int(ct.g)] = true
+	I.ckeys = {}
+	I.kc = {}
+	for ni in NETS.size():
+		var nk: String = NETS[ni]
+		var par := {}
+		for ct in I.cities:
+			par[int(ct.id)] = int(ct.id)
+		for l in I.get("lk", {}).get(nk, []):
+			for x in l:
+				if not par.has(int(x)):
+					par[int(x)] = int(x)
+			var a := _root(par, int(l[0]))
+			var b := _root(par, int(l[1]))
+			if a != b:
+				par[maxi(a, b)] = mini(a, b)
+		for ct in I.cities:
+			if not ct.has("gk"):
+				ct.gk = {}
+			var k: int = (ni + 1) * KM_ + _root(par, int(ct.id))
+			ct.gk[nk] = k
+			ks[k] = true
+			I.ckeys[k] = true
+			I.kc[k] = int(ct.cid)
+		for e in I.ents:
+			if not e.has("gk"):
+				e.gk = {}
+			if e.get("in", false):
+				e.gk[nk] = int(I.cities[int(e.city)].gk[nk])
+				continue
+			var n: int = EN_ + int(e.id)
+			var k := -1
+			if par.has(n):
+				k = (ni + 1) * KM_ + _root(par, n)
+				ks[k] = true
+				if not I.kc.has(k):
+					I.kc[k] = int(e.cid)
+			e.gk[nk] = k
 	for e in I.ents:
-		if e.get("in", false):
-			e.g = int(I.cities[int(e.city)].g)
-		elif int(e.get("link", -1)) >= 0:
-			e.g = int(I.cities[int(e.link)].g)
-		else:
-			e.g = -1
+		var r0: String = InfData.FAC[e.k].out.keys()[0]
+		e.g = 0 if kof(e, r0) >= 0 else -1
+		e.miss = "" if int(e.g) >= 0 else net_of(r0)
 	I.keys = ks.keys()
 	for k in I.keys:
 		for d in ["m", "fl", "fl_s", "pool", "fleet"]:
@@ -222,36 +265,42 @@ static func _nat_f(I: Dictionary, e: Dictionary, F: Dictionary) -> float:
 static func _demand(sim: Variant, I: Dictionary) -> Dictionary:
 	var D := {}
 	for k in I.keys:
-		D[k] = {"power": 0.0, "heat": 0.0, "water_t": 0.0, "water_p": 0.0, "internet": 0.0, "wk": 0.0, "pop": 0.0}
+		D[k] = {"power": 0.0, "heat": 0.0, "water_t": 0.0, "water_p": 0.0, "internet": 0.0}
+	var WK := {}   # a country: [the workers its enterprises want, its people]
+	for c in sim.states.size():
+		WK[c] = [0.0, 0.0]
 	for e in I.ents:
 		var F: Dictionary = InfData.FAC[e.k]
-		var k: int = int(e.g)
-		if k < 0:
+		if int(e.g) < 0:
 			_off(e)
 			continue
 		e.load = _load(I, e, F)
 		var y: float = float(e.cap) * float(e.load) / 1000.0
 		if not F.out.has("power"):
-			D[k]["power"] += float(F.get("pw", 0.0)) * y
-		D[k]["water_t"] += float(F.get("wt", 0.0)) * y
-		D[k]["water_p"] += float(F.get("wp", 0.0)) * y
-		D[k].wk += float(F.get("wk", 0.0)) * y
+			_dem(D, kof(e, "power"), "power", float(F.get("pw", 0.0)) * y)
+		_dem(D, kof(e, "water_t"), "water_t", float(F.get("wt", 0.0)) * y)
+		_dem(D, kof(e, "water_p"), "water_p", float(F.get("wp", 0.0)) * y)
+		WK[int(e.cid)][0] += float(F.get("wk", 0.0)) * y
 		if F.get("tc", 0):
-			D[k]["internet"] += float(F.get("wk", 0.0)) * y * NET_WK
+			_dem(D, kof(e, "internet"), "internet", float(F.get("wk", 0.0)) * y * NET_WK)
 	for ct in I.cities:
 		var c: int = int(ct.cid)
-		var k: int = int(ct.g)
 		if not ct.has("nd") or int(ct.get("nd_m", -1)) != int(I.day) / 30:   # the needs change with the people: once a month
 			ct.nd = InfWorld.city_need(sim, ct)
 			ct.nd_m = int(I.day) / 30
 		var nd: Dictionary = ct.nd
 		for r in FLOWS:
 			if nd.has(r):
-				D[k][r] += float(nd[r]) * (float(I.nat[c].heat) if r == "heat" else 1.0)
-		D[k].pop += float(ct.pop)
-	for k in I.keys:
-		I.wk_r[k] = clampf(D[k].pop * 1e6 * WORK / maxf(1.0, D[k].wk), 0.0, 1.0)
+				_dem(D, kof(ct, r), r, float(nd[r]) * (float(I.nat[c].heat) if r == "heat" else 1.0))
+		WK[c][1] += float(ct.pop)
+	for c in WK:
+		I.wk_r[c] = clampf(float(WK[c][1]) * 1e6 * WORK / maxf(1.0, float(WK[c][0])), 0.0, 1.0)
 	return D
+
+
+static func _dem(D: Dictionary, k: int, r: String, a: float) -> void:
+	if k >= 0 and a > 0:
+		D[k][r] += a
 
 
 ## how hard a plant runs: no more than its goods can be sold (a stock of weeks of what is used slows it)
@@ -259,7 +308,9 @@ static func _load(I: Dictionary, e: Dictionary, F: Dictionary) -> float:
 	var r: String = F.out.keys()[0]
 	if is_flow(r):
 		return 1.0
-	var k: int = int(e.g)
+	var k: int = kof(e, r)
+	if k < 0:
+		return 1.0
 	var fl: Array = kflow(I, k, r)
 	var use: float = float(fl[1])
 	var st: float = float(I.m[k].get(r, 0.0))
@@ -284,7 +335,7 @@ static func _power(sim: Variant, I: Dictionary, D: Dictionary) -> void:
 		var F: Dictionary = InfData.FAC[e.k]
 		if not F.out.has("power") or int(e.g) < 0:
 			continue
-		var k: int = int(e.g)
+		var k: int = kof(e, "power")
 		var R := _ratios(I, e, F, 1.0)
 		var av: float = float(e.cap) * float(R[0])
 		e.lim = R[1]
@@ -312,19 +363,18 @@ static func _water(sim: Variant, I: Dictionary, D: Dictionary) -> void:
 		by[k] = {"water_t": [], "treatment": [], "heat": [], "internet": [], "chp_heat": 0.0}
 	for e in I.ents:
 		var F: Dictionary = InfData.FAC[e.k]
-		var k: int = int(e.g)
-		if k < 0:
+		if int(e.g) < 0:
 			continue
 		if e.k == "chp":
-			by[k].chp_heat += float(e.cap) * float(e.f) * 1.3
+			by[kof(e, "heat")].chp_heat += float(e.cap) * float(e.f) * 1.3
 		elif F.out.has("water_t"):
-			by[k].water_t.append(e)
+			by[kof(e, "water_t")].water_t.append(e)
 		elif e.k == "treatment":
-			by[k].treatment.append(e)
+			by[kof(e, "water_p")].treatment.append(e)
 		elif F.out.has("heat"):
-			by[k].heat.append(e)
+			by[kof(e, "heat")].heat.append(e)
 		elif F.out.has("internet"):
-			by[k].internet.append(e)
+			by[kof(e, "internet")].internet.append(e)
 	for k in I.keys:
 		var B: Dictionary = by[k]
 		# the drinking water first decides how much raw water the treatment takes
@@ -399,11 +449,13 @@ static func _water(sim: Variant, I: Dictionary, D: Dictionary) -> void:
 
 
 ## the share of what a group's settlements and plants want of a utility that they get today (none for no group)
+## (with no network: an enterprise's own generator and well; a settlement's group: never under its old networks')
 static func kratio(I: Dictionary, k: int, r: String) -> float:
 	if k < 0:
-		return 0.0
+		return float(AUTO.get(r, 0.0))
 	var p: Array = I.pool.get(k, {}).get(r, [1.0, 1.0, 0.0])
-	return clampf(float(p[0]) / float(p[1]), 0.0, 1.0) if float(p[1]) > 0 else 1.0
+	var q: float = clampf(float(p[0]) / float(p[1]), 0.0, 1.0) if float(p[1]) > 0 else 1.0
+	return maxf(q, BASE) if I.get("ckeys", {}).has(k) else q
 
 
 ## the same for a country: all its groups together
@@ -416,7 +468,6 @@ static func ratio(I: Dictionary, c: int, r: String) -> float:
 ## [the cycles it can run as a share of its capacity, what limits it] — its inputs (but those in skip),
 ## the utilities, the workers, the equipment, the internet and the nature
 static func _ratios(I: Dictionary, e: Dictionary, F: Dictionary, load: float, skip: Array = []) -> Array:
-	var k: int = int(e.g)
 	var f := 1.0
 	var lim := ""
 	var ins := InfData.ins(e.k, int(e.v))
@@ -429,21 +480,21 @@ static func _ratios(I: Dictionary, e: Dictionary, F: Dictionary, load: float, sk
 			f = q
 			lim = "raw:" + r
 	if float(F.get("pw", 0.0)) > 0:
-		var q := kratio(I, k, "power")
+		var q := kratio(I, kof(e, "power"), "power")
 		if q < f:
 			f = q
 			lim = "pw"
 	if float(F.get("wt", 0.0)) > 0 and not F.out.has("power"):
-		var q := kratio(I, k, "water_t")
+		var q := kratio(I, kof(e, "water_t"), "water_t")
 		if q < f:
 			f = q
 			lim = "wt"
 	if float(F.get("wp", 0.0)) > 0:
-		var q := kratio(I, k, "water_p")
+		var q := kratio(I, kof(e, "water_p"), "water_p")
 		if q < f:
 			f = q
 			lim = "wt"
-	var wk: float = float(I.wk_r.get(k, 1.0))
+	var wk: float = float(I.wk_r.get(int(e.cid), 1.0))
 	if wk < f:
 		f = wk
 		lim = "wk"
@@ -451,7 +502,7 @@ static func _ratios(I: Dictionary, e: Dictionary, F: Dictionary, load: float, sk
 	if float(e.eq) < .9 and lim == "":
 		lim = "mc"
 	if F.get("tc", 0):
-		var q := kratio(I, k, "internet")
+		var q := kratio(I, kof(e, "internet"), "internet")
 		f *= .7 + .3 * q
 		if q < .7 and lim == "":
 			lim = "tc"
@@ -462,14 +513,16 @@ static func _ratios(I: Dictionary, e: Dictionary, F: Dictionary, load: float, sk
 ## the enterprise runs y cycles today: its inputs used from its store, its goods to its group's market
 ## (to_m false: a utility's output is counted by its step)
 static func _run(I: Dictionary, e: Dictionary, F: Dictionary, y: float, to_m: bool = true) -> void:
-	var k: int = int(e.g)
 	var ins := InfData.ins(e.k, int(e.v))
 	for r in ins:
 		var u: float = minf(float(e.inp.get(r, 0.0)), float(ins[r]) * y)
 		e.inp[r] = float(e.inp.get(r, 0.0)) - u
-		_fl(I, k, r, 0.0, u)
+		_fl(I, kof(e, r), r, 0.0, u)
 	if to_m:
 		for r in F.out:
+			var k := kof(e, r)
+			if k < 0:
+				continue   # no network takes it away
 			var o: float = float(F.out[r]) * y
 			I.m[k][r] = float(I.m[k].get(r, 0.0)) + o
 			_fl(I, k, r, o, 0.0)
@@ -480,7 +533,7 @@ static func _run(I: Dictionary, e: Dictionary, F: Dictionary, y: float, to_m: bo
 	if mc > 0:
 		var got: float = minf(float(e.inp.get("machinery", 0.0)), mc)
 		e.inp["machinery"] = float(e.inp.get("machinery", 0.0)) - got
-		_fl(I, k, "machinery", 0.0, got)
+		_fl(I, kof(e, "machinery"), "machinery", 0.0, got)
 		var q: float = got / mc
 		e.eq = clampf(float(e.eq) + (.0012 * q - .0015 * (1.0 - q)) * (y / float(e.cap)), .3, 1.0)
 
@@ -498,6 +551,8 @@ static func _state(e: Dictionary, f: float, want: float) -> void:
 
 
 static func _fl(I: Dictionary, k: int, r: String, made: float, used: float) -> void:
+	if k < 0:
+		return
 	var a: Array = I.fl[k].get(r, [0.0, 0.0, 0.0, 0.0])
 	a[0] += made
 	a[1] += used
@@ -505,7 +560,8 @@ static func _fl(I: Dictionary, k: int, r: String, made: float, used: float) -> v
 
 
 # ---------------------------------------------------------------------- 5. cargo
-## the group's market gives out what it has: to the plants' stores, the settlements' shops, the fleets
+## the group's market gives out what it has: to the plants' stores, the settlements' shops, the fleets. In a
+## settlement's group what the market lacks its old trade brings, up to BASE of a day's need
 static func _cargo(sim: Variant, I: Dictionary) -> void:
 	var W := {}
 	var tot := {}
@@ -513,8 +569,7 @@ static func _cargo(sim: Variant, I: Dictionary) -> void:
 		W[k] = {}
 		tot[k] = {}
 	for e in I.ents:
-		var k: int = int(e.g)
-		if k < 0:
+		if int(e.g) < 0:
 			continue
 		var F: Dictionary = InfData.FAC[e.k]
 		var ins := InfData.ins(e.k, int(e.v))
@@ -524,41 +579,47 @@ static func _cargo(sim: Variant, I: Dictionary) -> void:
 				continue
 			var w: float = float(ins[r]) * y * BUF - float(e.inp.get(r, 0.0))
 			if w > 0:
-				_want(W, tot, k, r, e.inp, w)
+				_want(W, tot, kof(e, r), r, e.inp, w, float(ins[r]) * y)
 		var mc: float = float(F.get("mc", 0.0)) * y / 1000.0 * BUF * 2.0 - float(e.inp.get("machinery", 0.0))
 		if mc > 0:
-			_want(W, tot, k, "machinery", e.inp, mc)
+			_want(W, tot, kof(e, "machinery"), "machinery", e.inp, mc, float(F.get("mc", 0.0)) * y / 1000.0)
 	var pop := {}
 	for ct in I.cities:
-		var k: int = int(ct.g)
 		var nd: Dictionary = ct.nd
-		pop[k] = float(pop.get(k, 0.0)) + float(ct.pop)
+		var kr := kof(ct, "vehicles")
+		pop[kr] = float(pop.get(kr, 0.0)) + float(ct.pop)
 		for r in nd:
 			if is_flow(r):
 				continue
 			var w: float = float(nd[r]) * C_BUF - float(ct.store.get(r, 0.0))
 			if w > 0:
-				_want(W, tot, k, r, ct.store, w)
+				_want(W, tot, kof(ct, r), r, ct.store, w, float(nd[r]))
 	for k in pop:   # the group's own lorries, buses and trains: new vehicles for the worn ones
 		var w: float = InfWorld.FLEET * float(pop[k]) * C_BUF - float(I.fleet[k].get("vehicles", 0.0))
 		if w > 0:
-			_want(W, tot, k, "vehicles", I.fleet[k], w)
+			_want(W, tot, k, "vehicles", I.fleet[k], w, InfWorld.FLEET * float(pop[k]))
+	var ck: Dictionary = I.get("ckeys", {})
 	for k in I.keys:
 		for r in W[k]:
-			var have: float = float(I.m[k].get(r, 0.0))
+			var have: float = maxf(0.0, float(I.m[k].get(r, 0.0)))
 			var t: float = float(tot[k][r])
-			if have <= 0 or t <= 0:
+			if t <= 0:
 				continue
 			var q: float = minf(1.0, have / t)
 			for w in W[k][r]:
-				w[0][r] = float(w[0].get(r, 0.0)) + float(w[1]) * q
+				var got: float = float(w[1]) * q
+				if ck.has(k):   # the old trade and the town's own small works: up to BASE of a day's need
+					got += clampf(BASE * float(w[2]) - got, 0.0, float(w[1]) - got)
+				w[0][r] = float(w[0].get(r, 0.0)) + got
 			I.m[k][r] = have - t * q
 
 
-static func _want(W: Dictionary, tot: Dictionary, k: int, r: String, store: Dictionary, a: float) -> void:
+static func _want(W: Dictionary, tot: Dictionary, k: int, r: String, store: Dictionary, a: float, day: float) -> void:
+	if k < 0:
+		return
 	if not W[k].has(r):
 		W[k][r] = []
-	W[k][r].append([store, a])
+	W[k][r].append([store, a, day])
 	tot[k][r] = float(tot[k].get(r, 0.0)) + a
 
 
@@ -580,25 +641,24 @@ static func _produce(sim: Variant, I: Dictionary) -> void:
 # ---------------------------------------------------------------------- 7. the people
 static func _consume(sim: Variant, I: Dictionary) -> void:
 	# yesterday's waste and sewage nobody took: to the landfill and the rivers
-	var left := {}
+	var left := {}   # a group: [the waste, the sewage nobody took, its people]
 	for k in I.keys:
 		left[k] = [float(I.m[k].get("waste", 0.0)), float(I.m[k].get("sewage", 0.0)), 0.0]
 		I.m[k]["waste"] = 0.0
 		I.m[k]["sewage"] = 0.0
 	for ct in I.cities:
 		var c: int = int(ct.cid)
-		var k: int = int(ct.g)
 		var nd: Dictionary = ct.nd
 		var got := {}
 		for r in nd:
 			var need: float = float(nd[r]) * (float(I.nat[c].heat) if r == "heat" else 1.0)
 			if is_flow(r):
-				got[r] = kratio(I, k, r)
+				got[r] = kratio(I, kof(ct, r), r)
 			else:
 				var t: float = minf(float(ct.store.get(r, 0.0)), need)
 				ct.store[r] = float(ct.store.get(r, 0.0)) - t
 				got[r] = t / need if need > 0 else 1.0
-				_fl(I, k, r, 0.0, t)
+				_fl(I, kof(ct, r), r, 0.0, t)
 		# the needs by their groups (the table of deficits): the worst of a group is the group's
 		var grp := {}
 		for r in got:
@@ -607,13 +667,16 @@ static func _consume(sim: Variant, I: Dictionary) -> void:
 				continue   # a need this settlement only develops by: not a basic one yet
 			grp[g] = minf(float(grp.get(g, 1.0)), float(got[r]))
 		for g in grp:
-			ct.sat[g] = float(ct.sat.get(g, 1.0)) * .9 + float(grp[g]) * .1
+			ct.sat[g] = float(ct.sat[g]) * .9 + float(grp[g]) * .1 if ct.sat.has(g) else float(grp[g])
 		ct.got = got
 		for r in InfData.OUT_CITY:
 			var o: float = float(InfData.OUT_CITY[r]) * float(ct.pop)
+			var k := kof(ct, r)
 			I.m[k][r] = float(I.m[k].get(r, 0.0)) + o
 			_fl(I, k, r, o, 0.0)
-		left[k][2] += float(ct.pop)
+		left[kof(ct, "waste")][2] += float(ct.pop)
+		if kof(ct, "sewage") != kof(ct, "waste"):
+			left[kof(ct, "sewage")][2] += float(ct.pop)
 	# the groups' own fleets of lorries, buses and trains wear out: new vehicles replace them
 	for k in I.keys:
 		var fl_: Dictionary = I.fleet[k]
@@ -621,11 +684,10 @@ static func _consume(sim: Variant, I: Dictionary) -> void:
 		fl_["vehicles"] = float(fl_.get("vehicles", 0.0)) - v
 		_fl(I, k, "vehicles", 0.0, v)
 	var inside := _inside(I)
-	var net := _net(I)
 	for ct in I.cities:
-		var L: Array = left[int(ct.g)]
-		var base: float = (float(InfData.OUT_CITY.waste) + float(InfData.OUT_CITY.sewage) * 5.0) * float(L[2])
-		var dirt: float = (float(L[0]) + float(L[1]) * 5.0) / maxf(1.0, base)
+		var Lw: Array = left[kof(ct, "waste")]
+		var Ls: Array = left[kof(ct, "sewage")]
+		var dirt: float = float(Lw[0]) / maxf(1.0, float(InfData.OUT_CITY.waste) * float(Lw[2])) * .5 + float(Ls[1]) / maxf(1.0, float(InfData.OUT_CITY.sewage) * float(Ls[2])) * .5
 		ct.pol = clampf(float(ct.pol) * .99 + dirt * .01, 0.0, 1.0)
 		ct.sat["waste"] = 1.0 - float(ct.pol)
 		ct.health = clampf(float(ct.health) * .98 + float(ct.sat.get("health", 1.0)) * (1.0 - float(ct.pol) * .3) * .02, 0.0, 1.0)
@@ -636,18 +698,7 @@ static func _consume(sim: Variant, I: Dictionary) -> void:
 				life += float(ct.sat[g])
 				n += 1
 		ct.life = life / maxi(1, n)
-		ct.st = _city_state(ct, inside.get(int(ct.id), [0, 0, 0])) if net.has(int(ct.g)) else "off"   # grey: no network of the player's yet
-
-
-## the groups the player's networks reach: more than one settlement, or an enterprise linked
-static func _net(I: Dictionary) -> Dictionary:
-	var net := {}
-	for l in I.get("links", []):
-		net[int(I.cities[int(l[0])].g)] = true
-	for e in I.ents:
-		if not e.get("in", false) and int(e.g) >= 0:
-			net[int(e.g)] = true
-	return net
+		ct.st = _city_state(ct, inside.get(int(ct.id), [0, 0, 0]))
 
 
 static func _inside(I: Dictionary) -> Dictionary:
@@ -664,29 +715,34 @@ static func _inside(I: Dictionary) -> Dictionary:
 	return inside
 
 
-## the player's networks changed (a road laid or taken up): the groups again, their stores joined, and the states
-## at once — what a road reaches starts work, what it no longer reaches stops
+## the player's networks changed (a line laid or taken up): the groups again, the stores of the groups joined
+## put together, and the states at once — what a network reaches starts work, what it no longer reaches stops
 static func refresh(I: Dictionary) -> void:
 	if not I.has("m"):
 		return
-	var was := {}
-	for ct in I.cities:
-		was[int(ct.id)] = int(ct.get("g", ct.id))
+	var was := []
+	for o in I.cities + I.ents:
+		was.append(o.get("gk", {}).duplicate())
 	groups(I)
-	# the stores of the groups a road joined go to the joined group
 	var to := {}
-	for ct in I.cities:
-		var o: int = was[int(ct.id)]
-		if o != int(ct.g) and not to.has(o) and not I.keys.has(o):
-			to[o] = int(ct.g)
-	for o in to:
+	var i := 0
+	for o in I.cities + I.ents:
+		for nk in was[i]:
+			var a: int = int(was[i][nk])
+			var b: int = int(o.gk.get(nk, -1))
+			if a >= 0 and b >= 0 and a != b and not I.keys.has(a) and not to.has(a):
+				to[a] = b
+		i += 1
+	for a in to:
 		for d in ["m", "fleet"]:
-			if I[d].has(o):
-				var dst: Dictionary = I[d][to[o]]
-				for r in I[d][o]:
-					dst[r] = float(dst.get(r, 0.0)) + float(I[d][o][r])
-		for d in ["m", "fl", "fl_s", "pool", "fleet"]:
-			I[d].erase(o)
+			if I[d].has(a):
+				var dst: Dictionary = I[d][to[a]]
+				for r in I[d][a]:
+					dst[r] = float(dst.get(r, 0.0)) + float(I[d][a][r])
+	for d in ["m", "fl", "fl_s", "pool", "fleet"]:
+		for k in I[d].keys():
+			if not I.keys.has(k):
+				I[d].erase(k)
 	for e in I.ents:
 		if int(e.g) < 0:
 			if e.st != "off":
@@ -695,10 +751,9 @@ static func refresh(I: Dictionary) -> void:
 			e.st = "ok"
 			e.lim = ""
 			e.load = 1.0
-	var net := _net(I)
 	var inside := _inside(I)
 	for ct in I.cities:
-		ct.st = _city_state(ct, inside.get(int(ct.id), [0, 0, 0])) if net.has(int(ct.g)) else "off"
+		ct.st = _city_state(ct, inside.get(int(ct.id), [0, 0, 0]))
 
 
 ## a settlement's state on the map, by its economy: how its basic needs are met and how its enterprises work
@@ -726,7 +781,7 @@ static func _finance(sim: Variant, I: Dictionary) -> void:
 		val[c] = 0.0
 		I.cpool[c] = {}
 	for k in I.keys:
-		var c: int = int(I.cities[k].cid)
+		var c: int = int(I.kc.get(k, 0))
 		for r in I.fl[k]:
 			var a: Array = I.fl[k][r]
 			val[c] += float(a[0]) * float(I.price.get(r, 0.0))
@@ -848,7 +903,6 @@ static func news(sim: Variant, kind: String, text: String, cid: int = -1) -> voi
 static func needs(sim: Variant, e: Dictionary) -> Array:
 	var I := of(sim)
 	var F: Dictionary = InfData.FAC[e.k]
-	var k: int = int(e.get("g", -1))
 	var out := []
 	var ins := InfData.ins(e.k, int(e.v))
 	var raw := 1.0
@@ -859,16 +913,16 @@ static func needs(sim: Variant, e: Dictionary) -> Array:
 			raw = q
 			worst = r
 	out.append(["raw", raw if ins.size() else -1.0, (InfData.rn(worst) if worst != "" else "")])
-	out.append(["pw", kratio(I, k, "power") if float(F.get("pw", 0.0)) > 0 else -1.0, ""])
+	out.append(["pw", kratio(I, kof(e, "power"), "power") if float(F.get("pw", 0.0)) > 0 else -1.0, ""])
 	var w := -1.0
 	if float(F.get("wt", 0.0)) > 0 and not F.out.has("power"):
-		w = kratio(I, k, "water_t")
+		w = kratio(I, kof(e, "water_t"), "water_t")
 	if float(F.get("wp", 0.0)) > 0:
-		w = minf(w if w >= 0 else 1.0, kratio(I, k, "water_p"))
+		w = minf(w if w >= 0 else 1.0, kratio(I, kof(e, "water_p"), "water_p"))
 	out.append(["wt", w, ""])
-	out.append(["wk", (float(I.wk_r.get(k, 1.0)) if k >= 0 else 0.0) if float(F.get("wk", 0.0)) > 0 else -1.0, ""])
+	out.append(["wk", float(I.wk_r.get(int(e.cid), 1.0)) if float(F.get("wk", 0.0)) > 0 else -1.0, ""])
 	out.append(["mc", float(e.eq) if float(F.get("mc", 0.0)) > 0 else -1.0, ""])
-	out.append(["tc", kratio(I, k, "internet") if F.get("tc", 0) else -1.0, ""])
+	out.append(["tc", kratio(I, kof(e, "internet"), "internet") if F.get("tc", 0) else -1.0, ""])
 	return out
 
 
@@ -876,7 +930,8 @@ static func needs(sim: Variant, e: Dictionary) -> Array:
 static func why(e: Dictionary) -> String:
 	var l: String = str(e.get("lim", ""))
 	if l == "conn":
-		return "Не підключено: проведіть до нього шлях від міста"
+		var nk: String = str(e.get("miss", "road"))
+		return "Не підключено: потрібна мережа «%s» до міста" % InfData.NET[nk][0] if InfData.NET.has(nk) else "Не підключено: проведіть до нього мережу від міста"
 	if l.begins_with("raw:"):
 		return "Бракує сировини: %s" % InfData.rn(l.substr(4))
 	match l:

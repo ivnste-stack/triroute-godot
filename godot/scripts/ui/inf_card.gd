@@ -76,10 +76,19 @@ static func ent(mu: Node, sim: Variant, id: int) -> bool:
 	var B: VBoxContainer = mu._insp_body
 	var why := InfSim.why(e)
 	B.add_child(Ui.hbox(8, [_state_pill(e.st), Ui.label(why, 12, Ui.FG2) if why != "" else Control.new()]))
-	if not e.get("in", false):
-		if int(e.get("link", -1)) >= 0:
-			B.add_child(_wrap("Дорогою під'єднано до мережі міста %s." % I.cities[int(e.link)].name, 12, Ui.MUTED))
-		B.add_child(_road_btn(mu, sim, InfRoads.ent_node(sim, e), "Прокласти дорогу звідси"))
+	if not e.get("in", false):   # the networks it needs, joined or not
+		B.add_child(W._sect("Мережі"))
+		var first := ""
+		for q in InfRoads.needs(e):
+			var K: Array = InfRoads.KINDS[q[0]]
+			var ok: bool = q[2]
+			if not ok and first == "":
+				first = q[0]
+			var nm := Ui.label("%s · %s" % [K[1], q[1]], 13, Ui.FG2)
+			nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			var tail := "під'єднано" if ok else ("власний генератор: 50%" if q[0] == "power" else ("власна свердловина: 50%" if q[0] == "water" else "немає"))
+			B.add_child(Ui.margin(Ui.hbox(9, [Ui.icon(K[4], 15, Color(K[3])), nm, Ui.label(tail, 12, Ui.GOOD if ok else (Ui.WARN if q[0] in ["power", "water"] else Ui.BAD))]), 0, 3, 0, 3))
+		B.add_child(_road_btn(mu, sim, InfRoads.ent_node(sim, e), "Прокласти мережу звідси", first))
 	if F.has("d"):
 		B.add_child(_wrap(F.d))
 	# what it makes: the main output a day now and at full capacity
@@ -157,7 +166,7 @@ static func city(mu: Node, sim: Variant, id: int) -> bool:
 	mu._pol_head(ct.name, "%s · %s" % [L[0], sim.states[int(ct.cid)].name], L[2], Ui.ACCENT)
 	var B: VBoxContainer = mu._insp_body
 	B.add_child(_state_pill(ct.get("st", "ok")))
-	B.add_child(_road_btn(mu, sim, InfRoads.city_node(sim, ct), "Прокласти дорогу з міста"))
+	B.add_child(_road_btn(mu, sim, InfRoads.city_node(sim, ct), "Прокласти мережу з міста"))
 	var g: float = float(ct.get("grow", 0.0)) * 12.0
 	B.add_child(_chips([_chip("users", "Населення", Ui.people(float(ct.pop))),
 		_chip("chart", "Зміна за рік", "%s%.1f%%" % ["+" if g >= 0 else "−", absf(g) * 100.0], Ui.GOOD if g > 0 else (Ui.BAD if g < 0 else Ui.FG)),
@@ -218,9 +227,9 @@ static func _ent_list(mu: Node, B: VBoxContainer, head: String, list: Array) -> 
 
 
 ## the road tool, from a settlement or an enterprise out of town
-static func _road_btn(mu: Node, sim: Variant, n: Vector2i, t: String) -> Control:
-	var b: Control = W._btn(t, "pri sm", "road", func(): mu.road_start(n))
-	b.tooltip_text = "Дорога від міста до підприємства вмикає його; між містами — об'єднує їхні ринки. Кілометр на рівнині — %s, у горах дорожче." % Ui.usd(InfRoads.KM)
+static func _road_btn(mu: Node, sim: Variant, n: Vector2i, t: String, kind: String = "") -> Control:
+	var b: Control = W._btn(t, "pri sm", "road", func(): mu.road_start(n, kind))
+	b.tooltip_text = "Дороги, ЛЕП, водогони, газо- й нафтопроводи, оптоволокно. Лінія від міста до підприємства вмикає його; між містами — об'єднує їхні мережі."
 	return Ui.hbox(0, [b])
 
 

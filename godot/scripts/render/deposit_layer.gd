@@ -62,7 +62,7 @@ func _draw() -> void:
 	var rw := clampf(30.0 / camera.dist, 2.0, 4.0)
 	var dark := Color(6 / 255.0, 12 / 255.0, 18 / 255.0, .7)
 	var segs := []
-	for k in (P.get("edges", {}) if MapVis.vis("own_roads") else {}):
+	for k in (P.get("edges", {}) if MapVis.vis("own_road") else {}):
 		var v: PackedStringArray = String(k).split(",")
 		var qa: Variant = _proj_n(Vector2i(int(v[0]), int(v[1])))
 		var qb: Variant = _proj_n(Vector2i(int(v[2]), int(v[3])))
