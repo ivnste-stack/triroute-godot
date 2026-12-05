@@ -88,7 +88,7 @@ func _ready() -> void:
 	col.add_child(sep)
 	_insp_scroll = SmoothScroll.new()
 	# no sideways scrolling: the card is as wide as what it shows (at least 330) and stands at the right edge,
-	# so nothing is cut off on the right
+	# so nothing is cut off on the right («Інфраструктура»: one width, _fit_insp)
 	_insp_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_insp_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_child(_insp_scroll)
@@ -1135,8 +1135,8 @@ func show_pol_node(n: Vector2i) -> void:
 
 func _pol_head(title: String, sub: String, ic: String, col: Color) -> void:
 	var vs := get_viewport_rect().size
-	_insp.position = Vector2(vs.x - 14 - 330, 84)
-	_insp.size = Vector2(330, vs.y - 170)
+	_insp.position = Vector2(vs.x - 14 - _insp_w(), 84)
+	_insp.size = Vector2(_insp_w(), vs.y - 170)
 	_insp.custom_minimum_size = _insp.size
 	_insp_title.text = title.to_upper()
 	_insp_sub.visible = sub != ""
@@ -1441,6 +1441,8 @@ func _r_check(ns: Array) -> Array:
 
 var _road_hc := ""   # what the way under the pointer would cost
 var road_kind := "road"   # «Інфраструктура»: the network being laid (InfRoads.KINDS)
+var road_del := false     # «Інфраструктура»: taking the player's lines down instead of laying them
+var _del_run: Array = []  # the stretch under the pointer that a click takes down
 
 
 func road_start(n: Vector2i, kind: String = "") -> void:
@@ -1452,8 +1454,9 @@ func road_start(n: Vector2i, kind: String = "") -> void:
 	_road_at = n
 	_road_undo = []
 	_road_paint = false
-	_rl().draft = [n]
+	_rl().draft = [] if road_del else [n]
 	_rl().draft_hover = []
+	_del_run = []
 	if _road_bar == null:
 		_road_bar = Ui.glass(Ui.GLASS_HI, Ui.LINE_HI)
 		add_child(_road_bar)
@@ -1469,6 +1472,10 @@ func road_start(n: Vector2i, kind: String = "") -> void:
 		ic = K[4]
 		lab = Ui.label("%s: наведи, куди вести, — клік прокладе по сторонах трикутників; затисни й веди — піде за курсором." % K[0], 13)
 		lab2 = Ui.label("Несе %s. Лінія до міста вмикає підприємство; між містами — об'єднує їхні мережі. Shift + клік — продовжити з іншої точки лінії, міста чи підприємства." % K[5], 12, Ui.FG2)
+		if road_del:
+			ic = "trash"
+			lab = Ui.label("%s — розбирання: наведи на свою лінію, клік розбере її відрізок між містами, підприємствами чи розгалуженнями." % K[0], 13)
+			lab2 = Ui.label("Повертається %d%% вартості. Державні лінії не розбираються. Підприємства, які живила лінія, відключаться." % roundi(InfRoads.SALVAGE * 100), 12, Ui.FG2)
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 4)
 		for k in InfRoads.ORDER:
@@ -1481,11 +1488,25 @@ func road_start(n: Vector2i, kind: String = "") -> void:
 	_road_lab = Ui.label("", 13, Ui.FG2)
 	var undo := W._btn("Скасувати", "sm", "undo", func(): road_undo())
 	var done := W._btn("Готово", "pri sm", "check", func(): road_stop())
-	_road_bar.add_child(Ui.margin(Ui.vbox(8, [Ui.hbox(12, [Ui.icon(ic, 16, Ui.ACCENT), Ui.vbox(2, [lab, lab2, _road_lab]), undo, done]), kinds]), 14, 8))
+	var tools: Array = [Ui.icon(ic, 16, Ui.ACCENT), Ui.vbox(2, [lab, lab2, _road_lab])]
+	if InfWorld.on(sim):
+		var del := W._btn("Будувати" if road_del else "Розібрати", "sm", "road" if road_del else "trash", func(): _road_del_set(not road_del))
+		del.tooltip_text = "Повернутися до прокладання" if road_del else "Розібрати свою лінію цієї мережі"
+		tools.append(del)
+	if not road_del:
+		tools.append(undo)
+	tools.append(done)
+	_road_bar.add_child(Ui.margin(Ui.vbox(8, [Ui.hbox(12, tools), kinds]), 14, 8))
 	_road_note()
 	_road_bar.reset_size()
 	_road_bar.position = Vector2((get_viewport_rect().size.x - _road_bar.get_combined_minimum_size().x) / 2.0, 84)
 	_road_bar.visible = true
+
+
+## laying or taking down
+func _road_del_set(on: bool) -> void:
+	road_del = on
+	_road_kind_set(road_kind)
 
 
 ## another kind of network to lay, from the same point
@@ -1504,6 +1525,9 @@ func _road_note() -> void:
 		for u in _road_undo:
 			c += float(u.w)
 			n += u.e.size()
+		if road_del:
+			_road_lab.text = "У касі %s" % Ui.usd(float(sim.CO.cash)) + (" · " + _road_hc if _road_hc != "" else "")
+			return
 		_road_lab.text = "Прокладено кроків: %d · витрачено %s · у касі %s" % [n, Ui.usd(c), Ui.usd(float(sim.CO.cash))] + (" · " + _road_hc if _road_hc != "" else "")
 		return
 	if _road_lab != null and sim != null:
@@ -1517,6 +1541,8 @@ func _road_note() -> void:
 
 func road_stop() -> void:
 	road_on = false
+	road_del = false
+	_del_run = []
 	_road_paint = false
 	_rl().draft = []
 	_rl().draft_hover = []
@@ -1543,6 +1569,9 @@ func road_hover_at(n: Vector2i) -> void:   # (tests) the way shown as if the poi
 func _road_show(q: Variant) -> void:
 	if q == null:
 		_rl().draft_hover = []
+		return
+	if road_del:
+		_del_show(q)
 		return
 	var b := PolProd.rnode_round(q)
 	if b == _road_at:
@@ -1628,9 +1657,36 @@ func _road_can_start(n: Vector2i) -> bool:
 	return false
 
 
+## the stretch of the player's line under the pointer, red: what a click takes down
+func _del_show(q: Vector2) -> void:
+	var I := InfWorld.of(sim)
+	var e := InfRoads.own_near(sim, I, q, road_kind)
+	_del_run = InfRoads.stretch(sim, I, e[0], e[1], road_kind) if e.size() else []
+	_rl().draft_hover = _del_run
+	_rl().draft_ok = false
+	var hc := ""
+	if _del_run.size() > 1:
+		var km := 0.0
+		for i in range(1, _del_run.size()):
+			km += float(InfRoads.step_cost(sim, _del_run[i - 1], _del_run[i], road_kind)[0])
+		hc = "розібрати %d км — повернеться %s" % [roundi(km), Ui.usd(InfRoads.salvage(I, _del_run, road_kind))]
+	if hc != _road_hc:
+		_road_hc = hc
+		_road_note()
+
+
 func _road_press(mp: Vector2, shift: bool = false) -> void:
 	var q: Variant = _road_q(mp)
 	if q == null:
+		return
+	if road_del:
+		_del_show(q)
+		if _del_run.size() > 1:
+			acted.emit(InfRoads.act_demolish(sim, _del_run, road_kind))
+			_del_run = []
+			_rl().draft_hover = []
+			_road_hc = ""
+			_road_note()
 		return
 	var b := PolProd.rnode_round(q)
 	if shift:
@@ -1700,10 +1756,13 @@ func _unhandled_input(e: InputEvent) -> void:
 		_road_drag(e.position)
 
 
+var hover_pin: Variant = null   # (tests) the point of the lattice the pointer is held at
+
+
 func _road_hover() -> void:
 	if not road_on or _road_paint:
 		return
-	_road_show(_road_q(get_viewport().get_mouse_position()))
+	_road_show(hover_pin if hover_pin != null else _road_q(get_viewport().get_mouse_position()))
 
 
 # ====================================================================== the card of a country / settlement
@@ -1793,8 +1852,8 @@ func _build_insp(keep: bool = false) -> void:
 	var sp: Variant = sim.PL[sel_p] if sel_p >= 0 and sim.PL[sel_p].cid == k else null
 	map._mat.set_shader_parameter("sel", k)
 	var vs := get_viewport_rect().size
-	_insp.position = Vector2(vs.x - 14 - 330, 84)
-	_insp.size = Vector2(330, vs.y - 170)
+	_insp.position = Vector2(vs.x - 14 - _insp_w(), 84)
+	_insp.size = Vector2(_insp_w(), vs.y - 170)
 	_insp.custom_minimum_size = _insp.size
 	_insp_title.text = String(sp.name if sp != null else c.name).to_upper()
 	_insp_sub.visible = sp != null
@@ -1893,11 +1952,19 @@ static func _clip_labels(n: Node) -> void:
 			_clip_labels(c)
 
 
+## the card on the right: one width always (what is too long wraps or gives way, never widens it)
 func _fit_insp() -> void:
 	var vs := get_viewport_rect().size
-	_insp.custom_minimum_size = Vector2(330, vs.y - 170)
-	_insp.size = Vector2(maxf(330, _insp.get_combined_minimum_size().x), vs.y - 170)
+	var inf := sim != null and InfWorld.on(sim)
+	# «Інфраструктура»: the cards of the enterprises keep one width (the content never widens them)
+	_insp_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER if inf else ScrollContainer.SCROLL_MODE_DISABLED
+	_insp.custom_minimum_size = Vector2(_insp_w(), vs.y - 170)
+	_insp.size = Vector2(_insp_w() if inf else maxf(330, _insp.get_combined_minimum_size().x), vs.y - 170)
 	_insp.position = Vector2(vs.x - 14 - _insp.size.x, 84)
+
+
+func _insp_w() -> float:
+	return 360.0 if sim != null and InfWorld.on(sim) else 330.0
 
 
 ## how much of the right side the card takes (the toasts move left of it)

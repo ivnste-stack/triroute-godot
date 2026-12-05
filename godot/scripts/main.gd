@@ -909,6 +909,14 @@ func _on_world(w: Dictionary) -> void:
 			if _args.has("infnet"):   # test: a network's layer, the tool off
 				map_ui.road_stop()
 				MapVis.set_inf_net(String(_args.infnet))
+			if _args.has("infdel") and near.size():   # test: taking a line down — the stretch under the pointer
+				map_ui.road_stop()
+				var wn := InfRoads.route(sm, a, InfRoads.ent_node(sm, near[near.size() - 1]), "water")   # a water main of the player's to the farthest
+				sm.CO.cash = float(sm.CO.cash) + 5e8
+				print("TEST infdel: ", InfRoads.act_run(sm, wn, "water").get("cost", -1), " steps ", wn.size())
+				map_ui.road_del = true
+				map_ui.road_start(a, "water")
+				map_ui.hover_pin = (Vector2(wn[wn.size() / 2]) + Vector2(wn[wn.size() / 2 - 1])) / 2.0
 			if _args.has("infcity"):   # test: the settlement's window
 				map_ui.road_stop()
 				map_ui.show_inf("city", int(ct.id))
@@ -2157,7 +2165,10 @@ func _toggle_window(id: String) -> void:
 	hud.open_window = id
 	var vs := get_viewport().get_visible_rect().size
 	win.position = Vector2(78, 84)
-	win.size = Vector2(minf(760, vs.x - 460), vs.y - 170)
+	# the windows of the left rail: one width («Інфраструктура»: narrower, and what they show never widens them)
+	var inf := session != null and InfWorld.on(session.sim)
+	win.scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER if inf else ScrollContainer.SCROLL_MODE_DISABLED
+	win.size = Vector2(minf(570.0 if inf else 760.0, vs.x - 460), vs.y - 170)
 	win.custom_minimum_size = win.size
 	win.visible = true
 	_win_tick(true)

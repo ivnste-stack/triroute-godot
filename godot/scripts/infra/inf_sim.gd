@@ -449,7 +449,7 @@ static func _power(sim: Variant, I: Dictionary, D: Dictionary) -> void:
 static func _water(sim: Variant, I: Dictionary, D: Dictionary) -> void:
 	var by := {}
 	for k in I.keys:
-		by[k] = {"water_t": [], "treatment": [], "heat": [], "internet": [], "chp_heat": 0.0}
+		by[k] = {"water_t": [], "treatment": [], "pump": [], "heat": [], "internet": [], "chp_heat": 0.0}
 	for e in I.ents:
 		var F: Dictionary = InfData.FAC[e.k]
 		if int(e.g) < 0:
@@ -461,12 +461,29 @@ static func _water(sim: Variant, I: Dictionary, D: Dictionary) -> void:
 			by[kof(e, "water_t")].water_t.append(e)
 		elif e.k == "treatment":
 			by[kof(e, "water_p")].treatment.append(e)
+		elif F.out.has("water_p"):   # a pumping station: drinking water straight away
+			by[kof(e, "water_p")].pump.append(e)
 		elif F.out.has("heat"):
 			by[kof(e, "heat")].heat.append(e)
 		elif F.out.has("internet"):
 			by[kof(e, "internet")].internet.append(e)
 	for k in I.keys:
 		var B: Dictionary = by[k]
+		# the pumping stations give their drinking water first; the treatment the rest
+		var dp: float = D[k]["water_p"]
+		var ps := []
+		var apump := 0.0
+		for e in B.pump:
+			var R := _ratios(I, e, InfData.FAC[e.k], 1.0)
+			ps.append([e, float(e.cap) * float(R[0]), R[1]])
+			apump += float(e.cap) * float(R[0])
+		var lpump: float = clampf(dp / apump, 0.0, 1.0) if apump > 0 else 0.0
+		var made_pump := 0.0
+		for s in ps:
+			_run(I, s[0], InfData.FAC[s[0].k], float(s[1]) * lpump, false)
+			s[0].lim = s[2]
+			_state(s[0], float(s[1]) / float(s[0].cap), 1.0)
+			made_pump += float(s[1]) * lpump
 		# the drinking water first decides how much raw water the treatment takes
 		var tr := []
 		var at_p := 0.0
@@ -474,7 +491,7 @@ static func _water(sim: Variant, I: Dictionary, D: Dictionary) -> void:
 			var R := _ratios(I, e, InfData.FAC[e.k], 1.0, ["water_t"])
 			tr.append([e, float(e.cap) * float(R[0]), R[1]])
 			at_p += float(e.cap) * float(R[0])
-		var want_p: float = minf(at_p, D[k]["water_p"])
+		var want_p: float = minf(at_p, maxf(0.0, dp - made_pump))
 		var dt: float = D[k]["water_t"] + want_p * 1.05
 		var src := []
 		var at := 0.0
@@ -497,6 +514,7 @@ static func _water(sim: Variant, I: Dictionary, D: Dictionary) -> void:
 			t[0].lim = t[2] if wt_r > .9 else "wt"
 			_state(t[0], float(t[1]) * (wt_r if wt_r < .9 else 1.0) / float(t[0].cap), 1.0)
 			made_p += float(t[1]) * pl
+		made_p += made_pump
 		I.pool[k]["water_t"] = [made_t, dt, 0.0]
 		I.pool[k]["water_p"] = [made_p, D[k]["water_p"], 0.0]
 		_fl(I, k, "water_t", made_t, minf(made_t, dt))
@@ -699,7 +717,7 @@ static func _cargo(sim: Variant, I: Dictionary) -> void:
 			var q: float = minf(1.0, have / t)
 			for w in W[k][r]:
 				var got: float = float(w[1]) * q
-				if ck.has(k):   # the old trade and the town's own small works: up to BASE of a day's need
+				if ck.has(k) and net_of(r) == "road":   # the old trade by the old roads and the town's own small works: up to BASE of a day's need (what a pipe carries — gas, crude — comes only from its wells)
 					got += clampf(BASE * float(w[2]) - got, 0.0, float(w[1]) - got)
 				w[0][r] = float(w[0].get(r, 0.0)) + got
 			I.m[k][r] = have - t * q

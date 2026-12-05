@@ -21,7 +21,7 @@ const WAYS := {"steel": [["steel_bf", .7], ["steel_eaf", .3]], "fertilizer": [["
 	"household": [["furniture", .4], ["goods_plant", .6]], "food": [["grain_mill", .45], ["food_plant", .55]],
 	"produce": [["veg_farm", .5], ["livestock", .35], ["fish_farm", .15]], "pipes": [["pipe_steel", .7], ["pipe_plastic", .3]],
 	"vehicles": [["auto_plant", .7], ["rail_plant", .12], ["ship_plant", .1], ["air_plant", .08]], "plastic": [["petrochem_plant", .9], ["plastic_rec", .1]],
-	"paper": [["paper_mill", .85], ["paper_rec", .15]], "water_t": [["intake", 1.0]], "heat": [["chp", .6], ["boiler", .4]]}
+	"paper": [["paper_mill", .85], ["paper_rec", .15]], "water_t": [["intake", 1.0]], "water_p": [["treatment", 1.0]], "heat": [["chp", .6], ["boiler", .4]]}
 ## the classes the world's industry gathers in a few states for (the rest — food, building materials, wood, farms —
 ## every state makes for itself as far as its land lets it)
 const CONC := [1, 2, 3, 4, 9, 10]
@@ -109,6 +109,7 @@ static func init(sim: Variant) -> void:
 	_deposits(sim, I, R)
 	var plan := _plan(sim, I, R)
 	_place(sim, I, R, plan)
+	_pumps(sim, I, R)
 	_villages_near_work(sim, I, R)
 	_snap(sim, I)
 	InfRoads.state_build(sim)   # the states' own old networks (and the groups they make)
@@ -618,6 +619,43 @@ static func _place(sim: Variant, I: Dictionary, R: Mulberry, plan: Dictionary) -
 						"f": 1.0, "lim": {}, "made": 0.0, "own": false})
 					I.ents[I.ents.size() - 1].land = int(I.cities[int(I.ents[I.ents.size() - 1].city)].land)
 					I.uid += 1
+
+
+## a pumping station in every state (on a river or a shore by its biggest town): drinking water for its towns
+## as soon as a water main joins them to it — as much as all of them drink and a little more
+static func _pumps(sim: Variant, I: Dictionary, R: Mulberry) -> void:
+	var L := land(sim)
+	for c in sim.states.size():
+		var tris: Array = L.get(c, [])
+		var cities: Array = I.cities.filter(func(ct): return int(ct.cid) == c)
+		if tris.is_empty() or cities.is_empty():
+			continue
+		cities.sort_custom(func(a, b): return float(a.pop) > float(b.pop))
+		var big: Dictionary = cities[0]
+		var need := 0.0
+		for ct in cities:
+			need += float(city_need(sim, ct).get("water_p", 0.0))
+		# a shore or a valley in the hills (a river) near the town first; else any land by it
+		var near: Array = tris.filter(func(q): var d := Vector2(q[1] - big.x, q[2] - big.z).length(); return d > .12 and d < .5)
+		var wet: Array = near.filter(func(q): return q[5] or float(q[4]) > 0.0)
+		var pos := Vector2.INF
+		for pool in [wet, near]:
+			for _try in 40:
+				if pool.is_empty():
+					break
+				var q: Array = pool[int(R.next() * pool.size())]
+				if _free(I, q[1], q[2], .08):
+					pos = Vector2(q[1], q[2])
+					break
+			if pos != Vector2.INF:
+				break
+		if pos == Vector2.INF:
+			pos = _spot(sim, I, R, c, "pump", [big], tris)
+		var ct := near_city(I, pos.x, pos.y, c)
+		I.ents.append({"id": I.uid, "k": "pump", "c": int(InfData.FAC.pump.c), "cid": c, "x": pos.x, "z": pos.y, "cap": maxf(60.0, need * 1.15), "v": 0,
+			"dep": -1, "city": ct, "in": false, "land": int(I.cities[ct].land), "inp": {}, "outp": {}, "eq": .93 + R.next() * .07, "st": "ok",
+			"f": 1.0, "lim": {}, "made": 0.0, "own": false})
+		I.uid += 1
 
 
 ## a point in the sea off the state's shore, clear of everything (null: no shore)

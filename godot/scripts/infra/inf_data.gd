@@ -209,6 +209,9 @@ const FAC := {
 		"d": "Електроенергія й тепло для міста: на газі або вугіллі"},
 	"boiler": {"n": "Котельня", "c": 11, "in": {"gas": 2.4}, "alt": [{"fuel": 2.1}], "out": {"heat": 1.0}, "wt": 5.0, "wk": 300.0, "mc": .2, "cap": 300.0},
 	# 13. water: a cycle is a thousand m³
+	# a pumping station with its own treatment: drinking water straight into a town's water main (one in every
+	# state at the world's start, by its biggest town)
+	"pump": {"n": "Насосна станція", "c": 12, "in": {}, "out": {"water_p": 1.0}, "pw": 25.0, "wk": 20.0, "mc": .05, "cap": 600.0},
 	"intake": {"n": "Водозабірна станція", "c": 12, "in": {}, "out": {"water_t": 1.0}, "pw": 20.0, "wk": 15.0, "mc": .05, "site": "fresh", "cap": 3000.0, "nature": "fresh"},
 	"treatment": {"n": "Водоочисна станція", "c": 12, "in": {"water_t": 1.05, "reagents": .005}, "out": {"water_p": 1.0}, "pw": 15.0, "wk": 30.0, "mc": .05, "cap": 2000.0},
 	"desal": {"n": "Опріснювальна станція", "c": 12, "in": {}, "out": {"water_t": 1.0}, "pw": 150.0, "wk": 30.0, "mc": .1, "site": "coast", "cap": 800.0, "nature": "sea"},

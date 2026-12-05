@@ -45,6 +45,16 @@ func _pw() -> PolWin:
 	return PolWin.new(w)
 
 
+## the numbers of a window: two in a row (the window is narrow)
+func _stats(items: Array) -> Control:
+	return _pw()._stats(items, 2)
+
+
+## why an enterprise does not run, without what its state already says
+static func _why(e: Dictionary) -> String:
+	return InfSim.why(e).trim_prefix("Не підключено: ")
+
+
 func _counts() -> Dictionary:
 	var n := {"ok": 0, "short": 0, "stop": 0, "off": 0}
 	for e in I.ents:
@@ -85,6 +95,34 @@ static func _note_w(t: String) -> Label:
 	return l
 
 
+## a table that keeps the window's width: every line of text in a cell gives way (… at its end) and the wrapped
+## ones take the column's width, so the columns stay in line
+static func _tb(heads: Array, rows: Array, empty: String = "") -> VBoxContainer:
+	for r in rows:
+		for c in r:
+			_fit(c)
+	return W._table(heads, rows, empty)
+
+
+## true when something in it gives way (then it takes the room its row has: in a row it expands)
+static func _fit(c: Node) -> bool:
+	if c is Label:
+		if c.autowrap_mode == TextServer.AUTOWRAP_OFF:
+			c.clip_text = true
+			c.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		c.custom_minimum_size.x = 0
+		return true
+	if c is PanelContainer:   # a pill keeps its text whole
+		return false
+	var any := false
+	for x in c.get_children():
+		if x is Control and _fit(x):
+			any = true
+			if c is HBoxContainer:
+				x.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return any
+
+
 static func _ignore(c: Control) -> void:
 	for x in c.get_children():
 		if x is Control:
@@ -105,7 +143,7 @@ func corp(body: VBoxContainer) -> void:
 	var hq: Dictionary = sim.PL[int(CO.hq)]
 	body.add_child(Ui.hbox(12, [Ui.icon("org", 30, Ui.ACCENT), Ui.vbox(2, [W._b(CO.name, 17), Ui.label("Міжнародна інфраструктурна корпорація · штаб: %s, %s" % [hq.name, sim.states[int(hq.cid)].name], 13, Ui.FG2)])]))
 	var n := _counts()
-	body.add_child(_pw()._stats([
+	body.add_child(_stats([
 		_pw()._st("coins", "Каса", _usd(float(CO.cash)), "на розвиток мереж"),
 		_pw()._st("factory", "Підприємства світу", Ui.grp(I.ents.size()), "працюють %s" % Ui.grp(int(n.ok))),
 		_pw()._st("alert", "Потребують інфраструктури", Ui.grp(int(n.short) + int(n.stop) + int(n.off)), "дефіцит, зупинені й не підключені", "", "warn" if int(n.short) + int(n.stop) > 0 else ""),
@@ -113,7 +151,7 @@ func corp(body: VBoxContainer) -> void:
 	body.add_child(Ui.hint("Корпорація не володіє заводами: вона будує мережі, що з'єднують підприємства, міста й держави. Хто отримує ресурси лише завдяки вашій лінії, платить вам тариф — частку вартості того, що вона несе; пасажирський маршрут — проїзд кожного працівника. Утримання ліній — %d%% їхньої вартості на рік. Ще один дохід — контракти: підприємства й держави платять за мережі, які їм потрібні." % roundi(InfSim.UPKEEP * 100), "bulb"))
 	var fin: Dictionary = I.get("fin", {})
 	var C := InfCtr.of(I)
-	body.add_child(_pw()._stats([
+	body.add_child(_stats([
 		_pw()._st("chart", "Тарифи", "%s/добу" % _usd(float(fin.get("rev_d", 0.0))), "усього %s" % _usd(float(fin.get("tot_rev", 0.0))), "", "good" if float(fin.get("rev_d", 0.0)) > 0 else ""),
 		_pw()._st("gear", "Утримання", "%s/добу" % _usd(float(fin.get("upk_d", 0.0))), "усього %s" % _usd(float(fin.get("tot_upk", 0.0)))),
 		_pw()._st("briefcase", "Контракти", _usd(float(C.earned)), "виконано %d · зірвано %d" % [int(C.done), int(C.fail)]),
@@ -135,7 +173,7 @@ func corp(body: VBoxContainer) -> void:
 		rows.append([Ui.hbox(8, [Ui.icon(K[4], 16, Color(K[3])), Ui.vbox(0, [Windows._b(K[1], 13), Ui.label(K[5], 11, Ui.MUTED)])]),
 			Ui.num("%s км" % Ui.grp(roundi(km)), 12, Ui.FG2 if km > 0 else Ui.MUTED), Ui.num("%d" % np, 12, Ui.FG2),
 			Ui.num("%s" % _usd(rv), 12, Ui.GOOD if rv > 0 else Ui.MUTED), Ui.num(_usd(cost * InfSim.UPKEEP / 365.0), 12, Ui.FG2)])
-	body.add_child(W._table([["Мережа", 0, false], ["Довжина", 90, true], ["Платять", 70, true], ["Тариф/добу", 100, true], ["Утримання/добу", 110, true]], rows))
+	body.add_child(_tb([["Мережа", 0, false], ["Довжина", 76, true], ["Платять", 60, true], ["Тариф/добу", 84, true], ["Утрим./добу", 84, true]], rows))
 	body.add_child(Ui.hint("«Платять» — міста й підприємства, які отримують ресурси лише вашими лініями. Лінія, що дублює державну, тарифу не дає: ведіть мережі туди, куди державні не доходять.", "info"))
 
 
@@ -148,7 +186,7 @@ func contracts(body: VBoxContainer) -> void:
 	var best := 0.0
 	for c in C.rep:
 		best = maxf(best, float(C.rep[c]))
-	body.add_child(_pw()._stats([
+	body.add_child(_stats([
 		_pw()._st("briefcase", "У роботі", "%d з %d" % [T.size(), InfCtr.MAX], "пропозицій на дошці: %d" % InfCtr.offers(I).size()),
 		_pw()._st("check", "Виконано", "%d" % int(C.done), "зірвано: %d" % int(C.fail), "", "bad" if int(C.fail) > int(C.done) else ""),
 		_pw()._st("coins", "Зароблено", _usd(float(C.earned)), "штрафи: %s" % _usd(float(C.fines))),
@@ -182,7 +220,7 @@ func contracts(body: VBoxContainer) -> void:
 			var ok: bool = x.st == "done"
 			rows.append([Ui.label(x.t, 12, Ui.FG), Ui.label(x.who, 12, Ui.FG2), Ui.label("виконано" if ok else "зірвано", 12, Ui.GOOD if ok else Ui.BAD),
 				Ui.num(("+" if ok else "−") + _usd(float(x.rew) if ok else float(x.rew) * InfCtr.FINE), 12, Ui.GOOD if ok else Ui.BAD)])
-		body.add_child(W._table([["Контракт", 0, false], ["Замовник", 200, false], ["", 80, false], ["", 90, true]], rows))
+		body.add_child(_tb([["Контракт", 0, false], ["Замовник", 130, false], ["", 70, false], ["", 84, true]], rows))
 
 
 ## a contract's card: what, for whom, how far, for how much; its buttons
@@ -237,7 +275,7 @@ func econ(body: VBoxContainer) -> void:
 		if InfSim.tradeable(r):
 			trade += float(InfSim.world_flow(I, r)[2]) * float(I.price[r])
 	var n := _counts()
-	body.add_child(_pw()._stats([
+	body.add_child(_stats([
 		_pw()._st("chart", "Світовий випуск", _usd(out), "на добу"),
 		_pw()._st("globe", "Міжнародна торгівля", _usd(trade), "на добу між державами"),
 		_pw()._st("factory", "Працюють на повну", "%s з %s" % [Ui.grp(int(n.ok)), Ui.grp(I.ents.size())], "підприємств"),
@@ -275,12 +313,12 @@ func econ(body: VBoxContainer) -> void:
 			Ui.num("%s %s" % [InfData.num(float(f[0])), R[2]], 13), Ui.num("%s %s" % [InfData.num(float(f[1])), R[2]], 13),
 			Ui.num(("+" if bal >= 0 else "−") + InfData.num(absf(bal)), 13, Ui.GOOD if bal >= 0 else Ui.BAD), Ui.num(days, 13, Ui.FG2),
 			Ui.num("—" if float(R[3]) <= 0 else ("$%s %s" % [InfData.num(pr), ("▲" if ch > .02 else ("▼" if ch < -.02 else ""))]), 13, Ui.BAD if ch > .02 else (Ui.GOOD if ch < -.02 else Ui.FG2))])
-	body.add_child(W._table([["Ресурс", 0, false], ["Виробляється", 120, true], ["Споживається", 120, true], ["Баланс", 100, true], ["Запаси", 80, true], ["Ціна", 110, true]], rows))
+	body.add_child(_tb([["Ресурс", 0, false], ["Виробл.", 78, true], ["Спожив.", 78, true], ["Баланс", 62, true], ["Запаси", 50, true], ["Ціна", 62, true]], rows))
 	body.add_child(W._sect("Перевірки генератора світу"))
 	var crow := []
 	for x in InfWorld.check(sim):
-		crow.append([Ui.hbox(8, [Ui.icon("check" if x[1] else "alert", 15, Ui.GOOD if x[1] else Ui.WARN), Ui.label(x[0], 13, Ui.FG)]), Ui.label(x[2], 12, Ui.FG2)])
-	body.add_child(W._table([["Перевірка", 220, false], ["Результат", 0, false]], crow))
+		crow.append([Ui.hbox(8, [Ui.icon("check" if x[1] else "alert", 15, Ui.GOOD if x[1] else Ui.WARN), Ui.label(x[0], 13, Ui.FG)]), InfCard._wrap(x[2])])
+	body.add_child(_tb([["Перевірка", 180, false], ["Результат", 0, false]], crow))
 
 
 # ====================================================================== «Підприємства»
@@ -313,17 +351,29 @@ func ents(body: VBoxContainer) -> void:
 	var list: Array = I.ents.filter(func(e): return (cls_pick < 0 or int(e.c) == cls_pick) and (st_pick == "" or e.st != "ok"))
 	list.sort_custom(func(a, b): return float(a.f) < float(b.f) if st_pick == "bad" else (str(a.k) < str(b.k)))
 	var rows := []
+	var go := []
 	for e in list.slice(0, 120):
 		var F: Dictionary = InfData.FAC[e.k]
 		var cls: Array = InfData.CLS[int(e.c)]
 		var eid: int = int(e.id)
-		var nm := _clickable(Ui.hbox(8, [Ui.icon(cls[2], 16, Color(cls[3])), Ui.vbox(0, [Windows._b(F.n, 13), Ui.label(I.cities[int(e.city)].name, 11, Ui.MUTED)])]), func(): w._do({"inf_ent": eid}))
+		var fl_ := Flags.rect(sim.states[int(e.cid)], 16, 11)
+		fl_.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var nv := Ui.vbox(0, [Windows._b(F.n, 13), Ui.hbox(5, [fl_, Ui.label("%s · %s" % [I.cities[int(e.city)].name, sim.states[int(e.cid)].name], 11, Ui.MUTED)])])
+		nv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var nm := Ui.hbox(8, [Ui.icon(cls[2], 16, Color(cls[3])), nv])
 		var r0: String = F.out.keys()[0]
-		rows.append([nm, _flag_name(int(e.cid), 12), Ui.num("%s %s" % [InfData.num(float(F.out[r0]) * float(e.cap) * float(e.f)), InfData.unit(r0)], 13),
-			Ui.num(_pct(float(e.f)), 13, _q_col(float(e.f))), Ui.label("● " + InfData.STATE[e.st][0], 12, Color(InfData.STATE[e.st][1])), Ui.label(InfSim.why(e), 12, Ui.FG2)])
+		var why := _why(e)
+		var stc := Ui.vbox(1, [Ui.label("● " + InfData.STATE[e.st][0], 12, Color(InfData.STATE[e.st][1]))])
+		if why != "":
+			stc.add_child(InfCard._wrap(why, 11))
+		rows.append([nm, Ui.num("%s %s" % [InfData.num(float(F.out[r0]) * float(e.cap) * float(e.f)), InfData.unit(r0)], 13),
+			Ui.num(_pct(float(e.f)), 13, _q_col(float(e.f))), stc])
+		go.append(func(): w._do({"inf_ent": eid}))
 	body.add_child(W._sect("Підприємства · %s" % Ui.grp(list.size())))
-	body.add_child(W._table([["Підприємство", 0, false], ["Держава", 130, false], ["Випуск на добу", 120, true], ["Завант.", 60, true], ["Стан", 110, false], ["Що заважає", 200, false]], rows,
-		"Усі підприємства цього класу працюють на повну."))
+	var tb := _tb([["Підприємство", 0, false], ["Випуск/добу", 92, true], ["Завант.", 54, true], ["Стан · що заважає", 150, false]], rows,
+		"Усі підприємства цього класу працюють на повну.")
+	_link_rows(tb, go)
+	body.add_child(tb)
 	if list.size() > 120:
 		body.add_child(Ui.label("Показано 120 з %s: оберіть клас, щоб звузити список." % Ui.grp(list.size()), 12, Ui.MUTED))
 
@@ -334,10 +384,14 @@ func cities(body: VBoxContainer) -> void:
 	list.sort_custom(func(a, b): return float(a.pop) > float(b.pop))
 	body.add_child(Ui.hint("Міста й села світу, найбільші першими. Базові потреби — вода, їжа, енергія: їхній довгий дефіцит змушує людей виїжджати. Клік — картка міста.", "home"))
 	var rows := []
+	var go := []
 	for ct in list.slice(0, 150):
 		var id: int = int(ct.id)
-		var nm := _clickable(Ui.vbox(0, [Windows._b(ct.name, 13), Ui.label(InfData.LVL[int(ct.lvl)][0], 11, Ui.MUTED)]), func(): w._do({"inf_city": id}))
-		var cells := [nm, _flag_name(int(ct.cid), 12), Ui.num(Ui.people(float(ct.pop)), 13)]
+		var fl_ := Flags.rect(sim.states[int(ct.cid)], 16, 11)
+		fl_.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var nm := Ui.vbox(0, [Windows._b(ct.name, 13), Ui.hbox(5, [fl_, Ui.label("%s · %s" % [InfData.LVL[int(ct.lvl)][0], sim.states[int(ct.cid)].name], 11, Ui.MUTED)])])
+		go.append(func(): w._do({"inf_city": id}))
+		var cells := [nm, Ui.num(Ui.people(float(ct.pop)), 13)]
 		for g in ["base", "energy", "life", "tech"]:
 			var q: float = float(ct.sat.get(g, 1.0))
 			cells.append(Ui.num("—" if not ct.sat.has(g) else _pct(q), 13, _q_col(q) if ct.sat.has(g) else Ui.MUTED))
@@ -345,8 +399,10 @@ func cities(body: VBoxContainer) -> void:
 		cells.append(Ui.num("%s%.1f%%" % ["+" if gr >= 0 else "−", absf(gr) * 100.0], 13, Ui.GOOD if gr > 0 else (Ui.BAD if gr < 0 else Ui.FG2)))
 		rows.append(cells)
 	body.add_child(W._sect("Поселення · %d" % list.size()))
-	body.add_child(W._table([["Місто", 0, false], ["Держава", 130, false], ["Населення", 90, true], ["Базові", 64, true], ["Енергія", 64, true], ["Товари", 64, true],
-		["Технології", 80, true], ["За рік", 70, true]], rows))
+	var tb := _tb([["Місто", 0, false], ["Населення", 74, true], ["Базові", 46, true], ["Енерг.", 46, true], ["Товари", 46, true],
+		["Техн.", 42, true], ["За рік", 52, true]], rows)
+	_link_rows(tb, go)
+	body.add_child(tb)
 
 
 # ====================================================================== «Місто»: a settlement's window
@@ -378,7 +434,7 @@ func city(body: VBoxContainer) -> void:
 	var inside: Array = mine.filter(func(e): return e.get("in", false))
 	var near: Array = mine.filter(func(e): return not e.get("in", false))
 	var g: float = float(ct.get("grow", 0.0)) * 12.0
-	body.add_child(_pw()._stats([
+	body.add_child(_stats([
 		_pw()._st("users", "Населення", Ui.people(float(ct.pop)), L[0].to_lower()),
 		_pw()._st("chart", "Зміна за рік", "%s%.1f%%" % ["+" if g >= 0 else "−", absf(g) * 100.0], "росте, коли забезпечене всім базовим", "", "good" if g > 0 else ("bad" if g < 0 else "")),
 		_pw()._st("heart", "Здоров'я", _pct(float(ct.health)), "забруднення %s" % _pct(float(ct.pol)), "", "" if float(ct.health) >= .85 else "warn"),
@@ -402,9 +458,8 @@ func city(body: VBoxContainer) -> void:
 		var q: float = float(got.get(r, 1.0))
 		needs.add_child(InfCard._row(InfData.CLS[InfData.RES[r][1]][2], InfData.rn(r) + (" (для розвитку)" if opt else ""), q,
 			"%s %s" % [InfData.num(float(nd[r])), InfData.unit(r)], "%s: отримує %s потреби" % [InfData.rn(r), _pct(q)], _q_col(q) if not opt else Ui.FG2))
-	prov.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	needs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	body.add_child(Ui.hbox(24, [prov, needs]))
+	body.add_child(prov)   # one under the other: the window is narrow
+	body.add_child(needs)
 	# its specialists: who lives here and how many work for them there are in its passenger group
 	var SD: Array = I.get("wk_sd", [{}, {}])
 	var kq := InfSim.kp(I, ct)
@@ -423,7 +478,7 @@ func city(body: VBoxContainer) -> void:
 	if lrows.size():
 		body.add_child(W._sect("Фахівці"))
 		body.add_child(Ui.hint("Фахівці живуть у містах і працюють там, куди можуть доїхати: у своєму місті або в містах і на підприємствах, з'єднаних вашим пасажирським маршрутом. Щомісяця частина безробітних переїжджає туди, де їм бракує рук, — спершу у своїй державі, потім з інших.", "users"))
-		body.add_child(W._table([["Галузь", 230, false], ["Живуть тут", 80, true], ["Робочих місць", 100, true], ["Зайнятість", 80, true], ["", 0, false]], lrows))
+		body.add_child(_tb([["Галузь", 0, false], ["Живуть", 64, true], ["Місць", 64, true], ["Зайнят.", 56, true], ["", 140, false]], lrows))
 	# its enterprises: inside the town (not on the map) and around it
 	for part in [["Підприємства в місті · %d", inside], ["Підприємства поруч · %d", near]]:
 		var list: Array = part[1]
@@ -438,11 +493,14 @@ func city(body: VBoxContainer) -> void:
 			var eid: int = int(e.id)
 			var nm := Ui.hbox(8, [Ui.icon(cls[2], 16, Color(cls[3])), Ui.vbox(0, [Windows._b(F.n, 13), Ui.label(cls[0], 11, Ui.MUTED)])])
 			var sc := Color(InfData.STATE[e.st][1])
-			var why := InfSim.why(e)
-			var wbox := Ui.hbox(0, [InfCard._pill(why, sc)] if why != "" else [])
-			rows.append([nm, Ui.num(_pct(float(e.f)), 13, _q_col(float(e.f))), Ui.hbox(0, [InfCard._state_pill(e.st)]), wbox])
+			var why := _why(e)
+			var stc := Ui.vbox(4, [Ui.hbox(0, [InfCard._state_pill(e.st)])])
+			if why != "":
+				var wl := InfCard._wrap(why, 11, sc)
+				stc.add_child(wl)
+			rows.append([nm, Ui.num(_pct(float(e.f)), 13, _q_col(float(e.f))), stc])
 			go.append(func(): w._do({"inf_ent": eid}))
-		var tb := W._table([["Підприємство", 210, false], ["Завантаження", 96, true], ["Стан", 120, false], ["Чому", 0, false]], rows)
+		var tb := _tb([["Підприємство", 0, false], ["Завант.", 56, true], ["Стан · чому", 170, false]], rows)
 		_link_rows(tb, go)
 		body.add_child(tb)
 
@@ -471,7 +529,7 @@ func states(body: VBoxContainer) -> void:
 			cells.append(Ui.num(_pct(q), 13, _q_col(q)))
 		cells.append(Ui.num("%d%%" % roundi(float(I.c[c].tariff) * 100.0), 13, Ui.FG2))
 		rows.append(cells)
-	body.add_child(W._table([["Держава", 0, false], ["Населення", 90, true], ["Випуск на добу", 120, true], ["Енергія", 64, true], ["Вода", 64, true], ["Тепло", 64, true], ["Мито", 56, true]], rows))
+	body.add_child(_tb([["Держава", 0, false], ["Населення", 74, true], ["Випуск/добу", 84, true], ["Енерг.", 46, true], ["Вода", 42, true], ["Тепло", 44, true], ["Мито", 40, true]], rows))
 
 
 func _state_card(body: VBoxContainer, cid: int) -> void:
@@ -493,7 +551,7 @@ func _state_card(body: VBoxContainer, cid: int) -> void:
 	bought.sort_custom(func(a, b): return a[1] > b[1])
 	var nents: Array = I.ents.filter(func(e): return int(e.cid) == cid)
 	var bad: int = nents.filter(func(e): return e.st != "ok").size()
-	cb.add_child(_pw()._stats([
+	cb.add_child(_stats([
 		_pw()._st("factory", "Підприємства", Ui.grp(nents.size()), "з них потребують уваги: %d" % bad, "", "warn" if bad > 0 else ""),
 		_pw()._st("chart", "Випуск", _usd(float(I.c[cid].get("out_d", 0.0))), "на добу"),
 		_pw()._st("globe", "Експорт", _usd(made.reduce(func(a, x): return a + float(x[1]), 0.0)), "на добу"),

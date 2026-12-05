@@ -58,8 +58,13 @@ static func _pill(t: String, col: Color) -> Control:
 
 
 static func _chip(ic: String, t: String, v: String, col: Color = Ui.FG) -> Control:
-	var c := Ui.vbox(2, [Ui.hbox(5, [Ui.icon(ic, 12, Ui.MUTED), Ui.lbl(t)]), Ui.num(v, 15, col)])
+	var l := Ui.lbl(t)
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l.clip_text = true   # three in a row in a narrow card: a long caption gives way
+	l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	var c := Ui.vbox(2, [Ui.hbox(5, [Ui.icon(ic, 12, Ui.MUTED), l]), Ui.num(v, 15, col)])
 	c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	c.custom_minimum_size.x = 60
 	return c
 
 
@@ -90,7 +95,10 @@ static func ent(mu: Node, sim: Variant, id: int) -> bool:
 	mu._pol_head(F.n, "%s · %s, %s" % [cls[0], where, sim.states[int(e.cid)].name], cls[2], InfLayer.ICON)
 	var B: VBoxContainer = mu._insp_body
 	var why := InfSim.why(e)
-	B.add_child(Ui.hbox(8, [_state_pill(e.st), Ui.label(why, 12, Ui.FG2) if why != "" else Control.new()]))
+	var wl := _wrap(why) if why != "" else Control.new()
+	wl.custom_minimum_size.x = 0
+	wl.size_flags_horizontal = Control.SIZE_EXPAND_FILL   # the reason wraps by the state: the card keeps its width
+	B.add_child(Ui.hbox(8, [_state_pill(e.st), wl]))
 	if not e.get("in", false):   # the networks it needs, joined or not
 		B.add_child(W._sect("Мережі"))
 		var first := ""
@@ -101,6 +109,10 @@ static func ent(mu: Node, sim: Variant, id: int) -> bool:
 				first = q[0]
 			var nm := Ui.label("%s · %s" % [K[1], q[1]], 13, Ui.FG2)
 			nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			nm.clip_text = true   # a long one gives way to what the network gives: the card keeps its width
+			nm.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			nm.tooltip_text = nm.text
+			nm.mouse_filter = Control.MOUSE_FILTER_PASS
 			var paid: bool = I.get("toll", {}).get(q[0], []).has(InfSim.EN_ + int(e.id))
 			var tail := ("ваша мережа" if paid else "мережа держави") if ok else ("власний генератор: 50%" if q[0] == "power" else ("власна свердловина: 50%" if q[0] == "water" else ("лише місцеві: %d%%" % roundi(float(e.get("wkl", .5)) * 100) if q[0] == "pass" else "немає")))
 			B.add_child(Ui.margin(Ui.hbox(9, [Ui.icon(K[4], 15, Color(K[3])), nm, Ui.label(tail, 12, Ui.GOOD if ok else (Ui.WARN if q[0] in ["power", "water", "pass"] else Ui.BAD))]), 0, 3, 0, 3))
