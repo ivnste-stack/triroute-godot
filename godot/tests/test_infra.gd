@@ -15,6 +15,7 @@ static func _game(seed_value: int) -> Sim:
 	sim.road_rules = false
 	Polity.init(sim)
 	InfWorld.init(sim)
+	sim.CO.cash = GameSession.INF_CASH[1]
 	return sim
 
 
@@ -64,4 +65,57 @@ func test_infra_world_runs() -> String:
 	if ok < .6:
 		return "only %d%% of the enterprises work once joined: %s" % [roundi(ok * 100), st]
 	print("       %d enterprises (%d out of town); all joined: %s" % [I.ents.size(), out.size(), st])
+	return ""
+
+
+## a road laid along the lattice from a settlement to an enterprise near it switches the enterprise on at once
+## and costs the corporation its kilometres; taken up again, the enterprise is off and the money back
+func test_infra_road_connects() -> String:
+	if not ClassDB.class_exists("TRWorldGen"):
+		return "no native module"
+	var sim := _game(777)
+	var I := InfWorld.of(sim)
+	var best: Variant = null
+	var bd := INF
+	for e in I.ents:
+		if e.get("in", false):
+			continue
+		var ct: Dictionary = I.cities[int(e.city)]
+		var d := Vector2(e.x, e.z).distance_to(Vector2(ct.x, ct.z))
+		if d > .05 and d < bd:
+			bd = d
+			best = e
+	if best == null:
+		return "no enterprise out of town"
+	var e: Dictionary = best
+	var ct: Dictionary = I.cities[int(e.city)]
+	var a := InfRoads.city_node(sim, ct)
+	var b := InfRoads.ent_node(sim, e)
+	var ns := PolProd.way_to(sim, a, b)
+	if ns[ns.size() - 1] != b:
+		return "no way along the lattice from %s to %s" % [a, b]
+	var ck := InfRoads.check(sim, ns)
+	if ck[3] != "":
+		return "the road cannot be laid: %s" % ck[3]
+	var cash: float = float(sim.CO.cash)
+	var r := InfRoads.act_run(sim, ns)
+	if r.tone == "warn":
+		return "road refused: %s" % r.d
+	if e.st == "off" or int(e.g) < 0:
+		return "the enterprise is still off with a road to %s" % ct.name
+	if ct.st == "off":
+		return "the settlement is still grey with an enterprise on its road"
+	if absf(cash - float(sim.CO.cash) - float(ck[2])) > 1.0:
+		return "the road cost %s, the cash went down by %s" % [ck[2], cash - float(sim.CO.cash)]
+	for d in 5:
+		sim.co_day_begin()
+	if e.st == "off":
+		return "the enterprise went off again on its road"
+	# taken up: off again, the money back
+	for i in range(ns.size() - 1, 0, -1):
+		var sc := InfRoads.step_cost(sim, ns[i - 1], ns[i])
+		InfRoads.act_unstep(sim, ns[i - 1], ns[i], float(sc[1]))
+	if e.st != "off":
+		return "the enterprise works with its road taken up"
+	print("       a road of %d km for %s: %s → %s works" % [roundi(float(ck[1])), Ui.usd(float(ck[2])), ct.name, InfData.FAC[e.k].n])
 	return ""

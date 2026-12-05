@@ -110,9 +110,23 @@ static func init(sim: Variant) -> void:
 	var plan := _plan(sim, I, R)
 	_place(sim, I, R, plan)
 	_villages_near_work(sim, I, R)
+	_snap(sim, I)
 	InfSim.prime(sim)
 	for c in I.c:
 		I.c[c].erase("dem")
+
+
+## the settlements and the enterprises out of town stand on the nodes of the roads' lattice (the nearest on land):
+## the player's roads come right to them
+static func _snap(sim: Variant, I: Dictionary) -> void:
+	for o in I.cities + I.ents:
+		if o.get("in", false):
+			continue
+		var p := PolProd.rnode_xz(sim, PolProd.rnode_at(sim, float(o.x), float(o.z)))
+		var t := PolProd.tri_at(sim, p.x, p.y)
+		if t >= 0 and int(sim.world_d.sql[t]) >= 0:
+			o.x = p.x
+			o.z = p.y
 
 
 ## the world's towns are its cities; a few villages more in every state, on its farmland

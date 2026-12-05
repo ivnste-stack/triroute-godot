@@ -272,6 +272,7 @@ func _entries() -> Array:
 			out.append([{"t": "line", "c": Color("#0b1520"), "h": 2.0, "b": Color(1, 1, 1, .25)}, "Кордони держав"])
 			if InfWorld.on(sim):   # «Інфраструктура»: the settlements, the enterprises out of town by class, the states
 				out.append([{"t": "inf", "c": Color(InfData.STATE.ok[1])}, "Місто чи село"])
+				out.append([{"t": "line", "c": Color("#f4b453"), "h": 3.0, "b": Color(6 / 255.0, 12 / 255.0, 18 / 255.0, .6)}, "Ваші дороги"])
 				var have := {}
 				for e in InfWorld.of(sim).ents:
 					if not e.get("in", false):

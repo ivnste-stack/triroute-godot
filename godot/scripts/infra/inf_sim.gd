@@ -620,22 +620,8 @@ static func _consume(sim: Variant, I: Dictionary) -> void:
 		var v: float = minf(float(fl_.get("vehicles", 0.0)), InfWorld.FLEET * float(left[k][2]))
 		fl_["vehicles"] = float(fl_.get("vehicles", 0.0)) - v
 		_fl(I, k, "vehicles", 0.0, v)
-	var inside := {}   # the enterprises inside each settlement: [how many, how many short, how many stopped]
-	for e in I.ents:
-		if e.get("in", false):
-			var a: Array = inside.get(int(e.city), [0, 0, 0])
-			a[0] += 1
-			if e.st != "ok":
-				a[1] += 1
-			if e.st == "stop" or e.st == "off":
-				a[2] += 1
-			inside[int(e.city)] = a
-	var net := {}   # the groups the player's networks reach: more than one settlement, or an enterprise linked
-	for l in I.get("links", []):
-		net[int(I.cities[int(l[0])].g)] = true
-	for e in I.ents:
-		if not e.get("in", false) and int(e.g) >= 0:
-			net[int(e.g)] = true
+	var inside := _inside(I)
+	var net := _net(I)
 	for ct in I.cities:
 		var L: Array = left[int(ct.g)]
 		var base: float = (float(InfData.OUT_CITY.waste) + float(InfData.OUT_CITY.sewage) * 5.0) * float(L[2])
@@ -651,6 +637,68 @@ static func _consume(sim: Variant, I: Dictionary) -> void:
 				n += 1
 		ct.life = life / maxi(1, n)
 		ct.st = _city_state(ct, inside.get(int(ct.id), [0, 0, 0])) if net.has(int(ct.g)) else "off"   # grey: no network of the player's yet
+
+
+## the groups the player's networks reach: more than one settlement, or an enterprise linked
+static func _net(I: Dictionary) -> Dictionary:
+	var net := {}
+	for l in I.get("links", []):
+		net[int(I.cities[int(l[0])].g)] = true
+	for e in I.ents:
+		if not e.get("in", false) and int(e.g) >= 0:
+			net[int(e.g)] = true
+	return net
+
+
+static func _inside(I: Dictionary) -> Dictionary:
+	var inside := {}   # the enterprises inside each settlement: [how many, how many short, how many stopped]
+	for e in I.ents:
+		if e.get("in", false):
+			var a: Array = inside.get(int(e.city), [0, 0, 0])
+			a[0] += 1
+			if e.st != "ok":
+				a[1] += 1
+			if e.st == "stop" or e.st == "off":
+				a[2] += 1
+			inside[int(e.city)] = a
+	return inside
+
+
+## the player's networks changed (a road laid or taken up): the groups again, their stores joined, and the states
+## at once — what a road reaches starts work, what it no longer reaches stops
+static func refresh(I: Dictionary) -> void:
+	if not I.has("m"):
+		return
+	var was := {}
+	for ct in I.cities:
+		was[int(ct.id)] = int(ct.get("g", ct.id))
+	groups(I)
+	# the stores of the groups a road joined go to the joined group
+	var to := {}
+	for ct in I.cities:
+		var o: int = was[int(ct.id)]
+		if o != int(ct.g) and not to.has(o) and not I.keys.has(o):
+			to[o] = int(ct.g)
+	for o in to:
+		for d in ["m", "fleet"]:
+			if I[d].has(o):
+				var dst: Dictionary = I[d][to[o]]
+				for r in I[d][o]:
+					dst[r] = float(dst.get(r, 0.0)) + float(I[d][o][r])
+		for d in ["m", "fl", "fl_s", "pool", "fleet"]:
+			I[d].erase(o)
+	for e in I.ents:
+		if int(e.g) < 0:
+			if e.st != "off":
+				_off(e)
+		elif e.st == "off":
+			e.st = "ok"
+			e.lim = ""
+			e.load = 1.0
+	var net := _net(I)
+	var inside := _inside(I)
+	for ct in I.cities:
+		ct.st = _city_state(ct, inside.get(int(ct.id), [0, 0, 0])) if net.has(int(ct.g)) else "off"
 
 
 ## a settlement's state on the map, by its economy: how its basic needs are met and how its enterprises work

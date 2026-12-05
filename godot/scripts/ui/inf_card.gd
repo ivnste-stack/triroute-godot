@@ -76,6 +76,10 @@ static func ent(mu: Node, sim: Variant, id: int) -> bool:
 	var B: VBoxContainer = mu._insp_body
 	var why := InfSim.why(e)
 	B.add_child(Ui.hbox(8, [_state_pill(e.st), Ui.label(why, 12, Ui.FG2) if why != "" else Control.new()]))
+	if not e.get("in", false):
+		if int(e.get("link", -1)) >= 0:
+			B.add_child(_wrap("Дорогою під'єднано до мережі міста %s." % I.cities[int(e.link)].name, 12, Ui.MUTED))
+		B.add_child(_road_btn(mu, sim, InfRoads.ent_node(sim, e), "Прокласти дорогу звідси"))
 	if F.has("d"):
 		B.add_child(_wrap(F.d))
 	# what it makes: the main output a day now and at full capacity
@@ -153,6 +157,7 @@ static func city(mu: Node, sim: Variant, id: int) -> bool:
 	mu._pol_head(ct.name, "%s · %s" % [L[0], sim.states[int(ct.cid)].name], L[2], Ui.ACCENT)
 	var B: VBoxContainer = mu._insp_body
 	B.add_child(_state_pill(ct.get("st", "ok")))
+	B.add_child(_road_btn(mu, sim, InfRoads.city_node(sim, ct), "Прокласти дорогу з міста"))
 	var g: float = float(ct.get("grow", 0.0)) * 12.0
 	B.add_child(_chips([_chip("users", "Населення", Ui.people(float(ct.pop))),
 		_chip("chart", "Зміна за рік", "%s%.1f%%" % ["+" if g >= 0 else "−", absf(g) * 100.0], Ui.GOOD if g > 0 else (Ui.BAD if g < 0 else Ui.FG)),
@@ -210,6 +215,13 @@ static func _ent_list(mu: Node, B: VBoxContainer, head: String, list: Array) -> 
 		row.gui_input.connect(func(ev): if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
 			mu.show_inf("ent", eid))
 		B.add_child(row)
+
+
+## the road tool, from a settlement or an enterprise out of town
+static func _road_btn(mu: Node, sim: Variant, n: Vector2i, t: String) -> Control:
+	var b: Control = W._btn(t, "pri sm", "road", func(): mu.road_start(n))
+	b.tooltip_text = "Дорога від міста до підприємства вмикає його; між містами — об'єднує їхні ринки. Кілометр на рівнині — %s, у горах дорожче." % Ui.usd(InfRoads.KM)
+	return Ui.hbox(0, [b])
 
 
 static func _grp_ic(g: String) -> String:

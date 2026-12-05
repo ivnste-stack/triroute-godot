@@ -520,6 +520,8 @@ func _on_click(mp: Vector2) -> void:
 		course.click(mp)
 		return
 	if InfWorld.on(sim):   # «Інфраструктура»: an enterprise, a settlement, a state
+		if road_on:   # laying a road: the left button is the road tool's (_unhandled_input)
+			return
 		var ih: Variant = map.infl.hit(mp)
 		if ih != null:
 			show_inf(ih.kind, int(ih.id))
@@ -1396,13 +1398,34 @@ var _road_paint := false          # the left button held: the road follows the p
 var _road_stroke: Array = []      # the nodes the held button has passed
 
 
+## where the road being laid is drawn: «Інфраструктура»'s own layer, or the deposits' of «Держава»
+func _rl() -> Control:
+	return map.infl if InfWorld.on(sim) else map.deposits
+
+
+func _r_has(a: Vector2i, b: Vector2i) -> bool:
+	return InfRoads.has_edge(InfWorld.of(sim), a, b) if InfWorld.on(sim) else PolProd.has_edge(sim, a, b)
+
+
+## [new steps, why not] of a run of nodes
+func _r_check(ns: Array) -> Array:
+	if InfWorld.on(sim):
+		var ck := InfRoads.check(sim, ns)
+		return [ck[0], ck[3], ck[1], ck[2]]
+	var c := PolProd.run_check(sim, ns)
+	return [c[0], c[2]]
+
+
+var _road_hc := ""   # what the way under the pointer would cost
+
+
 func road_start(n: Vector2i) -> void:
 	road_on = true
 	_road_at = n
 	_road_undo = []
 	_road_paint = false
-	map.deposits.draft = [n]
-	map.deposits.draft_hover = []
+	_rl().draft = [n]
+	_rl().draft_hover = []
 	if _road_bar == null:
 		_road_bar = Ui.glass(Ui.GLASS_HI, Ui.LINE_HI)
 		add_child(_road_bar)
@@ -1411,6 +1434,9 @@ func road_start(n: Vector2i) -> void:
 			c.queue_free()
 	var lab := Ui.label("Наведи, куди вести дорогу, — клік прокладе її по сторонах трикутників; затисни й веди — піде за курсором.", 13)
 	var lab2 := Ui.label("Shift + клік — продовжити з іншої точки дороги, поселення чи родовища. Карту рухай правою кнопкою.", 12, Ui.FG2)
+	if InfWorld.on(sim):
+		lab2 = Ui.label("Дорога до міста вмикає підприємство; між містами — об'єднує їхні ринки. Shift + клік — продовжити з іншої точки дороги, міста чи підприємства.", 12, Ui.FG2)
+	_road_hc = ""
 	_road_lab = Ui.label("", 13, Ui.FG2)
 	var undo := W._btn("Скасувати", "sm", "undo", func(): road_undo())
 	var done := W._btn("Готово", "pri sm", "check", func(): road_stop())
@@ -1422,6 +1448,14 @@ func road_start(n: Vector2i) -> void:
 
 
 func _road_note() -> void:
+	if _road_lab != null and sim != null and InfWorld.on(sim):
+		var c := 0.0
+		var n := 0
+		for u in _road_undo:
+			c += float(u.w)
+			n += u.e.size()
+		_road_lab.text = "Прокладено кроків: %d · витрачено %s · у касі %s" % [n, Ui.usd(c), Ui.usd(float(sim.CO.cash))] + (" · " + _road_hc if _road_hc != "" else "")
+		return
 	if _road_lab != null and sim != null:
 		var w := 0.0
 		var n := 0
@@ -1434,8 +1468,8 @@ func _road_note() -> void:
 func road_stop() -> void:
 	road_on = false
 	_road_paint = false
-	map.deposits.draft = []
-	map.deposits.draft_hover = []
+	_rl().draft = []
+	_rl().draft_hover = []
 	if _road_bar != null:
 		_road_bar.visible = false
 	refresh()
@@ -1458,16 +1492,25 @@ func road_hover_at(n: Vector2i) -> void:   # (tests) the way shown as if the poi
 ## the way from the end to the node under the pointer, drawn green when it can be laid
 func _road_show(q: Variant) -> void:
 	if q == null:
-		map.deposits.draft_hover = []
+		_rl().draft_hover = []
 		return
 	var b := PolProd.rnode_round(q)
 	if b == _road_at:
-		map.deposits.draft_hover = []
+		_rl().draft_hover = []
 		return
 	var ns := PolProd.way_to(sim, _road_at, b)
-	map.deposits.draft_hover = ns
-	var ck := PolProd.run_check(sim, ns)
-	map.deposits.draft_ok = ck[2] == "" or (ns.size() > 1 and int(ck[0]) == 0 and ck[2] == "Тут дорога вже є")
+	_rl().draft_hover = ns
+	var ck := _r_check(ns)
+	_rl().draft_ok = ck[1] == "" or (ns.size() > 1 and int(ck[0]) == 0 and ck[1] == "Тут дорога вже є")
+	if InfWorld.on(sim):
+		var hc := ""
+		if int(ck[0]) > 0:
+			hc = "цей відрізок: %d км, %s" % [roundi(float(ck[2])), Ui.usd(float(ck[3]))]
+			if ck[1] != "":
+				hc += " — " + String(ck[1])
+		if hc != _road_hc:
+			_road_hc = hc
+			_road_note()
 
 
 ## the road from the end to b laid (along a road there already: just walked); false when it cannot be
@@ -1479,16 +1522,19 @@ func road_to(b: Vector2i) -> bool:
 		return false
 	var new_e := []
 	for i in range(1, ns.size()):
-		if not PolProd.has_edge(sim, ns[i - 1], ns[i]):
+		if not _r_has(ns[i - 1], ns[i]):
 			new_e.append([ns[i - 1], ns[i]])
 	if new_e.size():
-		var r := PolProd.act_run(sim, ns)
+		var inf := InfWorld.on(sim)
+		var r: Dictionary = InfRoads.act_run(sim, ns) if inf else PolProd.act_run(sim, ns)
 		if r.tone == "warn":
 			acted.emit(r)
 			return false
-		_road_undo.append({"e": new_e, "w": float(r.get("wood", 0.0)), "at": _road_at})
+		_road_undo.append({"e": new_e, "w": float(r.get("cost" if inf else "wood", 0.0)), "at": _road_at})
+		if inf and r.t != "":
+			acted.emit(r)
 	_road_at = ns[ns.size() - 1]
-	map.deposits.draft.append_array(ns.slice(1))
+	_rl().draft.append_array(ns.slice(1))
 	_road_stroke.append_array(ns.slice(1))
 	_road_note()
 	return true
@@ -1499,16 +1545,26 @@ func road_undo() -> void:
 		return
 	var u: Dictionary = _road_undo.pop_back()
 	for e in u.e:
-		PolProd.act_unstep(sim, e[0], e[1], float(u.w) / u.e.size())
+		if InfWorld.on(sim):
+			InfRoads.act_unstep(sim, e[0], e[1], float(u.w) / u.e.size())
+		else:
+			PolProd.act_unstep(sim, e[0], e[1], float(u.w) / u.e.size())
 	_road_at = u.at
-	map.deposits.draft = [u.at]
-	map.deposits.draft_hover = []
+	_rl().draft = [u.at]
+	_rl().draft_hover = []
 	_road_note()
 	acted.emit({})
 
 
 ## a node to go on from: on a road, a settlement or a deposit of the player's
 func _road_can_start(n: Vector2i) -> bool:
+	if InfWorld.on(sim):
+		var I := InfWorld.of(sim)
+		if I.cities.any(func(ct): return InfRoads.city_node(sim, ct) == n):
+			return true
+		if I.ents.any(func(e): return not e.get("in", false) and InfRoads.ent_node(sim, e) == n):
+			return true
+		return InfRoads.on_road(I, sim, n)
 	var P := PolProd.of(sim)
 	if P.towns.any(func(t): return PolProd.town_rnode(t) == n):
 		return true
@@ -1528,10 +1584,10 @@ func _road_press(mp: Vector2, shift: bool = false) -> void:
 	if shift:
 		if _road_can_start(b):
 			_road_at = b
-			map.deposits.draft = [b]
-			map.deposits.draft_hover = []
+			_rl().draft = [b]
+			_rl().draft_hover = []
 		else:
-			acted.emit({"tone": "warn", "t": "Звідси дорогу не продовжити", "d": "Shift + клік — на дорозі, поселенні або родовищі"})
+			acted.emit({"tone": "warn", "t": "Звідси дорогу не продовжити", "d": "Shift + клік — на дорозі, місті чи підприємстві" if InfWorld.on(sim) else "Shift + клік — на дорозі, поселенні або родовищі"})
 		return
 	_road_stroke = [_road_at]
 	if road_to(b):

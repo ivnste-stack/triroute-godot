@@ -13,6 +13,9 @@ var hits: Array = []       # {kind: "ent" | "city", id, p: Vector2, r}
 var hover: Variant = null  # {kind, id}
 var sel: Variant = null    # {kind, id}: ringed
 var _key := ""
+var draft: Array = []         # the road being laid: its nodes so far
+var draft_hover: Array = []   # the run the pointer points at
+var draft_ok := true
 
 
 func _ready() -> void:
@@ -32,7 +35,7 @@ func _process(_d: float) -> void:
 			queue_redraw()
 		return
 	var I := InfWorld.of(session.sim)
-	var k := "%s|%s|%d|%s|%s|%d" % [camera.global_transform, size, int(I.get("ver", 0)) / 3, hover, sel, MapVis.ver]
+	var k := "%s|%s|%d|%s|%s|%d|%d|%d|%s|%s" % [camera.global_transform, size, int(I.get("ver", 0)) / 3, hover, sel, MapVis.ver, int(I.get("rver", 0)), draft.size(), draft_hover, draft_ok]
 	if k != _key:
 		_key = k
 		queue_redraw()
@@ -92,6 +95,7 @@ func _draw() -> void:
 	var vw := size
 	var far: bool = camera.dist > 16.0
 	var h := clampf(80.0 / camera.dist, 9.5, 13.0)   # an enterprise's half-diagonal
+	_roads(I)
 	# the enterprises out of town
 	var hid := {}
 	for i in InfData.CLS.size():
@@ -143,6 +147,48 @@ func _draw() -> void:
 		var q: Variant = _proj(e.x, e.z) if not e.is_empty() else null
 		if q != null:
 			_label(q + Vector2(h * .9 + 6.0, 0), "%s · %s" % [InfData.FAC[e.k].n, InfData.STATE[e.st][0]], 11, TownLayer.F_INTER_SB)
+
+
+func _proj_n(n: Vector2i) -> Variant:
+	var c := PolProd.rnode_xz(session.sim, n)   # the roads' lattice
+	return _proj(c.x, c.y)
+
+
+## the player's roads: as the game's own roads, an amber line on a dark casing; the road being laid — the way
+## along the triangles' sides to where the pointer is (green: it can be laid), a ring at its end
+func _roads(I: Dictionary) -> void:
+	if not MapVis.vis("own_roads") and draft.is_empty():
+		return
+	var rw := clampf(30.0 / camera.dist, 2.0, 4.0)
+	var dark := Color(6 / 255.0, 12 / 255.0, 18 / 255.0, .7)
+	var amber := Color("#f4b453")
+	var segs := []
+	for k in (I.get("roads", {}) if MapVis.vis("own_roads") else {}):
+		var v: PackedStringArray = String(k).split(",")
+		var qa: Variant = _proj_n(Vector2i(int(v[0]), int(v[1])))
+		var qb: Variant = _proj_n(Vector2i(int(v[2]), int(v[3])))
+		if qa != null and qb != null:
+			segs.append([qa, qb])
+	for sg in segs:
+		draw_line(sg[0], sg[1], dark, rw + 2.5, true)
+	for sg in segs:
+		draw_line(sg[0], sg[1], amber, rw, true)
+	for sg in segs:   # round joints
+		draw_circle(sg[0], rw / 2.0, amber, true, -1.0, true)
+		draw_circle(sg[1], rw / 2.0, amber, true, -1.0, true)
+	if draft_hover.size() > 1:
+		var pts := PackedVector2Array()
+		for n in draft_hover:
+			var q: Variant = _proj_n(n)
+			if q != null:
+				pts.append(q)
+		if pts.size() > 1:
+			draw_polyline(pts, Color(Ui.GOOD if draft_ok else Ui.BAD, .85), rw + 1.0, true)
+			draw_circle(pts[pts.size() - 1], 4.0, Color(Ui.GOOD if draft_ok else Ui.BAD), true, -1.0, true)
+	if draft.size() > 0:
+		var q0: Variant = _proj_n(draft[draft.size() - 1])
+		if q0 != null:
+			draw_arc(q0, 8.0, 0, TAU, 24, Ui.ACCENT, 2.0, true)
 
 
 ## a name on the map's own label plate (TownLayer): dark, a faint border, Inter; at its left middle

@@ -875,6 +875,23 @@ func _on_world(w: Dictionary) -> void:
 				session.sim.co_day_begin()
 				if d % 30 == 29:
 					InfSim.month(session.sim)
+		if _args.has("infroad") and InfWorld.on(session.sim):   # test: roads from a big town to the enterprises near it, the tool on
+			var sm := session.sim
+			var I := InfWorld.of(sm)
+			var big: Array = I.cities.filter(func(c): return int(c.lvl) >= 2)
+			big.sort_custom(func(a, b): return I.ents.filter(func(e): return not e.get("in", false) and int(e.city) == int(a.id)).size() > I.ents.filter(func(e): return not e.get("in", false) and int(e.city) == int(b.id)).size())
+			var ct: Dictionary = big[0]
+			var near: Array = I.ents.filter(func(e): return not e.get("in", false) and int(e.city) == int(ct.id) and Vector2(e.x - ct.x, e.z - ct.z).length() > .1)
+			near.sort_custom(func(a, b): return Vector2(a.x - ct.x, a.z - ct.z).length() < Vector2(b.x - ct.x, b.z - ct.z).length())
+			var a := InfRoads.city_node(sm, ct)
+			for e in near.slice(0, mini(2, near.size())):
+				InfRoads.act_run(sm, PolProd.way_to(sm, a, InfRoads.ent_node(sm, e)))
+			for d in 10:
+				sm.co_day_begin()
+			map.camera.look_at_point(Vector2(ct.x, ct.z), float(_args.infroad))
+			if near.size() > 2:
+				map_ui.road_start(a)
+				map_ui.road_hover_at(InfRoads.ent_node(sm, near[2]))
 		if _args.has("polmonths") and session.sim.CO.has("pol") and not InfWorld.on(session.sim):   # test: «Держава», a few months of the economy
 			for i in int(_args.polmonths):
 				PolDip.month(session.sim)
