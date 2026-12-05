@@ -175,13 +175,17 @@ func _proj_n(n: Vector2i) -> Variant:
 	return _proj(c.x, c.y)
 
 
-## the player's networks: each a dashed line in its own colour on a dark casing (the roads orange, the power lines
-## yellow, the gas pipes blue…) — side by side where they share a side of the lattice; the line
-## being laid — the way along the triangles' sides to where the pointer is (green: it can be laid), a ring at its end
-func _roads(I: Dictionary) -> void:
-	var rw := clampf(22.0 / camera.dist, 1.8, 3.0)
-	var gap := rw + 1.5   # the lines side by side
-	var by := {}   # a side of the lattice → the kinds laid on it, in their order: [kind, the player's]
+var _by_key := ""
+var _by: Array = []   # [node a, node b, [[kind, the player's], …]] of every side with a line on it
+
+
+## the sides with lines, by the kinds on each (rebuilt when the networks or the legend's toggles change)
+func _sides(I: Dictionary) -> Array:
+	var key := "%d|%d" % [int(I.get("rver", 0)), MapVis.ver]
+	if key == _by_key:
+		return _by
+	_by_key = key
+	var by := {}
 	for kind in InfRoads.ORDER:
 		if not MapVis.vis("own_" + kind):
 			continue
@@ -190,18 +194,47 @@ func _roads(I: Dictionary) -> void:
 				if not by.has(k):
 					by[k] = []
 				by[k].append([kind, own])
+	_by = []
 	for k in by:
 		var v: PackedStringArray = String(k).split(",")
-		var qa: Variant = _proj_n(Vector2i(int(v[0]), int(v[1])))
-		var qb: Variant = _proj_n(Vector2i(int(v[2]), int(v[3])))
+		_by.append([Vector2i(int(v[0]), int(v[1])), Vector2i(int(v[2]), int(v[3])), by[k]])
+	return _by
+
+
+## the networks: each a dashed line in its own colour, side by side where they share a side of the lattice (the
+## bundle centred on it); the states' old lines thin and dim, the player's bright. Only what is on the screen,
+## cut at its edges, and all the dashes of a colour in one draw
+func _roads(I: Dictionary) -> void:
+	var rw := clampf(22.0 / camera.dist, 1.8, 3.0)
+	var gap := rw + 1.5   # the lines side by side
+	var R := Rect2(Vector2(-20, -20), size + Vector2(40, 40))
+	var P := {}   # a node → its point on the screen (null: behind the camera)
+	var B := {}   # [colour, width] → the dashes' ends
+	for sd in _sides(I):
+		var qa: Variant = P.get(sd[0], 0)
+		if typeof(qa) == TYPE_INT:
+			qa = _proj_n(sd[0])
+			P[sd[0]] = qa
+		var qb: Variant = P.get(sd[1], 0)
+		if typeof(qb) == TYPE_INT:
+			qb = _proj_n(sd[1])
+			P[sd[1]] = qb
 		if qa == null or qb == null:
 			continue
+		if not R.intersects(Rect2(qa, Vector2.ZERO).expand(qb).grow(gap * 3.0)):
+			continue
 		var nv: Vector2 = (qb - qa).orthogonal().normalized()
-		var ks: Array = by[k]
-		for i in ks.size():   # the bundle centred on the side; the states' old lines thin and dim, the player's bright
+		var ks: Array = sd[2]
+		for i in ks.size():
 			var o: Vector2 = nv * gap * (float(i) - float(ks.size() - 1) / 2.0)
 			var own: bool = ks[i][1]
-			draw_dashed_line(qa + o, qb + o, Color(InfRoads.KINDS[ks[i][0]][3], 1.0 if own else .38), rw if own else rw * .6, 9.0 if own else 5.0, true, true)
+			var bk := [ks[i][0], own]
+			if not B.has(bk):
+				B[bk] = PackedVector2Array()
+			_dashes(B[bk], qa + o, qb + o, 9.0 if own else 5.0, R)
+	for bk in B:
+		var own: bool = bk[1]
+		draw_multiline(B[bk], Color(InfRoads.KINDS[bk[0]][3], 1.0 if own else .38), rw if own else rw * .6, true)
 	if draft_hover.size() > 1:
 		var pts := PackedVector2Array()
 		for n in draft_hover:
@@ -215,6 +248,42 @@ func _roads(I: Dictionary) -> void:
 		var q0: Variant = _proj_n(draft[draft.size() - 1])
 		if q0 != null:
 			draw_arc(q0, 8.0, 0, TAU, 24, Ui.ACCENT, 2.0, true)
+
+
+
+## the dashes of a line (dash and gap of d px, counted from its start so they stay put as it is cut) inside R
+static func _dashes(out: PackedVector2Array, a: Vector2, b: Vector2, d: float, R: Rect2) -> void:
+	var L := a.distance_to(b)
+	if L < .5:
+		return
+	# the part of the line inside R (Liang–Barsky)
+	var t0 := 0.0
+	var t1 := 1.0
+	var dv := b - a
+	for e in [[-dv.x, a.x - R.position.x], [dv.x, R.end.x - a.x], [-dv.y, a.y - R.position.y], [dv.y, R.end.y - a.y]]:
+		var p: float = e[0]
+		var q: float = e[1]
+		if absf(p) < 1e-6:
+			if q < 0:
+				return
+			continue
+		var r := q / p
+		if p < 0:
+			t0 = maxf(t0, r)
+		else:
+			t1 = minf(t1, r)
+		if t0 > t1:
+			return
+	var per := d * 2.0
+	var s := floorf(t0 * L / per) * per
+	var u := dv / L
+	while s < t1 * L:
+		var e0 := maxf(s, t0 * L)
+		var e1 := minf(s + d, t1 * L)
+		if e1 > e0:
+			out.append(a + u * e0)
+			out.append(a + u * e1)
+		s += per
 
 
 ## a name on the map's own label plate (TownLayer): dark, a faint border, Inter; at its left middle
