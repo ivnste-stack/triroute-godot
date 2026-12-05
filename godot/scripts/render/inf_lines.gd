@@ -105,6 +105,16 @@ static func _put(buf: PackedFloat32Array, o: int, k: float, code: float, ua: flo
 	return o + 16
 
 
+var _t := 0.0
+
+
+## the light's clock: it runs while the game does
+func tick(d: float, running: bool) -> void:
+	if running:
+		_t = fmod(_t + d, 3600.0)
+		_mf.set_shader_parameter("t", _t)
+
+
 ## the camera: its matrix and the lines' widths (px)
 func set_camera(camera: MapCamera, screen: Vector2, w_own: float) -> void:
 	var vp := camera.get_camera_projection() * Projection(camera.get_camera_transform().affine_inverse())
@@ -115,8 +125,7 @@ func set_camera(camera: MapCamera, screen: Vector2, w_own: float) -> void:
 	for m in [_mf]:
 		m.set_shader_parameter("view_proj", vp)
 		m.set_shader_parameter("screen", screen)
-		m.set_shader_parameter("w_own", w_own)
-		m.set_shader_parameter("w_state", maxf(w_own * .62, 2.0))
+		m.set_shader_parameter("w_own", w_own * .72)
 		m.set_shader_parameter("gap", maxf(w_own * .3, 1.5))
 		m.set_shader_parameter("globe", Globe.on)
 		m.set_shader_parameter("g_k", Vector3(Globe.ax, Globe.az, Globe.R))

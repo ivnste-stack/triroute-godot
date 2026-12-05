@@ -275,10 +275,9 @@ func _entries() -> Array:
 			if InfWorld.on(sim):   # «Інфраструктура»: the settlements, the enterprises out of town by class, the states
 				out.append([{"t": "inf", "c": Color(InfData.STATE.ok[1])}, "Місто чи село"])
 				var nk := MapVis.inf_net
-				if nk != "":   # the network of the layer: the player's line, a state's
-					out.append([{"t": "line", "c": Color(InfRoads.KINDS[nk][3]), "h": 3.5}, "%s — ваша мережа" % InfRoads.KINDS[nk][1]])
-					var cs := Color(InfRoads.KINDS[nk][3]).lerp(Color(.42, .46, .5), .3) * .9
-					out.append([{"t": "line", "c": Color(cs, 1.0), "h": 2.2}, "Мережа держави"])
+				if nk != "":   # the network of the layer (the player's and the states' alike)
+					var cs := Color(InfRoads.KINDS[nk][3]).lerp(Color(.42, .46, .5), .2) * .92
+					out.append([{"t": "line", "c": Color(cs, 1.0), "h": 3.0}, InfRoads.KINDS[nk][0]])
 				var have := {}
 				for e in InfWorld.of(sim).ents:
 					if not e.get("in", false):
@@ -288,7 +287,7 @@ func _entries() -> Array:
 						out.append([{"t": "infq", "i": InfData.CLS[i][2], "c": Color("#aab4be")}, InfData.CLS[i][0]])
 				for k in InfData.STATE:
 					out.append([{"t": "infq", "c": Color(InfData.STATE[k][1])}, "Колір: %s" % InfData.STATE[k][0].to_lower()])
-				out.append(["note", "Заводи готових товарів стоять у містах — вони в картці міста. Сіре — підприємство, до якого ще не веде потрібна йому мережа: воно не працює. Мережі — кожна окремим шаром мапи (угорі «Шар мапи»; коли прокладаєте мережу, її шар вмикається сам): тонші тьмяніші лінії — мережі держав, яскраві — ваші; світло біжить від тих, хто виробляє, до тих, хто споживає. Золоте коло — мета вашого контракту"])
+				out.append(["note", "Заводи готових товарів стоять у містах — вони в картці міста. Сіре — підприємство, до якого ще не веде потрібна йому мережа: воно не працює. Мережі — кожна окремим шаром мапи (угорі «Шар мапи»; коли прокладаєте мережу, її шар вмикається сам): ваші й державні лінії однакові (чия ділянка — у картці міста чи підприємства); світло біжить від тих, хто виробляє, до тих, хто споживає. Золоте коло — мета вашого контракту"])
 			elif sim.CO.has("pol"):   # «Держава»: the player's own towns and roads, the deposits
 				out.append([_sq(Color("#5cc8f2"), Color("#071420"), Vector2(8, 8), 1.5), "Ваші міста"])
 				out.append([{"t": "line", "c": Color("#f4b453"), "h": 3.0, "b": Color(6 / 255.0, 12 / 255.0, 18 / 255.0, .6)}, "Ваші дороги"])

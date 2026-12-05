@@ -20,6 +20,8 @@ static func _row(ic: String, name: String, q: float, val: String, tip: String = 
 	var c: Color = col if col != null else _q_col(q)
 	var nm := Ui.label(name, 13, Ui.FG2)
 	nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	nm.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS   # a long name gives way: the card keeps its width
+	nm.clip_text = true
 	var m := W._meter(clampf(q, 0.0, 1.0), c, 70)
 	m.size_flags_horizontal = Control.SIZE_SHRINK_END
 	var v := Ui.num(val, 13, c)
@@ -38,6 +40,19 @@ static func _state_pill(st: String) -> Control:
 	p.add_theme_stylebox_override("panel", Ui.box(Color(col, .12), Color(col, .6), 1, Vector4(9, 4, 9, 4)))
 	var d := Ui.hbox(6, [Ui.label("●", 11, col), Ui.label(InfData.STATE[st][0], 12, col, Ui.font("body", 600))])
 	p.add_child(d)
+	p.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	return p
+
+
+## a text in the state's box (the reason an enterprise stands or is short): wraps in a narrow column
+static func _pill(t: String, col: Color) -> Control:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", Ui.box(Color(col, .1), Color(col, .45), 1, Vector4(9, 4, 9, 4)))
+	var l := Ui.label(t, 12, col)
+	if t.length() > 30:   # a long one wraps
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.custom_minimum_size.x = 190
+	p.add_child(l)
 	p.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	return p
 

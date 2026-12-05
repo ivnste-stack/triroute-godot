@@ -113,6 +113,8 @@ static func init(sim: Variant) -> void:
 	_snap(sim, I)
 	InfRoads.state_build(sim)   # the states' own old networks (and the groups they make)
 	InfSim.prime(sim)
+	InfSim.day(sim)   # a first day worked out: the towns' provision is known from the start
+	I.day = 0
 	for c in I.c:
 		I.c[c].erase("dem")
 

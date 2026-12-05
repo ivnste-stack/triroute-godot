@@ -11,13 +11,13 @@ render_mode skip_vertex_transform;
 
 uniform mat4 view_proj;
 uniform vec2 screen;
-uniform float w_own = 5.0;        // the player's line, px
-uniform float w_state = 3.2;      // a state's
+uniform float w_own = 3.6;        // a line, px (the player's and the states' alike)
 uniform float gap = 1.5;          // between the lines that share a side
 uniform vec3 pal[8];
 uniform float period = 170.0;    // km between two pulses
 uniform float tail = 55.0;       // km of a pulse's fading tail
 uniform float speed = 110.0;     // km a second
+uniform float t = 0.0;           // seconds of the game running (stands on the pause)
 
 uniform bool globe = false;
 uniform vec3 g_k = vec3(.19, .19, 5.3);
@@ -44,20 +44,19 @@ vec4 clip_of(vec2 p) {
 void vertex() {
 	vec2 hs = screen * 0.5;
 	float code = COLOR.g + 0.25;
-	bool own = mod(code, 2.0) >= 1.0;
 	float slot = floor(mod(code, 32.0) / 2.0);
 	float n = max(floor(mod(code, 512.0) / 32.0), 1.0);
 	bool hub_a = mod(code, 1024.0) >= 512.0, hub_b = code >= 1024.0;
-	float w = own ? w_own : w_state;
+	float w = w_own;   // the player's lines as the states': one look
 	float pitch = w_own + gap;
 	float off = (slot - (n - 1.0) * 0.5) * pitch;
 	float ext = w * 0.5 + 1.0;
 	v_w = w;
 	v_u = COLOR.ba;
-	v_k = own ? 1.0 : 0.6;
+	v_k = 0.85;
 	int ci = int(COLOR.r + 0.5);
 	vec3 c = pal[clamp(ci, 0, 7)];
-	v_c = own ? c : mix(c, vec3(0.42, 0.46, 0.5), 0.3) * 0.9;
+	v_c = mix(c, vec3(0.42, 0.46, 0.5), 0.2) * 0.92;
 	const float EPS = 0.1;
 	vec2 s = vec2(-1e5);
 	v_p = vec2(0.0);
@@ -96,7 +95,7 @@ void fragment() {
 		vec3 rgb = v_c;
 		if (v_u.x >= 0.0) {
 			float km = mix(v_u.x, v_u.y, clamp(v_p.x / max(v_len, 1e-3), 0.0, 1.0));
-			float ph = mod(TIME * speed - km, period);   // km behind the pulse's head
+			float ph = mod(t * speed - km, period);   // km behind the pulse's head
 			float p = (1.0 - smoothstep(0.0, tail, ph)) * smoothstep(period, period - 6.0, ph);
 			float cc = 1.0 - clamp(d / hw, 0.0, 1.0);   // 1 on the axis, 0 at the edge: the light stays inside
 			rgb = mix(rgb, vec3(1.0), p * v_k * (0.45 + 0.5 * cc));

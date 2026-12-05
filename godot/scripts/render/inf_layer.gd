@@ -50,6 +50,7 @@ func _process(_d: float) -> void:
 		return
 	var I := InfWorld.of(session.sim)
 	_net_lines(I)
+	_lines.tick(_d, session.speed > 0)
 	_marks(I)
 	_mk.visible = true
 	_mk.set_camera(camera, size)

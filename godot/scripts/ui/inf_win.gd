@@ -60,6 +60,38 @@ func _clickable(c: Control, cb: Callable) -> Control:
 	return c
 
 
+## the rows of a table (after its head) lit under the pointer, a click on one does its action
+func _link_rows(tb: Control, acts: Array) -> void:
+	var rs := tb.get_children().slice(1)
+	for i in mini(rs.size(), acts.size()):
+		var r: PanelContainer = rs[i]
+		var base: StyleBox = r.get_theme_stylebox("panel")
+		var hv: StyleBoxFlat = (base as StyleBoxFlat).duplicate()
+		hv.bg_color = Color(1, 1, 1, .06)
+		_ignore(r)
+		r.mouse_filter = Control.MOUSE_FILTER_STOP
+		r.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		r.mouse_entered.connect(func(): r.add_theme_stylebox_override("panel", hv))
+		r.mouse_exited.connect(func(): r.add_theme_stylebox_override("panel", base))
+		var cb: Callable = acts[i]
+		r.gui_input.connect(func(e): if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+			cb.call())
+
+
+## a note in a narrow column: wraps, the window keeps its width
+static func _note_w(t: String) -> Label:
+	var l := InfCard._wrap(t)
+	l.custom_minimum_size.x = 140
+	return l
+
+
+static func _ignore(c: Control) -> void:
+	for x in c.get_children():
+		if x is Control:
+			x.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_ignore(x)
+
+
 func _flag_name(cid: int, size := 13) -> Control:
 	var s: Dictionary = sim.states[cid]
 	var fl := Flags.rect(s, 22, 15)
@@ -329,12 +361,18 @@ func city(body: VBoxContainer) -> void:
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(sp)
-	head.add_child(InfCard._state_pill(ct.get("st", "ok")))
+	# the state and the button: one height, side by side
+	var pill := InfCard._state_pill(ct.get("st", "ok"))
+	var act := Ui.hbox(8, [pill])
 	if mu != null:
 		var n := InfRoads.city_node(sim, ct)
-		head.add_child(Windows._btn("Прокласти мережу з міста", "pri sm", "road", func():
+		act.add_child(Windows._btn("Прокласти мережу з міста", "pri sm", "road", func():
 			w._do({"close_win": true})
 			mu.road_start(n)))
+	for c in act.get_children():
+		c.size_flags_vertical = Control.SIZE_FILL
+	act.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head.add_child(act)
 	body.add_child(head)
 	var mine: Array = I.ents.filter(func(e): return int(e.city) == id)
 	var inside: Array = mine.filter(func(e): return e.get("in", false))
@@ -381,11 +419,11 @@ func city(body: VBoxContainer) -> void:
 		var C: Array = InfData.CLS[cl]
 		lrows.append([Ui.hbox(8, [Ui.icon(C[2], 16, Color(C[3])), Ui.label(C[0], 13, Ui.FG)]), Ui.num(Ui.grp(roundi(have)), 13),
 			Ui.num(Ui.grp(roundi(dem)), 13, Ui.FG2), Ui.num(_pct(q) if dem >= 1.0 else "—", 13, _q_col(q) if dem >= 1.0 else Ui.MUTED),
-			Ui.label("безробітні переїдуть туди, де є робота" if sup > dem * 1.05 + 1.0 else ("бракує — приїдуть з інших міст" if dem > sup + 1.0 else ""), 12, Ui.FG2)])
+			_note_w("безробітні переїдуть туди, де є робота" if sup > dem * 1.05 + 1.0 else ("бракує — приїдуть з інших міст" if dem > sup + 1.0 else ""))])
 	if lrows.size():
 		body.add_child(W._sect("Фахівці"))
 		body.add_child(Ui.hint("Фахівці живуть у містах і працюють там, куди можуть доїхати: у своєму місті або в містах і на підприємствах, з'єднаних вашим пасажирським маршрутом. Щомісяця частина безробітних переїжджає туди, де їм бракує рук, — спершу у своїй державі, потім з інших.", "users"))
-		body.add_child(W._table([["Галузь", 0, false], ["Живуть тут", 100, true], ["Робочих місць", 110, true], ["Зайнятість", 90, true], ["", 250, false]], lrows))
+		body.add_child(W._table([["Галузь", 230, false], ["Живуть тут", 80, true], ["Робочих місць", 100, true], ["Зайнятість", 80, true], ["", 0, false]], lrows))
 	# its enterprises: inside the town (not on the map) and around it
 	for part in [["Підприємства в місті · %d", inside], ["Підприємства поруч · %d", near]]:
 		var list: Array = part[1]
@@ -393,13 +431,20 @@ func city(body: VBoxContainer) -> void:
 			continue
 		body.add_child(W._sect(part[0] % list.size()))
 		var rows := []
+		var go := []
 		for e in list:
 			var F: Dictionary = InfData.FAC[e.k]
 			var cls: Array = InfData.CLS[int(e.c)]
 			var eid: int = int(e.id)
-			var nm := _clickable(Ui.hbox(8, [Ui.icon(cls[2], 16, Color(cls[3])), Ui.vbox(0, [Windows._b(F.n, 13), Ui.label(cls[0], 11, Ui.MUTED)])]), func(): w._do({"inf_ent": eid}))
-			rows.append([nm, Ui.num(_pct(float(e.f)), 13, _q_col(float(e.f))), Ui.label(InfData.STATE[e.st][0], 12, Color(InfData.STATE[e.st][1])), Ui.label(InfSim.why(e), 12, Ui.FG2)])
-		body.add_child(W._table([["Підприємство", 0, false], ["Завантаження", 100, true], ["Стан", 110, false], ["Чому", 250, false]], rows))
+			var nm := Ui.hbox(8, [Ui.icon(cls[2], 16, Color(cls[3])), Ui.vbox(0, [Windows._b(F.n, 13), Ui.label(cls[0], 11, Ui.MUTED)])])
+			var sc := Color(InfData.STATE[e.st][1])
+			var why := InfSim.why(e)
+			var wbox := Ui.hbox(0, [InfCard._pill(why, sc)] if why != "" else [])
+			rows.append([nm, Ui.num(_pct(float(e.f)), 13, _q_col(float(e.f))), Ui.hbox(0, [InfCard._state_pill(e.st)]), wbox])
+			go.append(func(): w._do({"inf_ent": eid}))
+		var tb := W._table([["Підприємство", 210, false], ["Завантаження", 96, true], ["Стан", 120, false], ["Чому", 0, false]], rows)
+		_link_rows(tb, go)
+		body.add_child(tb)
 
 
 # ====================================================================== «Держави»
