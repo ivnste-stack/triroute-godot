@@ -18,19 +18,17 @@ var draft_hover: Array = []   # the run the pointer points at
 var draft_ok := true
 
 
-var _lines: Node2D            # the networks' lines under the marks (shaders/inf_flow.gdshader: the pulses of light)
-var _lmat: ShaderMaterial
+var _lines: InfLines         # the networks' lines under the marks (on the GPU: shaders/inf_flow.gdshader)
+var _lk := ""
 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	_lines = Node2D.new()
+	_lines = InfLines.new()
 	_lines.show_behind_parent = true
-	_lmat = ShaderMaterial.new()
-	_lmat.shader = load("res://shaders/inf_flow.gdshader")
-	_lines.material = _lmat
+	_lines.visible = false
 	add_child(_lines)
 
 
@@ -40,11 +38,13 @@ func _on() -> bool:
 
 func _process(_d: float) -> void:
 	if not _on():
+		_lines.visible = false
 		if not hits.is_empty():
 			hits = []
 			queue_redraw()
 		return
 	var I := InfWorld.of(session.sim)
+	_net_lines(I)
 	var k := "%s|%s|%d|%s|%s|%d|%d|%d|%s|%s|%s" % [camera.global_transform, size, int(I.get("ver", 0)) / 3, hover, sel, MapVis.ver, int(I.get("rver", 0)), draft.size(), draft_hover, draft_ok, InfCtr.taken(I).map(func(x): return x.id)]
 	if k != _key:
 		_key = k
@@ -98,15 +98,20 @@ func _town(q: Vector2, h: float, col: Color) -> void:
 
 
 func _draw() -> void:
+	Perf.begin("inf_layer._draw")
+	_draw_t()
+	Perf.end("inf_layer._draw")
+
+
+func _draw_t() -> void:
 	hits = []
-	RenderingServer.canvas_item_clear(_lines.get_canvas_item())
 	if not _on() or camera.dist > 60:
 		return
 	var I := InfWorld.of(session.sim)
 	var vw := size
 	var far: bool = camera.dist > 16.0
 	var h := clampf(80.0 / camera.dist, 9.5, 13.0)   # an enterprise's half-diagonal
-	_roads(I)
+	_draft()
 	# the enterprises out of town
 	var hid := {}
 	for i in InfData.CLS.size():
@@ -129,7 +134,7 @@ func _draw() -> void:
 		var hh := h
 		var sq := hh * .9
 		_sq(q, sq)
-		var ic := sq * 1.45
+		var ic := snappedf(sq * 1.45, 2.0)   # a few sizes only: each is an icon rasterized once
 		draw_texture_rect(Icons.tex(InfData.CLS[int(e.c)][2], col, ic, 1.8), Rect2(q - Vector2(ic, ic) / 2.0, Vector2(ic, ic)), false)
 		if sl:
 			draw_rect(Rect2(q - Vector2(sq, sq), Vector2(sq, sq) * 2.0).grow(4.0), Ui.ACCENT, false, 2.0)
@@ -212,64 +217,31 @@ func _sides(I: Dictionary) -> Array:
 	return _by
 
 
-## the networks: each a solid line in its own colour (a side with several, by a town or an enterprise: cut in
-## as many pieces); the states' old lines thin and dim, the player's bright; pulses of light run along them from
-## the makers to the users (the shader). Only the sides on the screen; all of them one triangle array
-func _roads(I: Dictionary) -> void:
-	var rw := clampf(44.0 / camera.dist, 3.2, 6.5)   # the player's line in px; a state's is .65 of it
-	var hw := rw * .5 + 1.5                          # the quad's half-width: the line and a pixel to smooth its edge
-	_lmat.set_shader_parameter("core_own", rw * .5 / hw)
-	_lmat.set_shader_parameter("core_state", rw * .325 / hw)
-	var R := Rect2(Vector2(-20, -20), size + Vector2(40, 40))
+## the line's width (px) at the camera's distance; a state's is thinner
+func _lw() -> float:
+	return clampf(44.0 / camera.dist, 3.2, 6.5)
+
+
+## the networks: built again when they, the legend's toggles or the flows change; the camera only moves them
+## (the GPU). Far off (where the marks are not drawn either) none
+func _net_lines(I: Dictionary) -> void:
+	if camera.dist > 60:
+		_lines.visible = false
+		return
 	var FD := _flow(I)
-	var P := {}   # a node → its point on the screen (null: behind the camera)
-	var pts := PackedVector2Array()
-	var cols := PackedColorArray()
-	var uvs := PackedVector2Array()
-	var idx := PackedInt32Array()
-	for sd in _sides(I):
-		var qa: Variant = P.get(sd[0], 0)
-		if typeof(qa) == TYPE_INT:
-			qa = _proj_n(sd[0])
-			P[sd[0]] = qa
-		var qb: Variant = P.get(sd[1], 0)
-		if typeof(qb) == TYPE_INT:
-			qb = _proj_n(sd[1])
-			P[sd[1]] = qb
-		if qa == null or qb == null:
-			continue
-		if not R.intersects(Rect2(qa, Vector2.ZERO).expand(qb).grow(hw)):
-			continue
-		var nv: Vector2 = (qb - qa).orthogonal().normalized() * hw
-		var ks: Array = sd[2]
-		var n := ks.size()
-		for i in n:
-			var kind: String = ks[i][0]
-			var D: Dictionary = FD.get(kind, {})
-			var da: float = float(D.get(sd[0], -1.0))
-			var db: float = float(D.get(sd[1], -1.0))
-			if da < 0 or db < 0:
-				da = -1.0
-				db = -1.0
-			var t0 := float(i) / n
-			var t1 := float(i + 1) / n
-			var p0: Vector2 = qa.lerp(qb, t0)
-			var p1: Vector2 = qa.lerp(qb, t1)
-			var tg: Vector2 = (qb - qa).normalized() * rw * .5   # a little over the joints
-			if i == 0:
-				p0 -= tg
-			if i == n - 1:
-				p1 += tg
-			var u0 := lerpf(da, db, t0) if da >= 0 else -1.0
-			var u1 := lerpf(da, db, t1) if da >= 0 else -1.0
-			var c := Color(InfRoads.KINDS[kind][3], 1.0 if ks[i][1] else .45)
-			var v := pts.size()
-			pts.append_array([p0 + nv, p0 - nv, p1 + nv, p1 - nv])
-			cols.append_array([c, c, c, c])
-			uvs.append_array([Vector2(u0, 1), Vector2(u0, -1), Vector2(u1, 1), Vector2(u1, -1)])
-			idx.append_array([v, v + 1, v + 2, v + 1, v + 3, v + 2])
-	if not idx.is_empty():
-		RenderingServer.canvas_item_add_triangle_array(_lines.get_canvas_item(), idx, pts, cols, uvs)
+	_sides(I)
+	var key := "%s|%s" % [_by_key, _fd_key]
+	if key != _lk:
+		_lk = key
+		var sim: Variant = session.sim
+		_lines.build(_sides(I), FD, func(n): return PolProd.rnode_xz(sim, n), InfRoads.hubs(sim, I))
+	_lines.visible = _lines._mm.instance_count > 0
+	_lines.set_camera(camera, size, _lw())
+
+
+## the road being laid
+func _draft() -> void:
+	var rw := _lw()
 	if draft_hover.size() > 1:
 		var dp := PackedVector2Array()
 		for n in draft_hover:

@@ -1,29 +1,114 @@
-// «Інфраструктура»: the networks' lines (InfLayer): solid, with pulses of light running along them from the
-// enterprises that make what a network carries to those who use it, within the line's width. A quad a side of the lattice, built on the
-// CPU in screen space when the camera moves; the pulses move here, by TIME, so nothing is redrawn for them.
-// UV.x: km along the flow from the nearest maker (< 0: nothing flows there); UV.y: -1 … 1 across the quad.
-// COLOR.a: 1 the player's line, less a state's (thinner, dimmer).
+// «Інфраструктура»: the networks' lines (InfLines): solid, opaque, with round ends, and pulses of light running
+// along them, inside the line, from the enterprises that make what a network carries to those who use it.
+// One MultiMesh instance a side of the lattice and a network on it, built once when the networks change: the
+// vertex shader projects its ends with the camera matrix (like overlay_line.gdshader) and widens the quad in
+// screen space, so moving the camera costs the CPU nothing; the pulses move by TIME.
+// Per instance: INSTANCE_CUSTOM = the ends (a.x, a.z, b.x, b.z) in world units; COLOR = (the network's index
+// in pal, code = own + 2 · slot + 32 · lines on the side + 512 · a is a hub + 1024 · b is, km of the flow at a, at b; < 0: nothing flows).
+// Two passes over the same instances: the dark casing under (casing = true), the colour over it, so the round
+// ends overlap into clean joins.
 shader_type canvas_item;
+render_mode skip_vertex_transform;
 
-uniform float core_own = 0.3;    // the line's half-width as a share of the quad's
-uniform float core_state = 0.18;
+uniform mat4 view_proj;
+uniform vec2 screen;
+uniform float w_own = 5.0;        // the player's line, px
+uniform float w_state = 3.2;      // a state's
+uniform float gap = 1.5;          // between the lines that share a side
+uniform bool casing = false;
+uniform float case_px = 1.0;      // the casing's width on each side
+uniform vec4 case_col : source_color = vec4(0.03, 0.08, 0.12, 0.9);
+uniform vec3 pal[8];
 uniform float period = 170.0;    // km between two pulses
 uniform float tail = 55.0;       // km of a pulse's fading tail
 uniform float speed = 110.0;     // km a second
 
-void fragment() {
-	float a = abs(UV.y);
-	float px = fwidth(UV.y) * 0.75;
-	bool own = COLOR.a > 0.9;
-	float core = own ? core_own : core_state;
-	float line = 1.0 - smoothstep(core - px, core + px, a);
-	float p = 0.0;
-	if (UV.x >= 0.0) {
-		float ph = mod(TIME * speed - UV.x, period);   // km behind the pulse's head
-		p = (1.0 - smoothstep(0.0, tail, ph)) * smoothstep(period, period - 6.0, ph);
+uniform bool globe = false;
+uniform vec3 g_k = vec3(.19, .19, 5.3);
+uniform vec3 cam_pos;
+
+varying vec2 v_p;        // (px along the side from a, px across from its axis)
+varying float v_len;     // the side's length, px
+varying float v_w;       // the line's width, px
+varying vec2 v_u;        // km of the flow at a, at b
+varying float v_k;       // the pulse's strength
+varying vec3 v_c;
+
+vec4 clip_of(vec2 p) {
+	if (!globe)
+		return view_proj * vec4(p.x, 0.0, p.y, 1.0);
+	float lon = p.x * g_k.x, lat = -p.y * g_k.y;
+	vec3 q = g_k.z * vec3(cos(lat) * sin(lon), sin(lat), cos(lat) * cos(lon));
+	if (dot(q, cam_pos - q) < 0.0)
+		return vec4(0.0, 0.0, 0.0, -1.0);
+	return view_proj * vec4(q, 1.0);
+}
+
+// the unit quad: VERTEX = (t: 0 at a, 1 at b; side ±1)
+void vertex() {
+	vec2 hs = screen * 0.5;
+	float code = COLOR.g + 0.25;
+	bool own = mod(code, 2.0) >= 1.0;
+	float slot = floor(mod(code, 32.0) / 2.0);
+	float n = max(floor(mod(code, 512.0) / 32.0), 1.0);
+	bool hub_a = mod(code, 1024.0) >= 512.0, hub_b = code >= 1024.0;
+	float w = own ? w_own : w_state;
+	float pitch = w_own + gap;
+	float off = (slot - (n - 1.0) * 0.5) * pitch;
+	if (casing)
+		w += case_px * 2.0;
+	float ext = w * 0.5 + 1.0;
+	v_w = w;
+	v_u = COLOR.ba;
+	v_k = own ? 1.0 : 0.6;
+	int ci = int(COLOR.r + 0.5);
+	vec3 c = pal[clamp(ci, 0, 7)];
+	v_c = casing ? case_col.rgb : (own ? c : mix(c, vec3(0.42, 0.46, 0.5), 0.3) * 0.9);
+	const float EPS = 0.1;
+	vec2 s = vec2(-1e5);
+	v_p = vec2(0.0);
+	v_len = 0.0;
+	vec4 pa = clip_of(INSTANCE_CUSTOM.xy), pb = clip_of(INSTANCE_CUSTOM.zw);
+	if ((pa.w >= EPS || pb.w >= EPS) && !(globe && (pa.w < EPS || pb.w < EPS))) {
+		if (pa.w < EPS) pa = mix(pa, pb, (EPS - pa.w) / (pb.w - pa.w));
+		if (pb.w < EPS) pb = mix(pb, pa, (EPS - pb.w) / (pa.w - pb.w));
+		vec2 sa = pa.xy / pa.w * hs, sb = pb.xy / pb.w * hs;
+		vec2 d0 = sb - sa;
+		vec2 n0 = length(d0) > 1e-6 ? vec2(-d0.y, d0.x) / length(d0) : vec2(0.0, 1.0);
+		// side by side at a hub; towards an end that is not one they come together (there a network goes on
+		// alone on each side)
+		sa += n0 * (hub_a || !hub_b ? off : 0.0);
+		sb += n0 * (hub_b || !hub_a ? off : 0.0);
+		vec2 d = sb - sa;
+		float L = length(d);
+		vec2 dn = L > 1e-6 ? d / L : vec2(1.0, 0.0);
+		vec2 nn = vec2(-dn.y, dn.x);
+		float e = VERTEX.x * 2.0 - 1.0;   // the round ends: the quad goes ext past each end
+		s = mix(sa, sb, VERTEX.x) + dn * e * ext + nn * VERTEX.y * ext;
+		v_p = vec2(VERTEX.x * L + e * ext, VERTEX.y * ext);
+		v_len = L;
 	}
-	float k = own ? 1.0 : 0.6;
-	float c = 1.0 - clamp(a / core, 0.0, 1.0);              // 1 on the line's axis, 0 at its edge: the light stays inside
-	vec3 rgb = mix(COLOR.rgb, vec3(1.0), p * k * (0.45 + 0.5 * c));
-	COLOR = vec4(rgb, line * max(COLOR.a, p * k));
+	VERTEX = vec2(s.x + hs.x, hs.y - s.y);   // NDC → pixels, y down
+	COLOR = vec4(1.0);
+}
+
+void fragment() {
+	float dx = v_p.x < 0.0 ? -v_p.x : max(v_p.x - v_len, 0.0);
+	float d = length(vec2(dx, v_p.y));
+	float hw = v_w * 0.5;
+	float a = clamp(hw + 0.5 - d, 0.0, 1.0);
+	if (a <= 0.0) discard;
+	if (casing) {
+		COLOR = vec4(v_c, a * case_col.a);
+	} else {
+		vec3 rgb = v_c;
+		if (v_u.x >= 0.0) {
+			float km = mix(v_u.x, v_u.y, clamp(v_p.x / max(v_len, 1e-3), 0.0, 1.0));
+			float ph = mod(TIME * speed - km, period);   // km behind the pulse's head
+			float p = (1.0 - smoothstep(0.0, tail, ph)) * smoothstep(period, period - 6.0, ph);
+			float cc = 1.0 - clamp(d / hw, 0.0, 1.0);   // 1 on the axis, 0 at the edge: the light stays inside
+			rgb = mix(rgb, vec3(1.0), p * v_k * (0.45 + 0.5 * cc));
+		}
+		COLOR = vec4(rgb, a);
+	}
 }

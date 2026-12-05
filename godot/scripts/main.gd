@@ -733,6 +733,9 @@ var _live_n := 0
 
 func _process(delta: float) -> void:
 	if _args.has("perf"):
+		if _args.has("perfpan") and map != null and map.camera != null:   # the camera moving: what that costs
+			map.camera.tx += sin(Time.get_ticks_msec() / 900.0) * delta * map.camera.dist * .08
+			map.camera.tz += cos(Time.get_ticks_msec() / 1300.0) * delta * map.camera.dist * .05
 		_perf_n += 1
 		_perf_t += delta
 		if _perf_t >= 2.0:
