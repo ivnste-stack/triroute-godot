@@ -273,7 +273,7 @@ func _entries() -> Array:
 			if InfWorld.on(sim):   # «Інфраструктура»: the settlements, the enterprises out of town by class, the states
 				out.append([{"t": "inf", "c": Color(InfData.STATE.ok[1])}, "Місто чи село"])
 				for nk in InfRoads.ORDER:
-					out.append([{"t": "line", "c": Color(InfRoads.KINDS[nk][3]), "h": 2.5, "b": Color(6 / 255.0, 12 / 255.0, 18 / 255.0, .6), "dash": true}, InfRoads.LEG[nk]])
+					out.append([{"t": "line", "c": Color(InfRoads.KINDS[nk][3]), "h": 2.5}, InfRoads.LEG[nk]])
 				var have := {}
 				for e in InfWorld.of(sim).ents:
 					if not e.get("in", false):
@@ -283,7 +283,7 @@ func _entries() -> Array:
 						out.append([{"t": "infq", "i": InfData.CLS[i][2], "c": Color("#aab4be")}, InfData.CLS[i][0]])
 				for k in InfData.STATE:
 					out.append([{"t": "infq", "c": Color(InfData.STATE[k][1])}, "Колір: %s" % InfData.STATE[k][0].to_lower()])
-				out.append(["note", "Заводи готових товарів стоять у містах — вони в картці міста. Сіре — підприємство, до якого ще не веде потрібна йому мережа: воно не працює. Тонкі тьмяні лінії — старі мережі держав, яскраві — ваші. Золоте коло — мета вашого контракту"])
+				out.append(["note", "Заводи готових товарів стоять у містах — вони в картці міста. Сіре — підприємство, до якого ще не веде потрібна йому мережа: воно не працює. Тонкі тьмяні лінії — старі мережі держав, яскраві — ваші; світло біжить ними від тих, хто виробляє, до тих, хто споживає. Золоте коло — мета вашого контракту"])
 			elif sim.CO.has("pol"):   # «Держава»: the player's own towns and roads, the deposits
 				out.append([_sq(Color("#5cc8f2"), Color("#071420"), Vector2(8, 8), 1.5), "Ваші міста"])
 				out.append([{"t": "line", "c": Color("#f4b453"), "h": 3.0, "b": Color(6 / 255.0, 12 / 255.0, 18 / 255.0, .6)}, "Ваші дороги"])

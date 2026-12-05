@@ -18,10 +18,20 @@ var draft_hover: Array = []   # the run the pointer points at
 var draft_ok := true
 
 
+var _lines: Node2D            # the networks' lines under the marks (shaders/inf_flow.gdshader: the pulses of light)
+var _lmat: ShaderMaterial
+
+
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_lines = Node2D.new()
+	_lines.show_behind_parent = true
+	_lmat = ShaderMaterial.new()
+	_lmat.shader = load("res://shaders/inf_flow.gdshader")
+	_lines.material = _lmat
+	add_child(_lines)
 
 
 func _on() -> bool:
@@ -89,6 +99,7 @@ func _town(q: Vector2, h: float, col: Color) -> void:
 
 func _draw() -> void:
 	hits = []
+	RenderingServer.canvas_item_clear(_lines.get_canvas_item())
 	if not _on() or camera.dist > 60:
 		return
 	var I := InfWorld.of(session.sim)
@@ -201,15 +212,21 @@ func _sides(I: Dictionary) -> Array:
 	return _by
 
 
-## the networks: each a dashed line in its own colour, side by side where they share a side of the lattice (the
-## bundle centred on it); the states' old lines thin and dim, the player's bright. Only what is on the screen,
-## cut at its edges, and all the dashes of a colour in one draw
+## the networks: each a solid line in its own colour (a side with several, by a town or an enterprise: cut in
+## as many pieces); the states' old lines thin and dim, the player's bright; pulses of light run along them from
+## the makers to the users (the shader). Only the sides on the screen; all of them one triangle array
 func _roads(I: Dictionary) -> void:
-	var rw := clampf(22.0 / camera.dist, 1.8, 3.0)
-	var gap := rw + 1.5
+	var rw := clampf(26.0 / camera.dist, 2.0, 3.6)   # the player's line in px; a state's is .6 of it
+	var hw := rw * .5 + 5.0                          # the quad's half-width: the line and its glow
+	_lmat.set_shader_parameter("core_own", rw * .5 / hw)
+	_lmat.set_shader_parameter("core_state", rw * .3 / hw)
 	var R := Rect2(Vector2(-20, -20), size + Vector2(40, 40))
+	var FD := _flow(I)
 	var P := {}   # a node → its point on the screen (null: behind the camera)
-	var B := {}   # [colour, width] → the dashes' ends
+	var pts := PackedVector2Array()
+	var cols := PackedColorArray()
+	var uvs := PackedVector2Array()
+	var idx := PackedInt32Array()
 	for sd in _sides(I):
 		var qa: Variant = P.get(sd[0], 0)
 		if typeof(qa) == TYPE_INT:
@@ -221,74 +238,116 @@ func _roads(I: Dictionary) -> void:
 			P[sd[1]] = qb
 		if qa == null or qb == null:
 			continue
-		if not R.intersects(Rect2(qa, Vector2.ZERO).expand(qb).grow(gap * 3.0)):
+		if not R.intersects(Rect2(qa, Vector2.ZERO).expand(qb).grow(hw)):
 			continue
-		var ks: Array = sd[2]   # several networks on a side (by a town or an enterprise): one line, the dashes in their colours by turns
-		var own: bool = ks.any(func(x): return x[1])
-		var arrs := []
-		for x in ks:
-			var bk := [x[0], own]
-			if not B.has(bk):
-				B[bk] = PackedVector2Array()
-			arrs.append(B[bk])
-		_dashes(arrs, qa, qb, 9.0 if own else 5.0, R)
-	for bk in B:
-		var own: bool = bk[1]
-		draw_multiline(B[bk], Color(InfRoads.KINDS[bk[0]][3], 1.0 if own else .38), rw if own else rw * .6, true)
+		var nv: Vector2 = (qb - qa).orthogonal().normalized() * hw
+		var ks: Array = sd[2]
+		var n := ks.size()
+		for i in n:
+			var kind: String = ks[i][0]
+			var D: Dictionary = FD.get(kind, {})
+			var da: float = float(D.get(sd[0], -1.0))
+			var db: float = float(D.get(sd[1], -1.0))
+			if da < 0 or db < 0:
+				da = -1.0
+				db = -1.0
+			var t0 := float(i) / n
+			var t1 := float(i + 1) / n
+			var p0: Vector2 = qa.lerp(qb, t0)
+			var p1: Vector2 = qa.lerp(qb, t1)
+			var tg: Vector2 = (qb - qa).normalized() * rw * .5   # a little over the joints
+			if i == 0:
+				p0 -= tg
+			if i == n - 1:
+				p1 += tg
+			var u0 := lerpf(da, db, t0) if da >= 0 else -1.0
+			var u1 := lerpf(da, db, t1) if da >= 0 else -1.0
+			var c := Color(InfRoads.KINDS[kind][3], 1.0 if ks[i][1] else .45)
+			var v := pts.size()
+			pts.append_array([p0 + nv, p0 - nv, p1 + nv, p1 - nv])
+			cols.append_array([c, c, c, c])
+			uvs.append_array([Vector2(u0, 1), Vector2(u0, -1), Vector2(u1, 1), Vector2(u1, -1)])
+			idx.append_array([v, v + 1, v + 2, v + 1, v + 3, v + 2])
+	if not idx.is_empty():
+		RenderingServer.canvas_item_add_triangle_array(_lines.get_canvas_item(), idx, pts, cols, uvs)
 	if draft_hover.size() > 1:
-		var pts := PackedVector2Array()
+		var dp := PackedVector2Array()
 		for n in draft_hover:
 			var q: Variant = _proj_n(n)
 			if q != null:
-				pts.append(q)
-		if pts.size() > 1:
-			draw_polyline(pts, Color(Ui.GOOD if draft_ok else Ui.BAD, .85), rw + 1.0, true)
-			draw_circle(pts[pts.size() - 1], 4.0, Color(Ui.GOOD if draft_ok else Ui.BAD), true, -1.0, true)
+				dp.append(q)
+		if dp.size() > 1:
+			draw_polyline(dp, Color(Ui.GOOD if draft_ok else Ui.BAD, .85), rw + 1.0, true)
+			draw_circle(dp[dp.size() - 1], 4.0, Color(Ui.GOOD if draft_ok else Ui.BAD), true, -1.0, true)
 	if draft.size() > 0:
 		var q0: Variant = _proj_n(draft[draft.size() - 1])
 		if q0 != null:
 			draw_arc(q0, 8.0, 0, TAU, 24, Ui.ACCENT, 2.0, true)
 
 
+var _fd_key := ""
+var _fd := {}
 
-## the dashes of a line (dash and gap of d px, counted from its start so they stay put as it is cut) inside R;
-## the n-th dash to the n-th of the arrays by turns (the colours of the networks on the side)
-static func _dashes(outs: Array, a: Vector2, b: Vector2, d: float, R: Rect2) -> void:
-	var L := a.distance_to(b)
-	if L < .5:
-		return
-	# the part of the line inside R (Liang–Barsky)
-	var t0 := 0.0
-	var t1 := 1.0
-	var dv := b - a
-	for e in [[-dv.x, a.x - R.position.x], [dv.x, R.end.x - a.x], [-dv.y, a.y - R.position.y], [dv.y, R.end.y - a.y]]:
-		var p: float = e[0]
-		var q: float = e[1]
-		if absf(p) < 1e-6:
-			if q < 0:
-				return
+
+## how far along each network every node is from the nearest that makes what it carries (km): the pulses run
+## from the makers (the working enterprises; the towns for the passenger routes, whose people go to work)
+## outward. Again when the networks change and every few days (the makers start and stop)
+func _flow(I: Dictionary) -> Dictionary:
+	var key := "%d|%d|%d" % [int(I.get("rver", 0)), int(I.get("day", 0)) / 3, MapVis.ver]
+	if key == _fd_key:
+		return _fd
+	_fd_key = key
+	_fd = {}
+	var sim: Variant = session.sim
+	var src := {}
+	for kind in InfRoads.ORDER:
+		src[kind] = {}
+	for ct in I.cities:
+		src["pass"][InfRoads.city_node(sim, ct)] = true
+	for e in I.ents:
+		if e.st == "off" or float(e.get("f", 0.0)) < .02:
 			continue
-		var r := q / p
-		if p < 0:
-			t0 = maxf(t0, r)
-		else:
-			t1 = minf(t1, r)
-		if t0 > t1:
-			return
-	var per := d * 2.0
-	var j := int(floorf(t0 * L / per))
-	var s := float(j) * per
-	var u := dv / L
-	var n := outs.size()
-	while s < t1 * L:
-		var e0 := maxf(s, t0 * L)
-		var e1 := minf(s + d, t1 * L)
-		if e1 > e0:
-			var out: PackedVector2Array = outs[j % n]
-			out.append(a + u * e0)
-			out.append(a + u * e1)
-		s += per
-		j += 1
+		var nd: Vector2i = InfRoads.city_node(sim, I.cities[int(e.city)]) if e.get("in", false) else InfRoads.ent_node(sim, e)
+		for r in InfData.FAC[e.k].out:
+			var k := InfSim.net_of(r)
+			if src.has(k):
+				src[k][nd] = true
+	var unit: float = PolProd.SQ / PolProd.RF * InfWorld.KM_U
+	for kind in InfRoads.ORDER:
+		if src[kind].is_empty():
+			continue
+		var adj := {}
+		for own in [true, false]:
+			for k in (InfRoads.edges(I, kind) if own else InfRoads.sedges(I, kind)):
+				var v: PackedStringArray = String(k).split(",")
+				var a := Vector2i(int(v[0]), int(v[1]))
+				var b := Vector2i(int(v[2]), int(v[3]))
+				if not adj.has(a):
+					adj[a] = []
+				if not adj.has(b):
+					adj[b] = []
+				adj[a].append(b)
+				adj[b].append(a)
+		var d := {}
+		var hp := []
+		for s in src[kind]:
+			if adj.has(s):
+				d[s] = 0.0
+				InfRoads._push(hp, [0.0, s])
+		while hp.size():
+			var top: Array = InfRoads._pop(hp)
+			var u: Vector2i = top[1]
+			if float(top[0]) > float(d[u]):
+				continue
+			for w in adj[u]:
+				var nd: float = float(d[u]) + Vector2(w - u).length() * unit
+				if nd < float(d.get(w, INF)):
+					d[w] = nd
+					InfRoads._push(hp, [nd, w])
+		_fd[kind] = d
+	return _fd
+
+
 
 
 ## a name on the map's own label plate (TownLayer): dark, a faint border, Inter; at its left middle
