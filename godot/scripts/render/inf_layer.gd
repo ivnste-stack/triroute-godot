@@ -3,8 +3,8 @@ extends Control
 ## «Інфраструктура»: the world on the map. Every settlement is the same black diamond inside a frame of its
 ## state (green — its economy works, yellow — short of something, red — stopped, grey — cut off), its name by
 ## it. The enterprises that stand out of town (mines, farms, power stations, the plants that process raw
-## materials and waste) are diamonds too: the grey icon of their class inside, the frame of their state around;
-## far away only small diamonds of their state. The factories inside the towns are not on the map: they are in
+## materials and waste) are squares: the grey icon of their class on a half-clear ground, the frame of their
+## state around; far away only small squares of their state. The names stand on a half-clear plate. The factories inside the towns are not on the map: they are in
 ## the town's card. Clicks find both by `hits`; the legend hides a class (MapVis "ic:N").
 
 var camera: MapCamera
@@ -63,6 +63,15 @@ const CITY := Color("#05080b")
 const GAP := Color("#e8edf2")
 
 
+const GLASS := Color(.03, .06, .09, .58)   # the half-clear ground under the names and inside the enterprises' squares
+
+
+## an enterprise's square: the frame of its state straight round a half-clear ground
+func _sq(q: Vector2, s: float, frame: Color, fw: float) -> void:
+	draw_rect(Rect2(q - Vector2(s, s), Vector2(s, s) * 2.0), GLASS)
+	draw_rect(Rect2(q - Vector2(s, s), Vector2(s, s) * 2.0).grow(-fw / 2.0), frame, false, fw)
+
+
 static func _dia(c: Vector2, h: float) -> PackedVector2Array:
 	return PackedVector2Array([c + Vector2(0, -h), c + Vector2(h, 0), c + Vector2(0, h), c + Vector2(-h, 0)])
 
@@ -99,18 +108,17 @@ func _draw() -> void:
 		var hv: bool = hover != null and hover.kind == "ent" and int(hover.id) == int(e.id)
 		var sl: bool = sel != null and sel.kind == "ent" and int(sel.id) == int(e.id)
 		if far:
-			draw_colored_polygon(_dia(q, 4.6), INK)
-			draw_colored_polygon(_dia(q, 3.4), ring)
+			draw_rect(Rect2(q - Vector2(3.6, 3.6), Vector2(7.2, 7.2)), INK)
+			draw_rect(Rect2(q - Vector2(2.6, 2.6), Vector2(5.2, 5.2)), ring)
 			hits.append({"kind": "ent", "id": int(e.id), "p": q, "r": 5.0})
 			continue
 		var hh := h * (1.12 if hv or sl else 1.0)
-		_mark(q, hh, ring, Color(.07, .1, .13), 2.6)
-		var ic := hh * 1.2
+		var sq := hh * .9
+		_sq(q, sq, ring, 2.4)
+		var ic := sq * 1.3
 		draw_texture_rect(Icons.tex(InfData.CLS[int(e.c)][2], ICON, ic, 1.8), Rect2(q - Vector2(ic, ic) / 2.0, Vector2(ic, ic)), false)
 		if sl:
-			var pts := _dia(q, hh + 7.0)
-			pts.append(pts[0])
-			draw_polyline(pts, Ui.ACCENT, 2.0, true)
+			draw_rect(Rect2(q - Vector2(sq, sq), Vector2(sq, sq) * 2.0).grow(4.0), Ui.ACCENT, false, 2.0)
 		hits.append({"kind": "ent", "id": int(e.id), "p": q, "r": hh + 4.0})
 	# the settlements: all the same diamond, over the enterprises
 	var ch := 6.5
@@ -133,7 +141,8 @@ func _draw() -> void:
 			var fs := 13 if lv >= 3 else (12 if lv >= 1 else 11)
 			var t: String = String(ct.name).to_upper() if lv >= 3 else String(ct.name)
 			var at: Vector2 = q + Vector2(ch + 9.0, 4.5)
-			draw_string_outline(font, at, t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, INK)
+			var tw := font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+			draw_rect(Rect2(at + Vector2(-5, -fs + 1), Vector2(tw + 10, fs + 6)), GLASS)
 			draw_string(font, at, t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Ui.FG if lv >= 1 else Color("#c9d3dc"))
 	# the hovered enterprise's name and state
 	if hover != null and hover.kind == "ent":

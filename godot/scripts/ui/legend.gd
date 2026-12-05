@@ -215,7 +215,13 @@ func _mark(n: Control, k: Dictionary) -> void:
 			n.draw_rect(r.grow(1), Color("#071420"))
 			n.draw_rect(r, Color(GameData.FUEL_BRANDS[0].c))
 			Icons.draw(n, "fuel", r.position.x + 1.5, c.y, 8, Color("#071420"), 2.2)
-		"inf":   # «Інфраструктура»: a diamond in the frame of its state — a settlement, or a class's grey icon
+		"infq":   # «Інфраструктура»: an enterprise's square — the frame of its state, a half-clear ground, a grey icon
+			var r := Rect2(c - Vector2(6.5, 6.5), Vector2(13, 13))
+			n.draw_rect(r, Color(.03, .06, .09, .58))
+			n.draw_rect(r.grow(-1.0), bc, false, 2.0)
+			if k.has("i"):
+				n.draw_texture_rect(Icons.tex(k.i, Color("#aab4be"), 9, 1.8), Rect2(c - Vector2(4.5, 4.5), Vector2(9, 9)), false)
+		"inf":   # «Інфраструктура»: a settlement's diamond in the frame of its state
 			var hh: float = k.get("s", 4.5)
 			var fill: Color = k.get("c", Color(.07, .1, .13))
 			for st in [[hh + 4.0, Color(.03, .06, .09)], [hh + 3.0, bc], [hh + 1.0, Color("#e8edf2")], [hh, fill]]:
@@ -272,9 +278,9 @@ func _entries() -> Array:
 						have[int(e.c)] = true
 				for i in InfData.CLS.size():
 					if have.has(i):
-						out.append([{"t": "inf", "i": InfData.CLS[i][2], "b": Color("#4a5560")}, InfData.CLS[i][0]])
+						out.append([{"t": "infq", "i": InfData.CLS[i][2], "b": Color("#4a5560")}, InfData.CLS[i][0]])
 				for k in InfData.STATE:
-					out.append([{"t": "inf", "c": Color("#05080b"), "b": Color(InfData.STATE[k][1]), "s": 3.5}, "Рамка: %s" % InfData.STATE[k][0].to_lower()])
+					out.append([{"t": "infq", "b": Color(InfData.STATE[k][1])}, "Рамка: %s" % InfData.STATE[k][0].to_lower()])
 				out.append(["note", "Заводи готових товарів стоять у містах — вони в картці міста. Доріг ще немає: їх будуєте ви"])
 			elif sim.CO.has("pol"):   # «Держава»: the player's own towns and roads, the deposits
 				out.append([_sq(Color("#5cc8f2"), Color("#071420"), Vector2(8, 8), 1.5), "Ваші міста"])
