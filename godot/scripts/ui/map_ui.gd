@@ -1103,6 +1103,14 @@ func show_inf(kind: String, id: int) -> void:
 	sel_c = -1   # the class's or the settlement's icon in the head, not a flag
 	sel_p = -1
 	map.infl.sel = {"kind": kind, "id": id}
+	if kind == "city":   # a settlement: its window on the left, as a state's
+		InfWin.mu = self
+		InfWin.city_pick = id
+		close_insp()
+		map.infl.sel = {"kind": "city", "id": id}
+		open_window.emit("infCity")
+		acted.emit({})
+		return
 	if kind == "ent":   # a factory inside a town is not on the map: its town is ringed
 		var e: Dictionary = InfLayer.ent(InfWorld.of(session.sim), id)
 		if e.get("in", false):

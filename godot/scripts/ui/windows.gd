@@ -118,6 +118,7 @@ func build(id: String, body: VBoxContainer, slice := false) -> void:
 		"infEnts": InfWin.new(self).ents(body)
 		"infCities": InfWin.new(self).cities(body)
 		"infStates": InfWin.new(self).states(body)
+		"infCity": InfWin.new(self).city(body)
 		"infNews": InfWin.new(self).news(body)
 		"polState": PolWin.new(self).state(body)
 		"polWorld": PolWin.new(self).world(body)

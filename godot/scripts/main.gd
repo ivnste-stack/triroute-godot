@@ -894,6 +894,9 @@ func _on_world(w: Dictionary) -> void:
 			if near.size() > 2:
 				map_ui.road_start(a, "gas")
 				map_ui.road_hover_at(InfRoads.ent_node(sm, near[2]))
+			if _args.has("infcity"):   # test: the settlement's window
+				map_ui.road_stop()
+				map_ui.show_inf("city", int(ct.id))
 			if _args.has("night"):   # test: deep night, the towns' lights
 				Settings.set_value("daynight", true)
 				map.night_hour = 23.0
@@ -2096,7 +2099,7 @@ func _decision(spec: Dictionary) -> Dictionary:
 
 # ---------- windows ----------
 const WIN_HEAD := {"infCorp": ["org", "Корпорація"], "infWorld": ["chart", "Економіка світу"], "infEnts": ["factory", "Підприємства"], "infCities": ["home", "Міста"],
-	"infStates": ["flag", "Держави"], "infNews": ["news", "Новини"], "polState": ["flag", "Держава"], "polWorld": ["org", "Світ"], "polEcon": ["factory", "Економіка"], "polMarket": ["chart", "Світовий ринок"], "polDip": ["handshake", "Дипломатія"], "polAlly": ["shield", "Альянси"], "polArmy": ["fist", "Армія"], "polWar": ["swords", "Війни"], "polTech": ["atom", "Технології"], "polNews": ["news", "Новини світу"], "polProd": ["gear", "Виробництво"], "coHome": ["briefcase", "Компанія"], "coJobs": ["box", "Біржа вантажів"], "coTrips": ["road", "Рейси в дорозі"], "coFleet": ["truck", "Автопарк"],
+	"infStates": ["flag", "Держави"], "infCity": ["home", "Місто"], "infNews": ["news", "Новини"], "polState": ["flag", "Держава"], "polWorld": ["org", "Світ"], "polEcon": ["factory", "Економіка"], "polMarket": ["chart", "Світовий ринок"], "polDip": ["handshake", "Дипломатія"], "polAlly": ["shield", "Альянси"], "polArmy": ["fist", "Армія"], "polWar": ["swords", "Війни"], "polTech": ["atom", "Технології"], "polNews": ["news", "Новини світу"], "polProd": ["gear", "Виробництво"], "coHome": ["briefcase", "Компанія"], "coJobs": ["box", "Біржа вантажів"], "coTrips": ["road", "Рейси в дорозі"], "coFleet": ["truck", "Автопарк"],
 	"coNet": ["globe", "Мережа хабів"], "coStaff": ["users", "Персонал і менеджмент"], "coFin": ["coins", "Фінанси"], "news": ["news", "Стрічка новин"],
 	"coCargo": ["check", "Прийняті вантажі"]}
 
@@ -2289,6 +2292,9 @@ func _restore_scroll(v: int) -> void:
 
 ## the result of an action in a window: a toast (a dialog for a new licence), then the window again
 func _on_act(res: Dictionary) -> void:
+	if res.get("close_win", false):   # a window's button that works on the map (the network tool from «Місто»)
+		_toggle_window("")
+		return
 	if res.has("inf_ent") or res.has("inf_city"):   # «Інфраструктура»: an enterprise or a settlement from a window, on the map
 		var I := InfWorld.of(session.sim)
 		var ent: bool = res.has("inf_ent")
@@ -2296,7 +2302,7 @@ func _on_act(res: Dictionary) -> void:
 		var o: Dictionary = InfLayer.ent(I, id) if ent else (I.cities[id] if id >= 0 and id < I.cities.size() else {})
 		if o.is_empty():
 			return
-		if win.visible:
+		if win.visible and ent:
 			_toggle_window("")
 		map_ui.show_inf("ent" if ent else "city", id)
 		map.camera.look_at_point(Vector2(o.x, o.z + .15), 3.0)

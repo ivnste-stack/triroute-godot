@@ -9,6 +9,8 @@ static var picked := -1        # the state open in «Держави»
 static var cls_pick := -1      # the class shown in «Підприємства» (-1: all)
 static var st_pick := "bad"    # «Підприємства»: "" all, "bad" those that do not run in full
 static var res_cls := -1       # «Економіка світу»: the class of resources shown
+static var city_pick := -1     # the settlement open in its window («Місто»)
+static var mu: Node = null     # the map's interface: the network tool, the enterprises' cards
 
 var w: Windows
 var sim: Sim
@@ -216,6 +218,72 @@ func cities(body: VBoxContainer) -> void:
 	body.add_child(W._sect("Поселення · %d" % list.size()))
 	body.add_child(W._table([["Місто", 0, false], ["Держава", 130, false], ["Населення", 90, true], ["Базові", 64, true], ["Енергія", 64, true], ["Товари", 64, true],
 		["Технології", 80, true], ["За рік", 70, true]], rows))
+
+
+# ====================================================================== «Місто»: a settlement's window
+func city(body: VBoxContainer) -> void:
+	var id := city_pick
+	if id < 0 or id >= I.cities.size():
+		body.add_child(Ui.label("Оберіть місто на мапі.", 13, Ui.FG2))
+		return
+	var ct: Dictionary = I.cities[id]
+	var L: Array = InfData.LVL[int(ct.lvl)]
+	var head := Ui.hbox(12, [Ui.icon(L[2], 30, Ui.ACCENT), Ui.vbox(2, [W._b(ct.name, 17), Ui.hbox(8, [_flag_name(int(ct.cid), 13), Ui.label("· " + L[0], 13, Ui.FG2)])])])
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(sp)
+	head.add_child(InfCard._state_pill(ct.get("st", "ok")))
+	if mu != null:
+		var n := InfRoads.city_node(sim, ct)
+		head.add_child(Windows._btn("Прокласти мережу з міста", "pri sm", "road", func():
+			w._do({"close_win": true})
+			mu.road_start(n)))
+	body.add_child(head)
+	var mine: Array = I.ents.filter(func(e): return int(e.city) == id)
+	var inside: Array = mine.filter(func(e): return e.get("in", false))
+	var near: Array = mine.filter(func(e): return not e.get("in", false))
+	var g: float = float(ct.get("grow", 0.0)) * 12.0
+	body.add_child(_pw()._stats([
+		_pw()._st("users", "Населення", Ui.people(float(ct.pop)), L[0].to_lower()),
+		_pw()._st("chart", "Зміна за рік", "%s%.1f%%" % ["+" if g >= 0 else "−", absf(g) * 100.0], "росте, коли забезпечене всім базовим", "", "good" if g > 0 else ("bad" if g < 0 else "")),
+		_pw()._st("heart", "Здоров'я", _pct(float(ct.health)), "забруднення %s" % _pct(float(ct.pol)), "", "" if float(ct.health) >= .85 else "warn"),
+		_pw()._st("factory", "Підприємства", "%d" % mine.size(), "у місті %d · поруч %d" % [inside.size(), near.size()])]))
+	var nxt: int = int(ct.lvl) + 1
+	if nxt < InfData.LVL.size():
+		body.add_child(Ui.hint("Рівень «%s» — від %s жителів. Без ваших мереж старі мережі й торгівля дають місту близько %d%% потреб; ваші дороги, ЛЕП, водогони й трубопроводи підіймають забезпеченість до повної." % [InfData.LVL[nxt][0], Ui.people(float(InfData.LVL[nxt][1])), roundi(InfSim.BASE * 100)], "bulb"))
+	# the provision and the needs side by side
+	var prov := Ui.vbox(2)
+	prov.add_child(W._sect("Забезпечення"))
+	for gk in InfData.SHORT_N:
+		if ct.sat.has(gk):
+			var q: float = float(ct.sat[gk])
+			prov.add_child(InfCard._row(InfCard._grp_ic(gk), InfData.SHORT_N[gk], q, _pct(q), InfData.SHORT[gk]))
+	var needs := Ui.vbox(2)
+	needs.add_child(W._sect("Потреби на добу"))
+	var nd: Dictionary = ct.get("nd", InfWorld.city_need(sim, ct))
+	var got: Dictionary = ct.get("got", {})
+	for r in nd:
+		var opt: bool = int(ct.lvl) < int(InfData.NEED[r][1])
+		var q: float = float(got.get(r, 1.0))
+		needs.add_child(InfCard._row(InfData.CLS[InfData.RES[r][1]][2], InfData.rn(r) + (" (для розвитку)" if opt else ""), q,
+			"%s %s" % [InfData.num(float(nd[r])), InfData.unit(r)], "%s: отримує %s потреби" % [InfData.rn(r), _pct(q)], _q_col(q) if not opt else Ui.FG2))
+	prov.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	needs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_child(Ui.hbox(24, [prov, needs]))
+	# its enterprises: inside the town (not on the map) and around it
+	for part in [["Підприємства в місті · %d", inside], ["Підприємства поруч · %d", near]]:
+		var list: Array = part[1]
+		if list.is_empty():
+			continue
+		body.add_child(W._sect(part[0] % list.size()))
+		var rows := []
+		for e in list:
+			var F: Dictionary = InfData.FAC[e.k]
+			var cls: Array = InfData.CLS[int(e.c)]
+			var eid: int = int(e.id)
+			var nm := _clickable(Ui.hbox(8, [Ui.icon(cls[2], 16, Color(cls[3])), Ui.vbox(0, [Windows._b(F.n, 13), Ui.label(cls[0], 11, Ui.MUTED)])]), func(): w._do({"inf_ent": eid}))
+			rows.append([nm, Ui.num(_pct(float(e.f)), 13, _q_col(float(e.f))), Ui.label(InfData.STATE[e.st][0], 12, Color(InfData.STATE[e.st][1])), Ui.label(InfSim.why(e), 12, Ui.FG2)])
+		body.add_child(W._table([["Підприємство", 0, false], ["Завантаження", 100, true], ["Стан", 110, false], ["Чому", 250, false]], rows))
 
 
 # ====================================================================== «Держави»

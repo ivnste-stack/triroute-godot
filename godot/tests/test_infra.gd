@@ -37,9 +37,16 @@ func test_infra_world_runs() -> String:
 	var out: Array = I.ents.filter(func(e): return not e.get("in", false))
 	if out.size() > 400:
 		return "%d enterprises out of town: too many marks on the map" % out.size()
-	# no networks: everything out of town idle, the settlements grey and going without
-	for d in 20:
+	# no networks: everything out of town idle, the settlements provided middling, the workers out of town leaving
+	sim.co_day_begin()
+	var w0: float = out.reduce(func(a, e): return a + InfSim.wk_of(I, e), 0.0) / out.size()
+	if w0 > .55:
+		return "an enterprise out of town with no road has %d%% of its workers at the start" % roundi(w0 * 100)
+	for d in 40:
 		sim.co_day_begin()
+	var w1: float = out.reduce(func(a, e): return a + InfSim.wk_of(I, e), 0.0) / out.size()
+	if w1 > w0 * .5:
+		return "the workers do not leave an enterprise with no road: %d%% → %d%%" % [roundi(w0 * 100), roundi(w1 * 100)]
 	if out.any(func(e): return e.st != "off"):
 		return "an enterprise works out of town with no connection"
 	if I.cities.any(func(ct): return ct.st == "off"):

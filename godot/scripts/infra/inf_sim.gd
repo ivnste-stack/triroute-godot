@@ -42,6 +42,18 @@ const EN_ := 500000
 const BASE := .6
 ## an enterprise out of town with no power line or water main: its own diesel generator, its own well
 const AUTO := {"power": .5, "water_t": .5, "water_p": .5}
+## the workers of an enterprise out of town with no road to a settlement: the locals at first, and they leave
+## day by day (to nobody in a few months)
+const WK0 := .5
+const WK_LEAVE := .97
+
+
+## the share of the workers an enterprise has: its country's, less for one out of town no road brings them to
+static func wk_of(I: Dictionary, e: Dictionary) -> float:
+	var w: float = float(I.wk_r.get(int(e.cid), 1.0))
+	if e.get("in", false) or I.get("ckeys", {}).has(kof(e, "road")):
+		return w
+	return w * float(e.get("wkl", WK0))
 
 
 static func net_of(r: String) -> String:
@@ -104,6 +116,7 @@ static func prime(sim: Variant) -> void:
 		var F: Dictionary = InfData.FAC[e.k]
 		e.load = 1.0
 		e.zero = 0
+		e.wkl = WK0
 		var ins := InfData.ins(e.k, int(e.v))
 		for r in ins:
 			e.inp[r] = float(ins[r]) * float(e.cap) * BUF
@@ -271,6 +284,8 @@ static func _demand(sim: Variant, I: Dictionary) -> Dictionary:
 		WK[c] = [0.0, 0.0]
 	for e in I.ents:
 		var F: Dictionary = InfData.FAC[e.k]
+		if not e.get("in", false):   # the locals leave an enterprise no road joins to a settlement
+			e.wkl = WK0 if I.ckeys.has(kof(e, "road")) else float(e.get("wkl", WK0)) * WK_LEAVE
 		if int(e.g) < 0:
 			_off(e)
 			continue
@@ -494,7 +509,7 @@ static func _ratios(I: Dictionary, e: Dictionary, F: Dictionary, load: float, sk
 		if q < f:
 			f = q
 			lim = "wt"
-	var wk: float = float(I.wk_r.get(int(e.cid), 1.0))
+	var wk: float = wk_of(I, e)
 	if wk < f:
 		f = wk
 		lim = "wk"
@@ -920,7 +935,7 @@ static func needs(sim: Variant, e: Dictionary) -> Array:
 	if float(F.get("wp", 0.0)) > 0:
 		w = minf(w if w >= 0 else 1.0, kratio(I, kof(e, "water_p"), "water_p"))
 	out.append(["wt", w, ""])
-	out.append(["wk", float(I.wk_r.get(int(e.cid), 1.0)) if float(F.get("wk", 0.0)) > 0 else -1.0, ""])
+	out.append(["wk", wk_of(I, e) if float(F.get("wk", 0.0)) > 0 else -1.0, ""])
 	out.append(["mc", float(e.eq) if float(F.get("mc", 0.0)) > 0 else -1.0, ""])
 	out.append(["tc", kratio(I, kof(e, "internet"), "internet") if F.get("tc", 0) else -1.0, ""])
 	return out
