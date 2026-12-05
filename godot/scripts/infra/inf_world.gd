@@ -503,6 +503,30 @@ static func _plan(sim: Variant, I: Dictionary, R: Mulberry) -> Dictionary:
 static func _place(sim: Variant, I: Dictionary, R: Mulberry, plan: Dictionary) -> void:
 	var L := land(sim)
 	var cyc: Array = plan.cyc
+	# out of town few and big: each kind at one site in a state, and only in the quarter of the states that
+	# make the most of it (at least one), with the world's whole capacity of it; the rest of the world reaches
+	# them by the player's networks
+	var keep := {}
+	var by_k := {}
+	for c in cyc.size():
+		for k in cyc[c]:
+			if not InfData.IN_CITY.has(k) and float(cyc[c][k]) >= float(InfData.FAC[k].cap) * .005:
+				if not by_k.has(k):
+					by_k[k] = []
+				by_k[k].append(c)
+	for k in by_k:
+		var cs: Array = by_k[k]
+		cs.sort_custom(func(a, b): return float(cyc[a][k]) > float(cyc[b][k]))
+		var kept: Array = cs.slice(0, maxi(1, int(ceil(cs.size() * .25))))
+		var tot := 0.0
+		var ks := 0.0
+		for c in cs:
+			tot += float(cyc[c][k])
+		for c in kept:
+			ks += float(cyc[c][k])
+		for c in kept:   # the world's whole capacity of the kind, at the few sites
+			keep["%s|%d" % [k, c]] = true
+			cyc[c][k] = float(cyc[c][k]) * tot / maxf(.001, ks)
 	for c in cyc.size():
 		var tris: Array = L.get(c, [])
 		if tris.is_empty():
@@ -520,6 +544,10 @@ static func _place(sim: Variant, I: Dictionary, R: Mulberry, plan: Dictionary) -
 			if y < float(F.cap) * .005:
 				continue
 			var m := clampi(int(ceil(y / (float(F.cap) * 2.5))), 1, 3)
+			if not InfData.IN_CITY.has(k):
+				if not keep.has("%s|%d" % [k, c]):
+					continue
+				m = 1
 			var site: String = F.get("site", "")
 			var deps: Array = []
 			var shared: bool = site in ["fertile", "forest"]   # fields and forests: several farms share a land

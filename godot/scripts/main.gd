@@ -1690,6 +1690,9 @@ var _demand := {}
 
 func _pick_hq() -> void:
 	var sim := session.sim
+	if session.inf:   # «Інфраструктура»: no country to choose — the corporation works with the whole world at once
+		_pick_done(int(sim.start_choices()[0].id))
+		return
 	_picking = true
 	_demand = {}
 	if not map.camera.clicked.is_connected(_pick_click):
@@ -1700,13 +1703,6 @@ func _pick_hq() -> void:
 		modals.push({"icon": "globe", "eyebrow": "Держава", "title": "Оберіть територію",
 			"body": "Темна мапа: лише кордони земель. Клікніть на територію — тут постане ваш народ: одне поселення на 100 людей. Далі — від хатин і стежок до сучасних технологій.",
 			"hint": "[b]Велика[/b] територія — більше лісів, каменю й родючих ґрунтів. [b]Мала[/b] — швидше освоїти.",
-			"choices": [{"t": "Обрати на мапі", "d": "Камера покаже весь світ", "f": func():
-				var ws: Vector2 = map.camera.world_size
-				map.camera.look_at_point(Vector2(0, .55), ws.x * 1.03)}]})
-	elif session.inf:   # «Інфраструктура»: the corporation's headquarters
-		modals.push({"icon": "globe", "eyebrow": "Інфраструктура", "title": "Оберіть країну штабу",
-			"body": "Клікніть на мапі на будь-яку державу: у її столиці стане штаб вашої корпорації. Економіка всього світу вже працює — шахти, заводи, електростанції, ферми й міста — і чекає на ваші мережі.",
-			"hint": "[b]Велика[/b] держава — більше міст і підприємств поруч зі штабом. Дефіцити є всюди: дивіться вікна «Економіка світу» й «Держави».",
 			"choices": [{"t": "Обрати на мапі", "d": "Камера покаже весь світ", "f": func():
 				var ws: Vector2 = map.camera.world_size
 				map.camera.look_at_point(Vector2(0, .55), ws.x * 1.03)}]})
@@ -1988,6 +1984,11 @@ func _pick_done(pid: int) -> void:
 		if int(CO.get("tut", -1)) >= 0:
 			tutorial.start(int(CO.tut)))
 	var hp: Dictionary = session.sim.PL[pid]
+	if session.inf:   # the whole world in view
+		for i in 3:
+			await get_tree().process_frame
+		map.camera.look_at_point(Vector2(0, .55), map.camera.world_size.x * .8)
+		return
 	# the company's first frames are heavy (its board, the layers): the camera sets off after them, so the
 	# glide to the headquarters starts smooth instead of with a jump
 	for i in 3:

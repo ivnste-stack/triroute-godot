@@ -90,7 +90,6 @@ func _draw() -> void:
 	var vw := size
 	var far: bool = camera.dist > 16.0
 	var h := clampf(80.0 / camera.dist, 9.5, 13.0)   # an enterprise's half-diagonal
-	var font: Font = Ui.font("display", 600)
 	# the enterprises out of town
 	var hid := {}
 	for i in InfData.CLS.size():
@@ -110,7 +109,7 @@ func _draw() -> void:
 			draw_rect(Rect2(q - Vector2(2.2, 2.2), Vector2(4.4, 4.4)), col)
 			hits.append({"kind": "ent", "id": int(e.id), "p": q, "r": 5.0})
 			continue
-		var hh := h * (1.12 if hv or sl else 1.0)
+		var hh := h
 		var sq := hh * .9
 		_sq(q, sq)
 		var ic := sq * 1.45
@@ -126,7 +125,7 @@ func _draw() -> void:
 			continue
 		var sl: bool = sel != null and sel.kind == "city" and int(sel.id) == int(ct.id)
 		var hv: bool = hover != null and hover.kind == "city" and int(hover.id) == int(ct.id)
-		_town(q, ch * (1.15 if hv or sl else 1.0), Color(InfData.STATE[ct.get("st", "ok")][1]))
+		_town(q, ch, Color(InfData.STATE[ct.get("st", "ok")][1]))
 		if sl:
 			var pts := _dia(q, ch + 9.0)
 			pts.append(pts[0])
@@ -135,30 +134,26 @@ func _draw() -> void:
 		# the names: the big towns from afar, the small ones closer, the villages close up
 		var lv: int = int(ct.lvl)
 		var show: bool = camera.dist < (34.0 if lv >= 3 else (20.0 if lv >= 2 else (11.0 if lv >= 1 else 7.0)))
-		if show or hv or sl:   # the map's own town label (TownLayer): a dark plate, a faint border, Inter
-			var fs: int = 12 if lv >= 2 else (11 if lv >= 1 else 10)
-			var fnt: Font = TownLayer.F_INTER_B if lv >= 2 else TownLayer.F_INTER_SB
-			var t: String = I18n.t(String(ct.name))
-			var tw := fnt.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 12.0
-			var th := float(fs) + 8.0
-			var r := Rect2(q + Vector2(ch + 6.0, -th / 2.0), Vector2(tw, th))
-			draw_rect(r, Color(8 / 255.0, 18 / 255.0, 28 / 255.0, .86))
-			draw_rect(r.grow(-.5), Color(160 / 255.0, 180 / 255.0, 198 / 255.0, .28), false, 1.0)
-			var asc := fnt.get_ascent(fs)
-			var desc := fnt.get_descent(fs)
-			draw_string(fnt, Vector2(r.position.x + 6.0, q.y + (asc - desc) / 2.0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color("#c9d4de"))
-	# the hovered enterprise's name and state
+		if show or hv or sl:   # the map's own town label
+			_label(q + Vector2(ch + 6.0, 0), I18n.t(String(ct.name)), 12 if lv >= 2 else (11 if lv >= 1 else 10), TownLayer.F_INTER_B if lv >= 2 else TownLayer.F_INTER_SB)
+	# the hovered enterprise's name and state: the map's label plate
 	if hover != null and hover.kind == "ent":
 		var e: Dictionary = ent(I, int(hover.id))
 		var q: Variant = _proj(e.x, e.z) if not e.is_empty() else null
 		if q != null:
-			var nm := "%s · %s" % [InfData.FAC[e.k].n, InfData.STATE[e.st][0]]
-			var fs := 12
-			var tw := font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-			var bx := Rect2(q + Vector2(h + 10, -10), Vector2(tw + 12, 20))
-			draw_rect(bx, INK)
-			draw_rect(bx, Color(InfData.STATE[e.st][1]), false, 1.0)
-			draw_string(font, bx.position + Vector2(6, 15), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Ui.FG)
+			_label(q + Vector2(h * .9 + 6.0, 0), "%s · %s" % [InfData.FAC[e.k].n, InfData.STATE[e.st][0]], 11, TownLayer.F_INTER_SB)
+
+
+## a name on the map's own label plate (TownLayer): dark, a faint border, Inter; at its left middle
+func _label(at: Vector2, t: String, fs: int, fnt: Font) -> void:
+	var tw := fnt.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 12.0
+	var th := float(fs) + 8.0
+	var r := Rect2(at - Vector2(0, th / 2.0), Vector2(tw, th))
+	draw_rect(r, PLATE)
+	draw_rect(r.grow(-.5), EDGE, false, 1.0)
+	var asc := fnt.get_ascent(fs)
+	var desc := fnt.get_descent(fs)
+	draw_string(fnt, Vector2(r.position.x + 6.0, at.y + (asc - desc) / 2.0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color("#c9d4de"))
 
 
 static func ent(I: Dictionary, id: int) -> Dictionary:

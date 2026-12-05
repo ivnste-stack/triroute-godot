@@ -208,8 +208,8 @@ func _build_inf_top() -> void:
 	kp.add_child(row)
 	top.add_child(kp)
 	var names := [["Каса", "Гроші корпорації на будівництво мереж."], ["Працюють", "Підприємства світу, що працюють на повну."],
-		["Дефіцит", "Підприємства, яким бракує сировини, енергії, води чи людей."], ["Зупинено", "Підприємства, що стоять або до яких не доходить сировина."],
-		["Населення", "Населення всіх міст і сіл світу."], ["Випуск світу", "Вартість усього, що світ виробляє за добу."]]
+		["Дефіцит", "Підприємства, яким бракує сировини, енергії, води чи людей."], ["Зупинено", "Підприємства, що стоять: до них не доходить сировина, енергія чи вода."],
+		["Не підключено", "Підприємства за містом, до яких ще не проведено вашого шляху: вони не працюють."], ["Населення", "Населення всіх міст і сіл світу."], ["Випуск світу", "Вартість усього, що світ виробляє за добу."]]
 	for i in names.size():
 		var cell := PanelContainer.new()
 		cell.add_theme_stylebox_override("panel", _cell_box(i < names.size() - 1))
@@ -225,9 +225,8 @@ func _build_inf_top() -> void:
 func _inf_refresh() -> void:
 	var sim := session.sim
 	var I := InfWorld.of(sim)
-	var hq: Dictionary = sim.PL[int(sim.CO.hq)]
 	_inf_name.text = sim.CO.name
-	_inf_sub.text = "Інфраструктурна корпорація · %s" % sim.states[int(hq.cid)].name
+	_inf_sub.text = "Міжнародна інфраструктурна корпорація"
 	var n := {"ok": 0, "short": 0, "stop": 0, "off": 0}
 	for e in I.ents:
 		n[e.st] = int(n[e.st]) + 1
@@ -240,9 +239,10 @@ func _inf_refresh() -> void:
 	_put(_inf_vals[0], [[Ui.usd(float(sim.CO.cash))]])
 	_put(_inf_vals[1], [[Ui.grp(int(n.ok)), Ui.GOOD]])
 	_put(_inf_vals[2], [[Ui.grp(int(n.short)), Ui.WARN if int(n.short) > 0 else Ui.FG]])
-	_put(_inf_vals[3], [[Ui.grp(int(n.stop) + int(n.off)), Ui.BAD if int(n.stop) + int(n.off) > 0 else Ui.FG]])
-	_put(_inf_vals[4], [[Ui.people(pop)]])
-	_put(_inf_vals[5], [["$%s млн" % Ui._f(out / 1e6, 0)], ["/добу", Ui.MUTED, 11]])
+	_put(_inf_vals[3], [[Ui.grp(int(n.stop)), Ui.BAD if int(n.stop) > 0 else Ui.FG]])
+	_put(_inf_vals[4], [[Ui.grp(int(n.off)), Color(InfData.STATE.off[1])]])
+	_put(_inf_vals[5], [[Ui.people(pop)]])
+	_put(_inf_vals[6], [["$%s млн" % Ui._f(out / 1e6, 0)], ["/добу", Ui.MUTED, 11]])
 
 
 ## «Інфраструктура»: the three resources whose world price is furthest from the usual, all in the tooltip
