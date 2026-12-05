@@ -11,6 +11,7 @@ static var st_pick := "bad"    # «Підприємства»: "" all, "bad" tho
 static var res_cls := -1       # «Економіка світу»: the class of resources shown
 static var city_pick := -1     # the settlement open in its window («Місто»)
 static var mu: Node = null     # the map's interface: the network tool, the enterprises' cards
+static var ctr_pick := ""      # «Контракти»: the clients shown ("" all, "ent", "city", "state")
 
 var w: Windows
 var sim: Sim
@@ -77,25 +78,121 @@ func corp(body: VBoxContainer) -> void:
 		_pw()._st("factory", "Підприємства світу", Ui.grp(I.ents.size()), "працюють %s" % Ui.grp(int(n.ok))),
 		_pw()._st("alert", "Потребують інфраструктури", Ui.grp(int(n.short) + int(n.stop) + int(n.off)), "дефіцит, зупинені й не підключені", "", "warn" if int(n.short) + int(n.stop) > 0 else ""),
 		_pw()._st("users", "Населення світу", Ui.people(I.cities.reduce(func(a, c): return a + float(c.pop), 0.0)), "%d поселень" % I.cities.size())]))
-	body.add_child(Ui.hint("Корпорація не володіє кожним заводом: вона будує й обслуговує мережі, що з'єднують підприємства, міста й держави, і заробляє на перевезенні, енергії, воді та зв'язку. Зараз світ живе власною економікою — вивчайте, де бракує ресурсів: там знадобляться ваші мережі.", "bulb"))
-	body.add_child(W._sect("Мережі корпорації"))
+	body.add_child(Ui.hint("Корпорація не володіє заводами: вона будує мережі, що з'єднують підприємства, міста й держави. Хто отримує ресурси лише завдяки вашій лінії, платить вам тариф — частку вартості того, що вона несе; пасажирський маршрут — проїзд кожного працівника. Утримання ліній — %d%% їхньої вартості на рік. Ще один дохід — контракти: підприємства й держави платять за мережі, які їм потрібні." % roundi(InfSim.UPKEEP * 100), "bulb"))
+	var fin: Dictionary = I.get("fin", {})
+	var C := InfCtr.of(I)
+	body.add_child(_pw()._stats([
+		_pw()._st("chart", "Тарифи", "%s/добу" % _usd(float(fin.get("rev_d", 0.0))), "усього %s" % _usd(float(fin.get("tot_rev", 0.0))), "", "good" if float(fin.get("rev_d", 0.0)) > 0 else ""),
+		_pw()._st("gear", "Утримання", "%s/добу" % _usd(float(fin.get("upk_d", 0.0))), "усього %s" % _usd(float(fin.get("tot_upk", 0.0)))),
+		_pw()._st("briefcase", "Контракти", _usd(float(C.earned)), "виконано %d · зірвано %d" % [int(C.done), int(C.fail)]),
+		_pw()._st("road", "Вкладено в мережі", _usd(float(I.get("spent_nets", 0.0))), "за весь час")]))
+	body.add_child(W._sect("Ваші мережі"))
 	var rows := []
-	for k in InfData.NET:
-		var N: Array = InfData.NET[k]
-		rows.append([Ui.hbox(8, [Ui.icon(N[4], 16, Ui.ACCENT), Ui.vbox(0, [Windows._b(N[0], 13), Ui.label(N[1], 11, Ui.MUTED)])]),
-			Ui.label(N[2], 12, Ui.FG2), Ui.label(N[3], 12, Ui.FG2),
-			Ui.label(", ".join(N[5].map(func(r): return InfData.rn(r).to_lower())), 12, Ui.FG2), Ui.label("Згодом", 12, Ui.MUTED)])
-	body.add_child(W._table([["Мережа", 0, false], ["Пропускна здатність", 120, false], ["Масштаб", 150, false], ["Будується з", 210, false], ["", 70, true]], rows))
-	body.add_child(W._sect("Звідки дохід"))
-	var inc := [["truck", "Перевезення вантажів", "плата за тонно-кілометр від власника вантажу"], ["users", "Пасажири", "квитки на ваші лінії"],
-		["warehouse", "Зберігання", "склади й логістичні хаби"], ["bolt", "Електроенергія", "тариф за МВт·год, переданий вашими ЛЕП"],
-		["drop", "Вода", "тариф за м³ води з ваших водопроводів"], ["barrel", "Нафта й газ", "транспортування трубопроводами"],
-		["antenna", "Зв'язок", "трафік ваших мереж"], ["recycle", "Відходи й каналізація", "прийом і очищення"],
-		["building", "Будівельні контракти", "будівництво на замовлення держав і міст"]]
-	var g := []
-	for x in inc:
-		g.append(Windows._blk(Ui.hbox(10, [Ui.icon(x[0], 18, Ui.ACCENT), Ui.vbox(2, [Windows._b(x[1], 13), Ui.label(x[2], 11, Ui.FG2)])])))
-	body.add_child(W._grid(3, g))
+	for kind in InfRoads.ORDER:
+		var K: Array = InfRoads.KINDS[kind]
+		var km := 0.0
+		var cost := 0.0
+		for ek in InfRoads.edges(I, kind):
+			var v: PackedStringArray = String(ek).split(",")
+			var sc := InfRoads.step_cost(sim, Vector2i(int(v[0]), int(v[1])), Vector2i(int(v[2]), int(v[3])), kind)
+			km += float(sc[0])
+			var c: Variant = InfRoads.edges(I, kind)[ek]
+			cost += float(c) if typeof(c) == TYPE_FLOAT else float(sc[1])
+		var rv: float = float(fin.get("rev", {}).get(kind, 0.0))
+		var np: int = I.get("toll", {}).get(kind, []).size()
+		rows.append([Ui.hbox(8, [Ui.icon(K[4], 16, Color(K[3])), Ui.vbox(0, [Windows._b(K[1], 13), Ui.label(K[5], 11, Ui.MUTED)])]),
+			Ui.num("%s км" % Ui.grp(roundi(km)), 12, Ui.FG2 if km > 0 else Ui.MUTED), Ui.num("%d" % np, 12, Ui.FG2),
+			Ui.num("%s" % _usd(rv), 12, Ui.GOOD if rv > 0 else Ui.MUTED), Ui.num(_usd(cost * InfSim.UPKEEP / 365.0), 12, Ui.FG2)])
+	body.add_child(W._table([["Мережа", 0, false], ["Довжина", 90, true], ["Платять", 70, true], ["Тариф/добу", 100, true], ["Утримання/добу", 110, true]], rows))
+	body.add_child(Ui.hint("«Платять» — міста й підприємства, які отримують ресурси лише вашими лініями. Лінія, що дублює державну, тарифу не дає: ведіть мережі туди, куди державні не доходять.", "info"))
+
+
+# ====================================================================== «Контракти»
+func contracts(body: VBoxContainer) -> void:
+	var C := InfCtr.of(I)
+	var T: Array = InfCtr.taken(I)
+	var fin: Dictionary = I.get("fin", {})
+	var net: float = float(fin.get("rev_d", 0.0)) - float(fin.get("upk_d", 0.0))
+	var best := 0.0
+	for c in C.rep:
+		best = maxf(best, float(C.rep[c]))
+	body.add_child(_pw()._stats([
+		_pw()._st("briefcase", "У роботі", "%d з %d" % [T.size(), InfCtr.MAX], "пропозицій на дошці: %d" % InfCtr.offers(I).size()),
+		_pw()._st("check", "Виконано", "%d" % int(C.done), "зірвано: %d" % int(C.fail), "", "bad" if int(C.fail) > int(C.done) else ""),
+		_pw()._st("coins", "Зароблено", _usd(float(C.earned)), "штрафи: %s" % _usd(float(C.fines))),
+		_pw()._st("chart", "Тарифи мереж", "%s/добу" % _usd(net), "дохід мінус утримання", "", "good" if net > 0 else "")]))
+	body.add_child(Ui.hint("Підприємства, мери й уряди замовляють корпорації мережі. Візьміть контракт — з цієї миті йдуть його дні; виконаєте — отримаєте винагороду, і в тій державі вас цінуватимуть більше (наступні контракти там платять до +50%%). Не встигнете чи відмовитеся — штраф %d%% винагороди. Збудоване на замовлення лишається вашим: тарифи з нього — ваш прибуток." % roundi(InfCtr.FINE * 100), "briefcase"))
+	if not T.is_empty():
+		body.add_child(W._sect("У роботі"))
+		for x in T:
+			body.add_child(_ctr_card(x, true))
+	body.add_child(W._sect("Пропозиції"))
+	var fl := HFlowContainer.new()
+	fl.add_theme_constant_override("h_separation", 6)
+	for f in [["", "Усі", "briefcase"], ["ent", "Підприємства", "factory"], ["city", "Міста", "home"], ["state", "Держави", "flag"]]:
+		var fk: String = f[0]
+		fl.add_child(Windows._btn(f[1], "pri sm" if ctr_pick == fk else "sm", f[2], func():
+			ctr_pick = fk
+			w._do({})))
+	body.add_child(fl)
+	var O: Array = InfCtr.offers(I).filter(func(x): return ctr_pick == "" or InfCtr.KIND[x.k][0] == ctr_pick)
+	O.sort_custom(func(a, b): return float(a.rew) > float(b.rew))
+	if O.is_empty():
+		body.add_child(Ui.label("Нових пропозицій немає — вони з'являються щокілька днів.", 13, Ui.FG2))
+	for x in O:
+		body.add_child(_ctr_card(x, false))
+	var H: Array = C.list.filter(func(x): return x.st in ["done", "fail"])
+	if not H.is_empty():
+		body.add_child(W._sect("Нещодавно завершені"))
+		var rows := []
+		for i in range(H.size() - 1, maxi(-1, H.size() - 9), -1):
+			var x: Dictionary = H[i]
+			var ok: bool = x.st == "done"
+			rows.append([Ui.label(x.t, 12, Ui.FG), Ui.label(x.who, 12, Ui.FG2), Ui.label("виконано" if ok else "зірвано", 12, Ui.GOOD if ok else Ui.BAD),
+				Ui.num(("+" if ok else "−") + _usd(float(x.rew) if ok else float(x.rew) * InfCtr.FINE), 12, Ui.GOOD if ok else Ui.BAD)])
+		body.add_child(W._table([["Контракт", 0, false], ["Замовник", 200, false], ["", 80, false], ["", 90, true]], rows))
+
+
+## a contract's card: what, for whom, how far, for how much; its buttons
+func _ctr_card(x: Dictionary, mine: bool) -> Control:
+	var K: Array = InfCtr.KIND[x.k]
+	var v := Ui.vbox(6)
+	var top := Ui.hbox(10, [Ui.icon(K[1], 20, Ui.ACCENT)])
+	var tt := Ui.vbox(2, [W._b(x.t, 14), Ui.hbox(7, [Flags.rect(sim.states[int(x.cid)], 18, 12), Ui.label("%s · %s" % [K[2], x.who], 11, Ui.MUTED)])])
+	tt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(tt)
+	top.add_child(Ui.vbox(0, [Ui.num(_usd(float(x.rew)), 15, Ui.GOOD), Ui.label("винагорода", 10, Ui.MUTED)]))
+	v.add_child(top)
+	var d := Ui.note(x.d)
+	v.add_child(d)
+	var info := []
+	if mine:
+		var left: int = int(x.due) - int(I.day)
+		v.add_child(InfCard._row("target", x.get("pt", ""), float(x.get("p", 0.0)), _pct(minf(1.0, float(x.get("p", 0.0))))))
+		if int(x.get("hold", 1)) > 1:
+			info.append("утримується %d з %d днів" % [int(x.get("ok_d", 0)), int(x.hold)])
+		info.append("залишилось %d дн." % left)
+	else:
+		info.append("строк %d дн." % int(x.days))
+		info.append("пропозиція діє ще %d дн." % maxi(0, int(x.exp) - int(I.day)))
+	if x.has("est"):
+		info.append("будівництво ≈ %s" % _usd(float(x.est)))
+	var row := Ui.hbox(8, [Ui.label(" · ".join(info), 11, Ui.FG2)])
+	row.get_child(0).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var xid: int = int(x.id)
+	if x.has("ent"):
+		var eid: int = int(x.ent)
+		row.add_child(Windows._btn("Показати", "sm", "target", func(): w._do({"inf_ent": eid})))
+	elif x.has("city"):
+		var cid: int = int(x.city)
+		row.add_child(Windows._btn("Показати", "sm", "target", func(): w._do({"inf_city": cid})))
+	if mine:
+		row.add_child(Windows._btn("Відмовитися", "sm", "close", func(): w._do(InfCtr.act_drop(sim, xid)), true, "Штраф %s" % _usd(float(x.rew) * InfCtr.FINE)))
+	else:
+		var full: bool = InfCtr.taken(I).size() >= InfCtr.MAX
+		row.add_child(Windows._btn("Взяти", "pri sm", "check", func(): w._do(InfCtr.act_take(sim, xid)), not full, "Одночасно — не більше %d контрактів" % InfCtr.MAX if full else ""))
+	v.add_child(row)
+	return Windows._blk(v, Ui.ACCENT if mine else Ui.LINE)
 
 
 # ====================================================================== «Економіка світу»

@@ -35,7 +35,7 @@ func _process(_d: float) -> void:
 			queue_redraw()
 		return
 	var I := InfWorld.of(session.sim)
-	var k := "%s|%s|%d|%s|%s|%d|%d|%d|%s|%s" % [camera.global_transform, size, int(I.get("ver", 0)) / 3, hover, sel, MapVis.ver, int(I.get("rver", 0)), draft.size(), draft_hover, draft_ok]
+	var k := "%s|%s|%d|%s|%s|%d|%d|%d|%s|%s|%s" % [camera.global_transform, size, int(I.get("ver", 0)) / 3, hover, sel, MapVis.ver, int(I.get("rver", 0)), draft.size(), draft_hover, draft_ok, InfCtr.taken(I).map(func(x): return x.id)]
 	if k != _key:
 		_key = k
 		queue_redraw()
@@ -141,12 +141,33 @@ func _draw() -> void:
 			draw_polyline(pts, Ui.ACCENT, 2.0, true)
 		hits.append({"kind": "city", "id": int(ct.id), "p": q, "r": ch + 4.0})
 		_label(q + Vector2(ch + 6.0, 0), I18n.t(String(ct.name)), 12 if lv >= 2 else (11 if lv >= 1 else 10), TownLayer.F_INTER_B if lv >= 2 else TownLayer.F_INTER_SB)
+	# the targets of the contracts in work: a gold ring
+	for x in InfCtr.taken(I):
+		var pts := []
+		if x.has("ent"):
+			var e: Dictionary = ent(I, int(x.ent))
+			if not e.is_empty() and not e.get("in", false):
+				pts.append(Vector2(e.x, e.z))
+			elif not e.is_empty():
+				pts.append(Vector2(I.cities[int(e.city)].x, I.cities[int(e.city)].z))
+		for c in ["city", "city2"]:
+			if x.has(c):
+				pts.append(Vector2(I.cities[int(x[c])].x, I.cities[int(x[c])].z))
+		for p in pts:
+			var q: Variant = _proj(p.x, p.y)
+			if q == null:
+				continue
+			draw_arc(q, h * 1.6 + 6.0, 0.0, TAU, 32, Color(GOLD, .9), 2.0, true)
+			draw_texture_rect(Icons.tex("briefcase", GOLD, 13), Rect2(q + Vector2(h * 1.1 + 2.0, -h * 1.6 - 12.0), Vector2(13, 13)), false)
 	# the hovered enterprise's name and state: the map's label plate
 	if hover != null and hover.kind == "ent":
 		var e: Dictionary = ent(I, int(hover.id))
 		var q: Variant = _proj(e.x, e.z) if not e.is_empty() else null
 		if q != null:
 			_label(q + Vector2(h * .9 + 6.0, 0), "%s · %s" % [InfData.FAC[e.k].n, InfData.STATE[e.st][0]], 11, TownLayer.F_INTER_SB)
+
+
+const GOLD := Color("#f5c84b")
 
 
 func _proj_n(n: Vector2i) -> Variant:
@@ -160,14 +181,15 @@ func _proj_n(n: Vector2i) -> Variant:
 func _roads(I: Dictionary) -> void:
 	var rw := clampf(22.0 / camera.dist, 1.8, 3.0)
 	var gap := rw + 1.5   # the lines side by side
-	var by := {}   # a side of the lattice → the kinds laid on it, in their order
+	var by := {}   # a side of the lattice → the kinds laid on it, in their order: [kind, the player's]
 	for kind in InfRoads.ORDER:
 		if not MapVis.vis("own_" + kind):
 			continue
-		for k in InfRoads.edges(I, kind):
-			if not by.has(k):
-				by[k] = []
-			by[k].append(kind)
+		for own in [false, true]:
+			for k in (InfRoads.edges(I, kind) if own else InfRoads.sedges(I, kind)):
+				if not by.has(k):
+					by[k] = []
+				by[k].append([kind, own])
 	for k in by:
 		var v: PackedStringArray = String(k).split(",")
 		var qa: Variant = _proj_n(Vector2i(int(v[0]), int(v[1])))
@@ -176,9 +198,10 @@ func _roads(I: Dictionary) -> void:
 			continue
 		var nv: Vector2 = (qb - qa).orthogonal().normalized()
 		var ks: Array = by[k]
-		for i in ks.size():   # the bundle centred on the side
+		for i in ks.size():   # the bundle centred on the side; the states' old lines thin and dim, the player's bright
 			var o: Vector2 = nv * gap * (float(i) - float(ks.size() - 1) / 2.0)
-			draw_dashed_line(qa + o, qb + o, Color(InfRoads.KINDS[ks[i]][3]), rw, 9.0, true, true)
+			var own: bool = ks[i][1]
+			draw_dashed_line(qa + o, qb + o, Color(InfRoads.KINDS[ks[i][0]][3], 1.0 if own else .38), rw if own else rw * .6, 9.0 if own else 5.0, true, true)
 	if draft_hover.size() > 1:
 		var pts := PackedVector2Array()
 		for n in draft_hover:

@@ -86,9 +86,13 @@ static func ent(mu: Node, sim: Variant, id: int) -> bool:
 				first = q[0]
 			var nm := Ui.label("%s · %s" % [K[1], q[1]], 13, Ui.FG2)
 			nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			var tail := "під'єднано" if ok else ("власний генератор: 50%" if q[0] == "power" else ("власна свердловина: 50%" if q[0] == "water" else ("лише місцеві: %d%%" % roundi(float(e.get("wkl", .5)) * 100) if q[0] == "pass" else "немає")))
+			var paid: bool = I.get("toll", {}).get(q[0], []).has(InfSim.EN_ + int(e.id))
+			var tail := ("ваша мережа" if paid else "мережа держави") if ok else ("власний генератор: 50%" if q[0] == "power" else ("власна свердловина: 50%" if q[0] == "water" else ("лише місцеві: %d%%" % roundi(float(e.get("wkl", .5)) * 100) if q[0] == "pass" else "немає")))
 			B.add_child(Ui.margin(Ui.hbox(9, [Ui.icon(K[4], 15, Color(K[3])), nm, Ui.label(tail, 12, Ui.GOOD if ok else (Ui.WARN if q[0] in ["power", "water", "pass"] else Ui.BAD))]), 0, 3, 0, 3))
 		B.add_child(_road_btn(mu, sim, InfRoads.ent_node(sim, e), "Прокласти мережу звідси", first))
+		if float(e.get("toll", 0.0)) > 0:
+			B.add_child(_wrap("Платить вам тариф: %s на добу." % Ui.usd(float(e.toll)), 12, Ui.GOOD))
+	_ctrs(mu, I, InfCtr.about(I, "ent", int(e.id)))
 	if F.has("d"):
 		B.add_child(_wrap(F.d))
 	# what it makes: the main output a day now and at full capacity
@@ -167,6 +171,9 @@ static func city(mu: Node, sim: Variant, id: int) -> bool:
 	var B: VBoxContainer = mu._insp_body
 	B.add_child(_state_pill(ct.get("st", "ok")))
 	B.add_child(_road_btn(mu, sim, InfRoads.city_node(sim, ct), "Прокласти мережу з міста"))
+	if float(ct.get("toll", 0.0)) > 0:
+		B.add_child(_wrap("Платить вам тариф: %s на добу — отримує ресурси вашими мережами." % Ui.usd(float(ct.toll)), 12, Ui.GOOD))
+	_ctrs(mu, I, InfCtr.of(I).list.filter(func(x): return x.st in ["offer", "taken"] and (x.get("city", -1) == id or x.get("city2", -1) == id)))
 	var g: float = float(ct.get("grow", 0.0)) * 12.0
 	B.add_child(_chips([_chip("users", "Населення", Ui.people(float(ct.pop))),
 		_chip("chart", "Зміна за рік", "%s%.1f%%" % ["+" if g >= 0 else "−", absf(g) * 100.0], Ui.GOOD if g > 0 else (Ui.BAD if g < 0 else Ui.FG)),
@@ -227,6 +234,22 @@ static func _ent_list(mu: Node, B: VBoxContainer, head: String, list: Array) -> 
 
 
 ## the road tool, from a settlement or an enterprise out of town
+## the contracts about it: what is asked, for how much; the window of the contracts
+static func _ctrs(mu: Node, I: Dictionary, L: Array) -> void:
+	if L.is_empty():
+		return
+	var B: VBoxContainer = mu._insp_body
+	B.add_child(W._sect("Контракти"))
+	for x in L:
+		var nm := Ui.label(x.t, 12, Ui.FG2)
+		nm.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var st: String = ("у роботі · %d%%" % roundi(minf(1.0, float(x.get("p", 0.0))) * 100)) if x.st == "taken" else "пропозиція"
+		B.add_child(Ui.margin(Ui.hbox(9, [Ui.icon("briefcase", 15, Color("#f5c84b") if x.st == "taken" else Ui.MUTED), nm,
+			Ui.vbox(0, [Ui.num(Ui.usd(float(x.rew)), 12, Ui.GOOD), Ui.label(st, 10, Ui.MUTED)])]), 0, 3, 0, 3))
+	B.add_child(Ui.hbox(0, [W._btn("Усі контракти", "sm", "briefcase", func(): mu.open_window.emit("infCtr"))]))
+
+
 static func _road_btn(mu: Node, sim: Variant, n: Vector2i, t: String, kind: String = "") -> Control:
 	var b: Control = W._btn(t, "pri sm", "road", func(): mu.road_start(n, kind))
 	b.tooltip_text = "Дороги, ЛЕП, водогони, газо- й нафтопроводи, оптоволокно. Лінія від міста до підприємства вмикає його; між містами — об'єднує їхні мережі."

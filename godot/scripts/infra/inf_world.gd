@@ -111,6 +111,7 @@ static func init(sim: Variant) -> void:
 	_place(sim, I, R, plan)
 	_villages_near_work(sim, I, R)
 	_snap(sim, I)
+	InfRoads.state_build(sim)   # the states' own old networks (and the groups they make)
 	InfSim.prime(sim)
 	for c in I.c:
 		I.c[c].erase("dem")

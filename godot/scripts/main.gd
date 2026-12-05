@@ -910,6 +910,30 @@ func _on_world(w: Dictionary) -> void:
 			if _args.has("night"):   # test: deep night, the towns' lights
 				Settings.set_value("daynight", true)
 				map.night_hour = 23.0
+		if _args.has("infctr") and InfWorld.on(session.sim):   # test: contracts taken (a line to order built), the window, a target on the map
+			var sm := session.sim
+			var I := InfWorld.of(sm)
+			var built: Dictionary = {}
+			for x in InfCtr.offers(I).duplicate():
+				if InfCtr.taken(I).size() >= 3:
+					break
+				InfCtr.act_take(sm, int(x.id))
+				if x.k == "link" and built.is_empty():
+					var e: Dictionary = InfSim._ent(I, int(x.ent))
+					InfRoads.act_run(sm, PolProd.way_to(sm, InfRoads.city_node(sm, I.cities[int(e.city)]), InfRoads.ent_node(sm, e)), x.net)
+					built = e
+			for d in 3:
+				sm.co_day_begin()
+			var t: Array = InfCtr.taken(I)
+			if not t.is_empty() and t[0].has("ent"):
+				var e: Dictionary = InfSim._ent(I, int(t[0].ent))
+				map.camera.look_at_point(Vector2(e.x, e.z), float(_args.infctr))
+				map_ui.show_inf("ent", int(e.id))
+			elif not t.is_empty():
+				var c: Dictionary = I.cities[int(t[0].city)]
+				map.camera.look_at_point(Vector2(c.x, c.z), float(_args.infctr))
+			if _args.has("ctrwin"):
+				_toggle_window("infCtr")
 		if _args.has("polmonths") and session.sim.CO.has("pol") and not InfWorld.on(session.sim):   # test: «Держава», a few months of the economy
 			for i in int(_args.polmonths):
 				PolDip.month(session.sim)
@@ -2109,7 +2133,7 @@ func _decision(spec: Dictionary) -> Dictionary:
 
 # ---------- windows ----------
 const WIN_HEAD := {"infCorp": ["org", "Корпорація"], "infWorld": ["chart", "Економіка світу"], "infEnts": ["factory", "Підприємства"], "infCities": ["home", "Міста"],
-	"infStates": ["flag", "Держави"], "infCity": ["home", "Місто"], "infNews": ["news", "Новини"], "polState": ["flag", "Держава"], "polWorld": ["org", "Світ"], "polEcon": ["factory", "Економіка"], "polMarket": ["chart", "Світовий ринок"], "polDip": ["handshake", "Дипломатія"], "polAlly": ["shield", "Альянси"], "polArmy": ["fist", "Армія"], "polWar": ["swords", "Війни"], "polTech": ["atom", "Технології"], "polNews": ["news", "Новини світу"], "polProd": ["gear", "Виробництво"], "coHome": ["briefcase", "Компанія"], "coJobs": ["box", "Біржа вантажів"], "coTrips": ["road", "Рейси в дорозі"], "coFleet": ["truck", "Автопарк"],
+	"infStates": ["flag", "Держави"], "infCity": ["home", "Місто"], "infCtr": ["briefcase", "Контракти"], "infNews": ["news", "Новини"], "polState": ["flag", "Держава"], "polWorld": ["org", "Світ"], "polEcon": ["factory", "Економіка"], "polMarket": ["chart", "Світовий ринок"], "polDip": ["handshake", "Дипломатія"], "polAlly": ["shield", "Альянси"], "polArmy": ["fist", "Армія"], "polWar": ["swords", "Війни"], "polTech": ["atom", "Технології"], "polNews": ["news", "Новини світу"], "polProd": ["gear", "Виробництво"], "coHome": ["briefcase", "Компанія"], "coJobs": ["box", "Біржа вантажів"], "coTrips": ["road", "Рейси в дорозі"], "coFleet": ["truck", "Автопарк"],
 	"coNet": ["globe", "Мережа хабів"], "coStaff": ["users", "Персонал і менеджмент"], "coFin": ["coins", "Фінанси"], "news": ["news", "Стрічка новин"],
 	"coCargo": ["check", "Прийняті вантажі"]}
 

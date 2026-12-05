@@ -57,7 +57,22 @@ static func ent_node(sim: Variant, e: Dictionary) -> Vector2i:
 	return node_at(sim, float(e.x), float(e.z))
 
 
+## the states' own old networks of a kind (built with the world; the player neither pays for them nor takes them up)
+static func sedges(I: Dictionary, kind: String = "road") -> Dictionary:
+	if not I.has("snets"):
+		I.snets = {}
+	if not I.snets.has(kind):
+		I.snets[kind] = {}
+	return I.snets[kind]
+
+
+## a line of the kind on a side: the player's or a state's
 static func has_edge(I: Dictionary, a: Vector2i, b: Vector2i, kind: String = "road") -> bool:
+	var k := PolProd._ek(a, b)
+	return edges(I, kind).has(k) or sedges(I, kind).has(k)
+
+
+static func own_edge(I: Dictionary, a: Vector2i, b: Vector2i, kind: String = "road") -> bool:
 	return edges(I, kind).has(PolProd._ek(a, b))
 
 
@@ -138,7 +153,8 @@ static func act_run(sim: Variant, nodes: Array, kind: String = "road") -> Dictio
 	var I := of(sim)
 	var E := edges(I, kind)
 	for i in range(1, nodes.size()):
-		E[PolProd._ek(nodes[i - 1], nodes[i])] = true
+		if not has_edge(I, nodes[i - 1], nodes[i], kind):
+			E[PolProd._ek(nodes[i - 1], nodes[i])] = float(step_cost(sim, nodes[i - 1], nodes[i], kind)[1])   # its price: the upkeep goes by it
 	sim.CO.cash = float(sim.CO.cash) - float(ck[2])
 	I.spent_nets = float(I.get("spent_nets", 0.0)) + float(ck[2])
 	var was := _linked(I)
@@ -180,38 +196,71 @@ static func relink(sim: Variant) -> void:
 			at[n] = []
 		at[n].append(InfSim.EN_ + int(e.id))
 	I.lk = {}
+	I.toll = {}   # a network → those it brings to the states' network by the player's lines alone: they pay the tariff
 	for kind in ORDER:
 		var adj := {}
-		for k in edges(I, kind):
-			var v: PackedStringArray = String(k).split(",")
-			var a := Vector2i(int(v[0]), int(v[1]))
-			var b := Vector2i(int(v[2]), int(v[3]))
-			if not adj.has(a):
-				adj[a] = []
-			if not adj.has(b):
-				adj[b] = []
-			adj[a].append(b)
-			adj[b].append(a)
+		var sadj := {}   # the states' lines alone
+		for own in [true, false]:
+			for k in (edges(I, kind) if own else sedges(I, kind)):
+				var v: PackedStringArray = String(k).split(",")
+				var a := Vector2i(int(v[0]), int(v[1]))
+				var b := Vector2i(int(v[2]), int(v[3]))
+				for A in ([adj] if own else [adj, sadj]):
+					if not A.has(a):
+						A[a] = []
+					if not A.has(b):
+						A[b] = []
+					A[a].append(b)
+					A[b].append(a)
+		# the states' networks: each node's component of the states' lines alone
+		var sid := {}
+		for s in sadj:
+			if sid.has(s):
+				continue
+			sid[s] = s
+			var st := [s]
+			while st.size():
+				var u: Vector2i = st.pop_back()
+				for w in sadj[u]:
+					if not sid.has(w):
+						sid[w] = s
+						st.append(w)
 		var seen := {}
 		var L := []
+		var pay := []
 		for s in adj:
 			if seen.has(s):
 				continue
 			seen[s] = true
 			var st := [s]
 			var mem := []
+			var W := {}    # a states' network in this one → its people (the core: the biggest; the rest reach it by the player's lines)
+			var mid := {}  # a member → its states' network
 			while st.size():
 				var u: Vector2i = st.pop_back()
-				mem.append_array(at.get(u, []))
+				for x in at.get(u, []):
+					mem.append(x)
+					var g: Variant = sid.get(u, u)
+					mid[x] = g
+					W[g] = float(W.get(g, 0.0)) + (float(I.cities[x].pop) if x < InfSim.EN_ else .0005)
 				for w in adj[u]:
 					if not seen.has(w):
 						seen[w] = true
 						st.append(w)
+			if W.size() > 1:
+				var core: Variant = null
+				for g in W:
+					if core == null or float(W[g]) > float(W[core]):
+						core = g
+				for x in mem:
+					if mid[x] != core:
+						pay.append(x)
 			for i in range(1, mem.size()):
 				L.append([mem[0], mem[i]])
 			if mem.size() == 1:
 				L.append([mem[0], mem[0]])   # one alone on a line: still on the network
 		I.lk[kind] = L
+		I.toll[kind] = pay
 	I.rver = int(I.get("rver", 0)) + 1
 	InfSim.refresh(I)
 	I.ver = int(I.get("ver", 0)) + 1
@@ -240,3 +289,69 @@ static func needs(e: Dictionary) -> Array:
 		if want.has(k):
 			out.append([k, want[k], int(e.get("gk", {}).get(k, -1)) >= 0])
 	return out
+
+
+# ====================================================================== the states' own networks
+## the share of a state's settlements joined to their neighbours by its old lines, by how developed it is
+## (dev 0 … 1): [at dev 0, more at dev 1]
+const S_LINK := {"road": [.8, .2], "power": [.45, .5], "net": [.3, .6], "gas": [.1, .45], "pass": [.15, .4]}
+const S_ENT := [.25, .5]   # the enterprises out of town its old lines reach
+const S_MAX := 14          # the longest a state's line between two of its settlements, in the lattice's steps
+
+
+## the networks every state has from the start: its towns joined to their nearest neighbours by roads (nearly
+## always), by power lines, cables, gas mains and buses (the more developed, the more); some of its enterprises
+## out of town linked to their town with what they need. What is not there the player builds.
+static func state_build(sim: Variant) -> void:
+	var I := of(sim)
+	var R := Mulberry.new((int(sim.seed_value) * 7919 + 0x5a) & 0xFFFFFFFF)
+	I.snets = {}
+	for kind in ORDER:
+		I.snets[kind] = {}
+	var dev := func(c: int) -> float: return clampf(float(sim.states[c].dev), 0.0, 1.0)
+	var done := {}
+	for ct in I.cities:
+		var near := []
+		for o in I.cities:
+			if int(o.cid) == int(ct.cid) and int(o.id) != int(ct.id):
+				near.append([Vector2(float(o.x) - float(ct.x), float(o.z) - float(ct.z)).length(), o])
+		near.sort_custom(func(p, q): return p[0] < q[0])
+		for i in mini(2, near.size()):
+			var o: Dictionary = near[i][1]
+			var pk := "%d-%d" % [mini(int(ct.id), int(o.id)), maxi(int(ct.id), int(o.id))]
+			if done.has(pk) or (i == 1 and R.next() < .5):
+				continue
+			done[pk] = true
+			var ns: Array = PolProd.way_to(sim, city_node(sim, ct), city_node(sim, o))
+			if ns.size() < 2 or ns.size() > S_MAX + 1 or ns[ns.size() - 1] != city_node(sim, o):
+				continue
+			var d: float = dev.call(int(ct.cid))
+			for kind in S_LINK:
+				if R.next() < float(S_LINK[kind][0]) + float(S_LINK[kind][1]) * d:
+					_slay(sim, I, ns, kind)
+	for e in I.ents:
+		if e.get("in", false):
+			continue
+		if R.next() >= S_ENT[0] + S_ENT[1] * dev.call(int(e.cid)) * (.5 if e.k == "oil_rig" else 1.0):
+			continue
+		var ct: Dictionary = I.cities[int(e.city)]
+		var ns: Array = PolProd.way_to(sim, city_node(sim, ct), ent_node(sim, e))
+		if ns.size() < 2 or ns[ns.size() - 1] != ent_node(sim, e):
+			continue
+		var r0: String = InfData.FAC[e.k].out.keys()[0]
+		for nd in needs(e):
+			if nd[0] == InfSim.net_of(r0) or R.next() < .7:   # its main good's network always, the rest mostly
+				_slay(sim, I, ns, nd[0])
+		if e.k == "oil_rig":
+			_slay(sim, I, ns, "oil")
+	relink(sim)
+
+
+## a state's line along the nodes, where the ground lets this kind go
+static func _slay(sim: Variant, I: Dictionary, ns: Array, kind: String) -> void:
+	for i in range(1, ns.size()):
+		if float(step_cost(sim, ns[i - 1], ns[i], kind)[1]) < 0:
+			return
+	var E := sedges(I, kind)
+	for i in range(1, ns.size()):
+		E[PolProd._ek(ns[i - 1], ns[i])] = true

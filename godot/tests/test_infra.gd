@@ -52,33 +52,45 @@ func test_infra_world_runs() -> String:
 	var out: Array = I.ents.filter(func(e): return not e.get("in", false))
 	if out.size() > 400:
 		return "%d enterprises out of town: too many marks on the map" % out.size()
-	# no networks: everything out of town idle, the settlements provided middling, the workers out of town leaving
+	# the states' old networks: some of the enterprises out of town on them, the rest off; the workers leave those
+	# no passenger route joins to a town
 	sim.co_day_begin()
-	var w0: float = out.reduce(func(a, e): return a + InfSim.wk_of(I, e), 0.0) / out.size()
+	var on: Array = out.filter(func(e): return int(e.g) >= 0)
+	var sh: float = float(on.size()) / out.size()
+	if sh < .2 or sh > .9:
+		return "the states' networks reach %d%% of the enterprises out of town: they should reach some, not all" % roundi(sh * 100)
+	if out.any(func(e): return int(e.g) < 0 and e.st != "off"):
+		return "an enterprise works out of town with no connection"
+	var lone: Array = out.filter(func(e): return e.k != "oil_rig" and not I.ckeys.has(InfSim.kp(I, e)))
+	var w0: float = lone.reduce(func(a, e): return a + InfSim.wk_of(I, e), 0.0) / maxi(1, lone.size())
 	if w0 > .55:
-		return "an enterprise out of town with no road has %d%% of its workers at the start" % roundi(w0 * 100)
+		return "an enterprise out of town with no passenger route has %d%% of its workers at the start" % roundi(w0 * 100)
+	var out0 := 0.0
+	for c in I.c:
+		out0 += float(I.c[c].get("out_d", 0.0))
 	for d in 40:
 		sim.co_day_begin()
-	var w1: float = out.reduce(func(a, e): return a + InfSim.wk_of(I, e), 0.0) / out.size()
+	var w1: float = lone.reduce(func(a, e): return a + InfSim.wk_of(I, e), 0.0) / maxi(1, lone.size())
 	if w1 > w0 * .5:
 		return "the workers do not leave an enterprise with no passenger route: %d%% → %d%%" % [roundi(w0 * 100), roundi(w1 * 100)]
-	# the specialists move to their work: a month, and the towns' factories have more of them
+	# the specialists move to their work: a few months, and the towns' factories keep or gain them
 	var ins: Array = I.ents.filter(func(e): return e.get("in", false))
 	var a0: float = ins.reduce(func(a, e): return a + InfSim.wk_of(I, e), 0.0) / ins.size()
-	var lab0 := 0.0
-	for ct in I.cities:
-		for cl in ct.lab:
-			lab0 += float(ct.lab[cl])
 	for m in 3:
 		InfSim.month(sim)
 		for d in 2:
 			sim.co_day_begin()
 	var a1: float = ins.reduce(func(a, e): return a + InfSim.wk_of(I, e), 0.0) / ins.size()
-	if a1 < a0 + .05:
-		return "the specialists do not move to the towns' factories: %d%% → %d%%" % [roundi(a0 * 100), roundi(a1 * 100)]
-	print("       the towns' factories staffed %d%% → %d%% in 3 months of migration" % [roundi(a0 * 100), roundi(a1 * 100)])
-	if out.any(func(e): return e.st != "off"):
-		return "an enterprise works out of town with no connection"
+	if a1 < a0 - .02 or a1 < .6:
+		return "the towns' factories lose their specialists: %d%% → %d%%" % [roundi(a0 * 100), roundi(a1 * 100)]
+	print("       the towns' factories staffed %d%% → %d%% after 3 months of migration" % [roundi(a0 * 100), roundi(a1 * 100)])
+	# the world's economy does not fall apart by itself
+	var out1 := 0.0
+	for c in I.c:
+		out1 += float(I.c[c].get("out_d", 0.0))
+	if out1 < out0 * .4:
+		return "the world's output falls apart on its own: $%dM → $%dM a day" % [roundi(out0 / 1e6), roundi(out1 / 1e6)]
+	print("       the states' networks reach %d%% out of town; the world makes $%dM → $%dM a day" % [roundi(sh * 100), roundi(out0 / 1e6), roundi(out1 / 1e6)])
 	if I.cities.any(func(ct): return ct.st == "off"):
 		return "a settlement is grey: a settlement always has its own economy"
 	var base := 0.0
@@ -86,11 +98,9 @@ func test_infra_world_runs() -> String:
 	for ct in I.cities:
 		base += float(ct.sat.get("energy", 1.0)) / I.cities.size()
 		basic += float(ct.sat.get("base", 1.0)) / I.cities.size()
-	if base > .9:
-		return "the settlements keep their energy with no power stations connected (%d%%)" % roundi(base * 100)
 	if basic < .45 or basic > .85:
-		return "with no networks the settlements should be provided middling, not %d%%" % roundi(basic * 100)
-	print("       no networks: energy %d%%, basic needs %d%%" % [roundi(base * 100), roundi(basic * 100)])
+		return "on the old networks the settlements should be provided middling, not %d%%" % roundi(basic * 100)
+	print("       the old networks: energy %d%%, basic needs %d%%" % [roundi(base * 100), roundi(basic * 100)])
 	# every enterprise joined to the nearest settlement by every network, all the settlements of the world joined
 	for nk in InfSim.NETS:
 		if nk == "local":
@@ -129,7 +139,7 @@ func test_infra_road_connects() -> String:
 			continue
 		var ct: Dictionary = I.cities[int(e.city)]
 		var d := Vector2(e.x, e.z).distance_to(Vector2(ct.x, ct.z))
-		if InfSim.net_of(InfData.FAC[e.k].out.keys()[0]) == "road" and d > .05 and d < bd:
+		if InfSim.net_of(InfData.FAC[e.k].out.keys()[0]) == "road" and int(e.g) < 0 and d > .05 and d < bd:
 			bd = d
 			best = e
 	if best == null:
@@ -154,7 +164,7 @@ func test_infra_road_connects() -> String:
 		return "the enterprise and the settlement are not in one road network"
 	# a power line from the settlement to a power station out of town: it switches on, a road does not do it
 	var pp: Variant = null
-	var pps: Array = I.ents.filter(func(x): return not x.get("in", false) and InfData.FAC[x.k].out.has("power"))
+	var pps: Array = I.ents.filter(func(x): return not x.get("in", false) and InfData.FAC[x.k].out.has("power") and int(x.g) < 0)
 	var dc := func(x): return Vector2(x.x - I.cities[int(x.city)].x, x.z - I.cities[int(x.city)].z).length()
 	pps.sort_custom(func(p1, p2): return dc.call(p1) < dc.call(p2))
 	var pa := a
@@ -195,4 +205,77 @@ func test_infra_road_connects() -> String:
 	if e.st != "off":
 		return "the enterprise works with its road taken up"
 	print("       a road of %d km for %s: %s → %s works; a power line to %s" % [roundi(float(ck[1])), Ui.usd(float(ck[2])), ct.name, InfData.FAC[e.k].n, InfData.FAC[pp.k].n if pp != null else "—"])
+	return ""
+
+
+## the contracts and the tariffs: a line to order pays its reward, the enterprise it reaches pays the tariff;
+## a contract not done in its days costs a fine
+func test_infra_contracts_pay() -> String:
+	if not ClassDB.class_exists("TRWorldGen"):
+		return "no native module"
+	var sim := _game(777)
+	var I := InfWorld.of(sim)
+	sim.co_day_begin()
+	var O: Array = InfCtr.offers(I)
+	if O.size() < 8:
+		return "only %d offers on the board at the start" % O.size()
+	var kinds := {}
+	for x in O:
+		kinds[x.k] = true
+	if kinds.size() < 3:
+		return "the board offers only %s" % kinds.keys()
+	# a link to order: the main good's network to an enterprise that stands
+	var x: Dictionary = {}
+	for o in O:
+		if o.k == "link" and InfSim._ent(I, int(o.ent)).st == "off":
+			x = o
+			break
+	if x.is_empty():
+		for o in O:
+			if o.k == "link":
+				x = o
+				break
+	if x.is_empty():
+		return "no link contract on the board"
+	var r := InfCtr.act_take(sim, int(x.id))
+	if r.tone != "good" or x.st != "taken":
+		return "the contract was not taken: %s" % r
+	var e: Dictionary = InfSim._ent(I, int(x.ent))
+	var ns := PolProd.way_to(sim, InfRoads.city_node(sim, I.cities[int(e.city)]), InfRoads.ent_node(sim, e))
+	var run := InfRoads.act_run(sim, ns, x.net)
+	if run.get("tone", "") == "warn":
+		return "the line to order cannot be laid: %s" % run.d
+	var cash: float = float(sim.CO.cash)
+	sim.co_day_begin()
+	if x.st != "done":
+		return "the contract is not done with its line laid: %s" % x.get("pt", "")
+	if float(sim.CO.cash) - cash < float(x.rew) * .9:
+		return "the reward %s was not paid: the cash went %s → %s" % [x.rew, cash, sim.CO.cash]
+	if not I.toll.get(x.net, []).has(InfSim.EN_ + int(e.id)):
+		return "the enterprise reached by the player's line alone does not pay the tariff"
+	if InfCtr.rep(I, int(x.cid)) <= 0:
+		return "the done contract did not raise the corporation's name"
+	for d in 10:
+		sim.co_day_begin()
+	if x.net != "pass" and float(I.fin.tot_rev) <= 0 and e.st != "off" and float(e.f) > 0:
+		return "the line brings no tariff"
+	# a contract not done: the fine
+	var y: Dictionary = {}
+	for o in InfCtr.offers(I):
+		if o.k in ["utility", "supply", "staff", "join"]:
+			y = o
+			break
+	if y.is_empty():
+		return "no contract to fail"
+	InfCtr.act_take(sim, int(y.id))
+	y.due = int(I.day)   # its days are up
+	var c0: float = float(sim.CO.cash)
+	sim.co_day_begin()
+	if y.st == "done":
+		return ""   # it happened to be done already: nothing to fine
+	if y.st != "fail":
+		return "a contract past its days is not failed"
+	if float(I.fin.rev_d) - float(I.fin.upk_d) + c0 - float(sim.CO.cash) < float(y.rew) * InfCtr.FINE * .9:
+		return "no fine for a failed contract"
+	print("       a contract «%s» paid %s; tariffs %s so far; a failed one fined %s" % [x.t, Ui.usd(float(x.rew)), Ui.usd(float(I.fin.tot_rev)), Ui.usd(float(y.rew) * InfCtr.FINE)])
 	return ""

@@ -14,6 +14,7 @@ const RAIL := [["infCorp", "org", "Корпорація", "Ваша інфрас
 	["infEnts", "factory", "Підприємства", "Підприємства світу за класами: що вони виробляють і чого їм бракує.", "inf"],
 	["infCities", "home", "Міста", "Міста й села: населення, рівень і забезпечення потреб.", "inf"],
 	["infStates", "flag", "Держави", "Держави світу: випуск, енергія, вода, тепло, торгівля й дефіцити.", "inf"],
+	["infCtr", "briefcase", "Контракти", "Замовлення підприємств, міст і держав: що збудувати чи забезпечити — і скільки за це заплатять.", "inf"],
 	["infNews", "news", "Новини", "Що відбувається в економіці світу: міста ростуть і скорочуються, люди виїжджають.", "inf"],
 	["polState", "flag", "Держава", "Ваша країна: показники, ресурси й розподіл державного бюджету.", "pol"],
 	["polWorld", "org", "Світ", "Усі держави світу: економіка, стабільність, ресурси й вплив.", "pol"],
@@ -207,9 +208,10 @@ func _build_inf_top() -> void:
 	var row := Ui.hbox(0)
 	kp.add_child(row)
 	top.add_child(kp)
-	var names := [["Каса", "Гроші корпорації на будівництво мереж."], ["Працюють", "Підприємства світу, що працюють на повну."],
+	var names := [["Каса", "Гроші корпорації на будівництво мереж."], ["Дохід", "Тарифи з ваших мереж за добу мінус їх утримання."],
+		["Контракти", "Контракти у роботі з можливих одночасно; поруч — скільки пропозицій на дошці."], ["Працюють", "Підприємства світу, що працюють на повну."],
 		["Дефіцит", "Підприємства, яким бракує сировини, енергії, води чи людей."], ["Зупинено", "Підприємства, що стоять: до них не доходить сировина, енергія чи вода."],
-		["Не підключено", "Підприємства за містом, до яких ще не проведено вашого шляху: вони не працюють."], ["Населення", "Населення всіх міст і сіл світу."], ["Випуск світу", "Вартість усього, що світ виробляє за добу."]]
+		["Не підключено", "Підприємства за містом, до яких не веде ні державна, ні ваша мережа: вони не працюють."], ["Населення", "Населення всіх міст і сіл світу."], ["Випуск світу", "Вартість усього, що світ виробляє за добу."]]
 	for i in names.size():
 		var cell := PanelContainer.new()
 		cell.add_theme_stylebox_override("panel", _cell_box(i < names.size() - 1))
@@ -237,12 +239,17 @@ func _inf_refresh() -> void:
 	for c in I.c:
 		out += float(I.c[c].get("out_d", 0.0))
 	_put(_inf_vals[0], [[Ui.usd(float(sim.CO.cash))]])
-	_put(_inf_vals[1], [[Ui.grp(int(n.ok)), Ui.GOOD]])
-	_put(_inf_vals[2], [[Ui.grp(int(n.short)), Ui.WARN if int(n.short) > 0 else Ui.FG]])
-	_put(_inf_vals[3], [[Ui.grp(int(n.stop)), Ui.BAD if int(n.stop) > 0 else Ui.FG]])
-	_put(_inf_vals[4], [[Ui.grp(int(n.off)), Color(InfData.STATE.off[1])]])
-	_put(_inf_vals[5], [[Ui.people(pop)]])
-	_put(_inf_vals[6], [["$%s млн" % Ui._f(out / 1e6, 0)], ["/добу", Ui.MUTED, 11]])
+	var fin: Dictionary = I.get("fin", {})
+	var net: float = float(fin.get("rev_d", 0.0)) - float(fin.get("upk_d", 0.0))
+	_put(_inf_vals[1], [[Ui.usd(net, true), Ui.GOOD if net > 0 else (Ui.BAD if net < 0 else Ui.FG)], ["/добу", Ui.MUTED, 11]])
+	_put(_inf_vals[2], [["%d/%d" % [InfCtr.taken(I).size(), InfCtr.MAX]], ["%d нових" % InfCtr.offers(I).size(), Ui.MUTED, 11]])
+	_badge("infCtr", InfCtr.taken(I).size())
+	_put(_inf_vals[3], [[Ui.grp(int(n.ok)), Ui.GOOD]])
+	_put(_inf_vals[4], [[Ui.grp(int(n.short)), Ui.WARN if int(n.short) > 0 else Ui.FG]])
+	_put(_inf_vals[5], [[Ui.grp(int(n.stop)), Ui.BAD if int(n.stop) > 0 else Ui.FG]])
+	_put(_inf_vals[6], [[Ui.grp(int(n.off)), Color(InfData.STATE.off[1])]])
+	_put(_inf_vals[7], [[Ui.people(pop)]])
+	_put(_inf_vals[8], [["$%s млн" % Ui._f(out / 1e6, 0)], ["/добу", Ui.MUTED, 11]])
 
 
 ## «Інфраструктура»: the three resources whose world price is furthest from the usual, all in the tooltip

@@ -12,7 +12,7 @@ extends RefCounted
 ##   7. the people: what the settlements consume and give off (the waste, the sewage);
 ##   8. finance: the value made, by country;
 ##   9. the world's development (a month): the settlements grow or their people leave, the prices move.
-## No roads, no lines, no pipes are there at the start: those the player builds join the groups. What a step
+## The states have their old networks from the start (InfRoads.state_build); those the player builds join more. What a step
 ## needs from a later one it takes from the previous day (the plants need power, the power plants coal, the
 ## coal mines power…). Electricity, heat, water and the internet are not stored: a day's is the day's.
 
@@ -51,6 +51,12 @@ const AUTO := {"power": .5, "water_t": .5, "water_p": .5}
 const WK0 := .5
 const WK_LEAVE := .97
 const MIG := .2           # the share of the idle specialists (or of the shortage) that moves in a month
+## the player's money: who reaches a state's network only by the player's lines (InfRoads.relink: I.toll) pays
+## the tariff — this share of the value of what the line carries for it (an enterprise: its goods and its inputs
+## of that network; a settlement: what it gets by it); a passenger route — the fare of each worker it brings
+const TAR := {"road": .02, "power": .04, "water": .05, "gas": .03, "oil": .02, "net": .08}
+const FARE := 4.0         # $ a worker a day
+const UPKEEP := .03       # the upkeep of the player's lines, a year, of what they cost
 
 
 ## the passenger group an enterprise or a settlement is in (a platform's people fly from its town)
@@ -158,20 +164,40 @@ static func prime(sim: Variant) -> void:
 		I.cen[c] = Vector2(x / w, z / w) if w > 0 else Vector2.ZERO
 	I.hist = {"out": [], "short": []}
 	groups(I)
-	# the specialists: each state's jobs of each class shared among its settlements by their people
+	# the specialists: each state's jobs of each class (and a few idle more); those of the jobs the passenger
+	# groups reach live in their settlements, the rest (of the enterprises nobody can get to) all over the state
 	var J := {}
 	var P := {}
+	var DK := {}   # a passenger group → a class → its jobs
+	var PK := {}   # a passenger group → its people
 	for e in I.ents:
 		var c: int = int(e.cid)
 		if not J.has(c):
 			J[c] = {}
-		J[c][int(e.c)] = float(J[c].get(int(e.c), 0.0)) + float(InfData.FAC[e.k].get("wk", 0.0)) * float(e.cap) / 1000.0
+		var j: float = float(InfData.FAC[e.k].get("wk", 0.0)) * float(e.cap) / 1000.0
+		J[c][int(e.c)] = float(J[c].get(int(e.c), 0.0)) + j * 1.05
+		var k := kp(I, e)
+		if I.ckeys.has(k):
+			if not DK.has(k):
+				DK[k] = {}
+			DK[k][int(e.c)] = float(DK[k].get(int(e.c), 0.0)) + j
 	for ct in I.cities:
 		P[int(ct.cid)] = float(P.get(int(ct.cid), 0.0)) + float(ct.pop)
-	for ct in I.cities:
+		PK[kp(I, ct)] = float(PK.get(kp(I, ct), 0.0)) + float(ct.pop)
 		ct.lab = {}
-		for cl in J.get(int(ct.cid), {}):
-			ct.lab[cl] = float(J[int(ct.cid)][cl]) * float(ct.pop) / maxf(.001, float(P[int(ct.cid)]))
+	var left := J.duplicate(true)
+	for ct in I.cities:
+		var k := kp(I, ct)
+		var c: int = int(ct.cid)
+		for cl in DK.get(k, {}):
+			var a: float = float(DK[k][cl]) * float(ct.pop) / maxf(.001, float(PK[k]))
+			ct.lab[cl] = a
+			if left.has(c) and left[c].has(cl):
+				left[c][cl] = float(left[c][cl]) - a
+	for ct in I.cities:
+		var c: int = int(ct.cid)
+		for cl in left.get(c, {}):
+			ct.lab[cl] = float(ct.lab.get(cl, 0.0)) + maxf(0.0, float(left[c][cl])) * float(ct.pop) / maxf(.001, float(P[c]))
 	for e in I.ents:
 		if int(e.g) < 0:
 			_off(e)
@@ -265,6 +291,8 @@ static func day(sim: Variant) -> void:
 	_produce(sim, I)                 # 6
 	_consume(sim, I)                 # 7
 	_finance(sim, I)                 # 8
+	tolls(sim, I)
+	InfCtr.day(sim)                  # the contracts: the board, the progress, the rewards
 	I.ver = int(I.ver) + 1
 
 
@@ -623,8 +651,8 @@ static func _fl(I: Dictionary, k: int, r: String, made: float, used: float) -> v
 
 # ---------------------------------------------------------------------- 5. cargo
 ## the group's market gives out what it has: to the plants' stores, the settlements' shops, the fleets. What the
-## market lacks a settlement's old trade brings to its shops, up to BASE of a day's need (not to the enterprises:
-## they work from what is delivered to them)
+## market lacks the old trade of a network with a settlement in it brings, up to BASE of a day's need — to the
+## shops and to the enterprises of that network (not to an enterprise no network joins to a settlement)
 static func _cargo(sim: Variant, I: Dictionary) -> void:
 	var W := {}
 	var tot := {}
@@ -641,11 +669,11 @@ static func _cargo(sim: Variant, I: Dictionary) -> void:
 			if is_flow(r):
 				continue
 			var w: float = float(ins[r]) * y * BUF - float(e.inp.get(r, 0.0))
-			if w > 0:
-				_want(W, tot, kof(e, r), r, e.inp, w, 0.0)   # an enterprise gets only what is there
+			if w > 0:   # in a settlement's network its old trade brings up to BASE of a day; else only what is there
+				_want(W, tot, kof(e, r), r, e.inp, w, float(ins[r]) * y)
 		var mc: float = float(F.get("mc", 0.0)) * y / 1000.0 * BUF * 2.0 - float(e.inp.get("machinery", 0.0))
 		if mc > 0:
-			_want(W, tot, kof(e, "machinery"), "machinery", e.inp, mc, 0.0)
+			_want(W, tot, kof(e, "machinery"), "machinery", e.inp, mc, float(F.get("mc", 0.0)) * y / 1000.0)
 	var pop := {}
 	for ct in I.cities:
 		var nd: Dictionary = ct.nd
@@ -751,6 +779,7 @@ static func _consume(sim: Variant, I: Dictionary) -> void:
 		var Lw: Array = left[kof(ct, "waste")]
 		var Ls: Array = left[kof(ct, "sewage")]
 		var dirt: float = float(Lw[0]) / maxf(1.0, float(InfData.OUT_CITY.waste) * float(Lw[2])) * .5 + float(Ls[1]) / maxf(1.0, float(InfData.OUT_CITY.sewage) * float(Ls[2])) * .5
+		dirt *= 1.0 - BASE   # the old landfills and sewers take BASE of it
 		ct.pol = clampf(float(ct.pol) * .99 + dirt * .01, 0.0, 1.0)
 		ct.sat["waste"] = 1.0 - float(ct.pol)
 		ct.health = clampf(float(ct.health) * .98 + float(ct.sat.get("health", 1.0)) * (1.0 - float(ct.pol) * .3) * .02, 0.0, 1.0)
@@ -870,6 +899,85 @@ static func _finance(sim: Variant, I: Dictionary) -> void:
 		I.c[c].out_d = float(I.c[c].get("out_d", val[c])) * .9 + float(val[c]) * .1
 
 
+## the tariffs of the day to the corporation, the upkeep of its lines from it
+static func tolls(sim: Variant, I: Dictionary) -> void:
+	if not I.has("fin"):
+		I.fin = {"rev": {}, "rev_d": 0.0, "upk_d": 0.0, "tot_rev": 0.0, "tot_upk": 0.0, "ctr": 0.0, "hist": []}
+	var day := {}
+	for e in I.ents:
+		e.toll = 0.0
+	for ct in I.cities:
+		ct.toll = 0.0
+	for kind in I.get("toll", {}):
+		var t := 0.0
+		for x in I.toll[kind]:
+			var o: Dictionary = I.cities[int(x)] if int(x) < EN_ else _ent(I, int(x) - EN_)
+			if o.is_empty():
+				continue
+			var v := carried(I, o, kind)
+			o.toll = float(o.get("toll", 0.0)) + v
+			t += v
+		day[kind] = t
+	var rev := 0.0
+	for kind in day:
+		rev += float(day[kind])
+		I.fin.rev[kind] = float(I.fin.rev.get(kind, 0.0)) * .9 + float(day[kind]) * .1
+	var upk := 0.0
+	for kind in InfRoads.ORDER:
+		for k in InfRoads.edges(I, kind):
+			var c: Variant = InfRoads.edges(I, kind)[k]
+			upk += float(c) if typeof(c) == TYPE_FLOAT else 1e6
+	upk *= UPKEEP / 365.0
+	sim.CO.cash = float(sim.CO.cash) + rev - upk
+	I.fin.rev_d = float(I.fin.rev_d) * .9 + rev * .1
+	I.fin.upk_d = upk
+	I.fin.tot_rev = float(I.fin.tot_rev) + rev
+	I.fin.tot_upk = float(I.fin.tot_upk) + upk
+
+
+## the tariff a settlement or an enterprise pays today for what a network of the player's carries for it
+static func carried(I: Dictionary, o: Dictionary, kind: String) -> float:
+	if kind == "pass":
+		if not o.has("k"):
+			return 0.0
+		return jobs(o) * wk_of(I, o) * float(o.get("f", 0.0)) * FARE
+	var tar: float = float(TAR.get(kind, 0.0))
+	var v := 0.0
+	if not o.has("k"):   # a settlement: what it gets by this network
+		var got: Dictionary = o.get("got", {})
+		for r in o.get("nd", {}):
+			if net_of(r) == kind:
+				v += float(o.nd[r]) * float(got.get(r, 0.0)) * float(I.price.get(r, 0.0))
+		return v * tar
+	var F: Dictionary = InfData.FAC[o.k]
+	var y: float = float(o.get("f", 0.0)) * float(o.cap)
+	if y <= 0:
+		return 0.0
+	for r in F.out:
+		if net_of(r) == kind:
+			v += float(F.out[r]) * y * float(I.price.get(r, 0.0))
+	var ins := InfData.ins(o.k, int(o.v))
+	for r in ins:
+		if net_of(r) == kind:
+			v += float(ins[r]) * y * float(I.price.get(r, 0.0))
+	if kind == "power" and not F.out.has("power"):
+		v += float(F.get("pw", 0.0)) * y / 1000.0 * float(I.price.get("power", 0.0))
+	if kind == "water":
+		v += (float(F.get("wt", 0.0)) * float(I.price.get("water_t", 0.0)) + float(F.get("wp", 0.0)) * float(I.price.get("water_p", 0.0))) * y / 1000.0
+	if kind == "net" and F.get("tc", 0):
+		v += float(F.get("wk", 0.0)) * y / 1000.0 * NET_WK * float(I.price.get("internet", 0.0))
+	return v * tar
+
+
+static func _ent(I: Dictionary, id: int) -> Dictionary:
+	if id >= 0 and id < I.ents.size() and int(I.ents[id].id) == id:
+		return I.ents[id]
+	for e in I.ents:
+		if int(e.id) == id:
+			return e
+	return {}
+
+
 ## a group's smoothed day of a resource: [made, used, -, -]
 static func kflow(I: Dictionary, k: int, r: String) -> Array:
 	if I.fl_s.has(k) and I.fl_s[k].has(r):
@@ -918,8 +1026,8 @@ static func _develop(sim: Variant, I: Dictionary) -> void:
 		var b: float = minf(float(ct.sat.get("base", 1.0)), float(ct.sat.get("energy", 1.0)))
 		var lvl0: int = int(ct.lvl)
 		var g := 0.0
-		if b < .7:
-			g = -.004 * (.7 - b) / .7 - .001
+		if b < BASE - .05:   # worse than the old networks give: people leave
+			g = -.004 * (BASE - b) / BASE - .001
 			moved[int(ct.cid)] = float(moved.get(int(ct.cid), 0.0)) - float(ct.pop) * g
 		elif float(ct.life) > .9 and float(ct.health) > .85:
 			g = .0012
