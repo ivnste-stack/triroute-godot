@@ -241,6 +241,14 @@ func _hover() -> void:
 	if no_hover or _over_ui() or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or not visible:
 		_show_tip("", null, mp)
 		return
+	if InfWorld.on(sim):   # «Інфраструктура»: the badge under the pointer grows and shows its name
+		var ih: Variant = map.infl.hit(mp)
+		var hv: Variant = {"kind": ih.kind, "id": int(ih.id)} if ih != null else null
+		if hv != map.infl.hover:
+			map.infl.hover = hv
+		Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if ih != null or map.towns.place_at(mp) >= 0 else Input.CURSOR_ARROW)
+		_show_tip("", null, mp)
+		return
 	if sim.CO.has("pol"):   # «Держава»: none of the logistics' cards (the world's towns are not on its map)
 		var dh: Variant = map.deposits.hit(mp) if map.deposits != null else null
 		Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if dh != null else Input.CURSOR_ARROW)
@@ -510,6 +518,22 @@ func _on_click(mp: Vector2) -> void:
 		return
 	if course != null and course.on:
 		course.click(mp)
+		return
+	if InfWorld.on(sim):   # «Інфраструктура»: an enterprise, a settlement, a town of the map, a state
+		var ih: Variant = map.infl.hit(mp)
+		if ih != null:
+			show_inf(ih.kind, int(ih.id))
+			return
+		var tp := map.towns.place_at(mp)
+		if tp >= 0:
+			show_place(tp)
+			return
+		var wq: Variant = map.camera.pick_plane(mp)
+		var sk: int = map.state_at(wq) if wq != null else -1
+		if sk >= 0:
+			show_country(sk)
+		else:
+			close_insp()
 		return
 	if sim.CO.has("pol") and road_on:   # «Держава»: laying a road — the left button is the road tool's (_unhandled_input)
 		return
@@ -1075,6 +1099,15 @@ func build_card_for(j: Dictionary) -> void:
 var _pol_panel := {}   # {kind: "town" | "dep" | "node", id | n}
 
 
+## «Інфраструктура»: the card of an enterprise ("ent") or a settlement ("city")
+func show_inf(kind: String, id: int) -> void:
+	_pol_panel = {"kind": "inf_" + kind, "id": id}
+	sel_c = -1   # the class's or the settlement's icon in the head, not a flag
+	sel_p = -1
+	map.infl.sel = {"kind": kind, "id": id}
+	_build_pol()
+
+
 func show_pol_town(pid: int) -> void:
 	_pol_panel = {"kind": "town", "id": pid}
 	_build_pol()
@@ -1110,6 +1143,14 @@ func _pol_head(title: String, sub: String, ic: String, col: Color) -> void:
 
 
 func _build_pol() -> void:
+	if str(_pol_panel.get("kind", "")).begins_with("inf_"):
+		var ok: bool = InfCard.ent(self, sim, int(_pol_panel.id)) if _pol_panel.kind == "inf_ent" else InfCard.city(self, sim, int(_pol_panel.id))
+		if not ok:
+			close_insp()
+			return
+		_insp.visible = true
+		_fit_insp.call_deferred()
+		return
 	var P := PolProd.of(sim)
 	if P.is_empty() or _pol_panel.is_empty():
 		return
@@ -1559,6 +1600,12 @@ func _road_hover() -> void:
 
 # ====================================================================== the card of a country / settlement
 func show_country(k: int) -> void:
+	if InfWorld.on(sim):   # «Інфраструктура»: the state's card in «Держави»
+		InfWin.picked = k
+		map._mat.set_shader_parameter("sel", k)
+		open_window.emit("infStates")
+		acted.emit({})
+		return
 	if sim.CO.has("pol"):   # «Держава»: the state's card in «Світ», not the logistics' inspector
 		_pol_card(k)
 		return
@@ -1568,6 +1615,13 @@ func show_country(k: int) -> void:
 
 
 func show_place(pid: int) -> void:
+	if InfWorld.on(sim):   # «Інфраструктура»: the settlement's card
+		var I := InfWorld.of(sim)
+		for ct in I.cities:
+			if int(ct.pl) == pid:
+				show_inf("city", int(ct.id))
+				return
+		return
 	if sim.CO.has("pol"):   # a town of the player's country: its production; another's: the state's card
 		if int(sim.PL[pid].cid) == int(sim.CO.pol.me):
 			show_pol_town(pid)
@@ -1588,6 +1642,8 @@ func _pol_card(cid: int) -> void:
 
 func close_insp() -> void:
 	_pol_panel = {}
+	if map != null and map.infl != null:
+		map.infl.sel = null
 	if map != null and map.deposits != null:
 		map.deposits.pick = null
 	sel_c = -1
@@ -1610,7 +1666,7 @@ func refresh() -> void:
 
 
 func _draw_insp_icon() -> void:
-	if sel_p >= 0:
+	if sel_p >= 0 or sel_c < 0:
 		return
 	Flags.draw(_insp_ic, sim.states[sel_c], Rect2(Vector2.ZERO, _insp_ic.size), Ui.LINE_HI)
 

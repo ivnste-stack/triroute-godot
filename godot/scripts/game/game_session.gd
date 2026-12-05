@@ -30,6 +30,8 @@ var choices: Array = []
 ## a new company before the headquarters is chosen (coInit with the first suggested capital, as the original)
 var alt := false   # a new game of the alternative balance (SimNet), set before the headquarters is chosen
 var arcade := false   # a new game of «Аркада», set before the country is chosen
+const INF_CASH := [1.2e8, 8e7, 5e7]   # «Інфраструктура»: the starting capital by the difficulty
+var inf := false      # a new game of «Інфраструктура» (the world's economy and the player's networks; in the states' CO.pol)
 var pol := false      # a new game of «Держава» (the alternative balance with the states' economy and politics)
 var arc: Arcade = null   # «Аркада» under way: its clock runs instead of the company's
 const ARC_DUR := [0.0, 60000.0, 24000.0, 8000.0]   # ms per day of the arcade at speed 1 / 2 / 3
@@ -48,7 +50,12 @@ func choose_hq(pid: int, auto_decisions: bool = true) -> void:
 	sim.co_set_hq(pid)
 	if alt:   # the alternative balance: the terminals and its own board from the first day
 		sim.net_init()
-	if pol:   # «Держава»: plain roads (no tolls, bans or closures), the states' economy
+	if inf:   # «Інфраструктура»: the states and the world's economy worked out from what the people need
+		sim.road_rules = false
+		Polity.init(sim)
+		InfWorld.init(sim)
+		sim.CO.cash = INF_CASH[clampi(sim.diff, 0, 2)]   # the corporation's capital for its first networks
+	elif pol:   # «Держава»: plain roads (no tolls, bans or closures), the states' economy
 		sim.road_rules = false
 		Polity.init(sim)
 		PolEcon.init(sim)
@@ -58,7 +65,7 @@ func choose_hq(pid: int, auto_decisions: bool = true) -> void:
 		PolTech.init(sim)
 		PolEvents.init(sim)
 		PolProd.init(sim)
-	sim.auto_choice = 0 if auto_decisions or pol else -1   # «Держава»: the company's decisions are not the player's
+	sim.auto_choice = 0 if auto_decisions or pol or inf else -1   # «Держава»: the company's decisions are not the player's
 	acc = 0.0
 	paused_fr = START_FR   # a new game starts at noon, not at midnight
 	sim.co_frame(START_FR)

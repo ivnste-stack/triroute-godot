@@ -51,4 +51,7 @@ static func key_of(text: String) -> String:
 	for m in LV_MAP:
 		if text.begins_with(m[0]):
 			return m[1]
+	for i in InfData.CLS.size():   # «Інфраструктура»: a class of enterprises
+		if text == InfData.CLS[i][0]:
+			return "ic:%d" % i
 	return ""

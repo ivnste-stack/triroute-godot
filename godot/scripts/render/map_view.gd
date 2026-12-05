@@ -40,6 +40,7 @@ var arc_lo: ArcadeLayer         # «Аркада»: the routes, under the towns'
 var arc_hi: ArcadeLayer         # «Аркада»: the towns' levels, the hubs, the vehicles
 var vehicles: VehicleLayer
 var deposits: DepositLayer      # «Держава»: the deposits, the lines to the plants, the plants
+var infl: InfLayer               # «Інфраструктура»: the world's enterprises and the added settlements
 var trade: TradeLayer           # «Держава»: the world's trade, dots along the roads, sea lanes and air
 ## the map as a ball (Globe): the board bent onto a sphere, the open sea round it, the air at its edge
 var _gboard: MeshInstance3D
@@ -136,6 +137,9 @@ func _ready() -> void:
 	deposits = DepositLayer.new()
 	deposits.camera = camera
 	cl.add_child(deposits)
+	infl = InfLayer.new()
+	infl.camera = camera
+	cl.add_child(infl)
 	trade = TradeLayer.new()
 	trade.camera = camera
 	cl.add_child(trade)
@@ -661,6 +665,7 @@ func attach_session(session: GameSession) -> void:
 	vehicles.session = session
 	trade.session = session
 	deposits.session = session
+	infl.session = session
 	net.session = session
 	fuel.session = session
 	_session = session
@@ -682,6 +687,9 @@ func detach_session() -> void:
 	vehicles.session = null
 	trade.session = null
 	deposits.session = null
+	infl.session = null
+	infl.sel = null
+	infl.hover = null
 	net.session = null
 	fuel.session = null
 	net.queue_redraw()

@@ -1,0 +1,208 @@
+class_name InfCard
+extends RefCounted
+## «Інфраструктура»: the cards on the right of the map — an enterprise (what it makes, its six needs and
+## what holds it back, its stores) and a settlement (its level, people, how its needs are met and what the
+## shortages do to it).
+
+const W = preload("res://scripts/ui/windows.gd")
+
+
+static func _pct(x: float) -> String:
+	return "%d%%" % roundi(clampf(x, 0.0, 9.99) * 100.0)
+
+
+static func _q_col(q: float) -> Color:
+	return Ui.GOOD if q >= .9 else (Ui.WARN if q >= .5 else Ui.BAD)
+
+
+## a row: icon, name, a meter, the value
+static func _row(ic: String, name: String, q: float, val: String, tip: String = "", col: Variant = null) -> Control:
+	var c: Color = col if col != null else _q_col(q)
+	var nm := Ui.label(name, 13, Ui.FG2)
+	nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var m := W._meter(clampf(q, 0.0, 1.0), c, 70)
+	m.size_flags_horizontal = Control.SIZE_SHRINK_END
+	var v := Ui.num(val, 13, c)
+	v.custom_minimum_size.x = 46
+	v.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	var row := Ui.margin(Ui.hbox(9, [Ui.icon(ic, 15, Ui.MUTED), nm, m, v]), 0, 5, 0, 5)
+	if tip != "":
+		row.tooltip_text = tip
+		row.mouse_filter = Control.MOUSE_FILTER_PASS
+	return row
+
+
+static func _state_pill(st: String) -> Control:
+	var col := Color(InfData.STATE[st][1])
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", Ui.box(Color(col, .12), Color(col, .6), 1, Vector4(9, 4, 9, 4)))
+	var d := Ui.hbox(6, [Ui.label("●", 11, col), Ui.label(InfData.STATE[st][0], 12, col, Ui.font("body", 600))])
+	p.add_child(d)
+	p.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	return p
+
+
+static func _chip(ic: String, t: String, v: String, col: Color = Ui.FG) -> Control:
+	var c := Ui.vbox(2, [Ui.hbox(5, [Ui.icon(ic, 12, Ui.MUTED), Ui.lbl(t)]), Ui.num(v, 15, col)])
+	c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return c
+
+
+static func _chips(items: Array) -> Control:
+	var sp := PanelContainer.new()
+	sp.add_theme_stylebox_override("panel", Ui.box(Ui.GLASS_LO, Ui.LINE, 1, Vector4(12, 9, 12, 9)))
+	sp.add_child(Ui.hbox(10, items))
+	return sp
+
+
+static func _wrap(t: String, size: int = 12, col: Color = Ui.FG2) -> Label:
+	var l := Ui.label(t, size, col)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size.x = 200
+	return l
+
+
+# ====================================================================== an enterprise
+static func ent(mu: Node, sim: Variant, id: int) -> bool:
+	var I := InfWorld.of(sim)
+	var e: Dictionary = InfLayer.ent(I, id)
+	if e.is_empty():
+		return false
+	var F: Dictionary = InfData.FAC[e.k]
+	var cls: Array = InfData.CLS[int(e.c)]
+	var ct: Dictionary = I.cities[int(e.city)]
+	mu._pol_head(F.n, "%s · %s, %s" % [cls[0], ct.name, sim.states[int(e.cid)].name], cls[2], Color(cls[3]))
+	var B: VBoxContainer = mu._insp_body
+	var why := InfSim.why(e)
+	B.add_child(Ui.hbox(8, [_state_pill(e.st), Ui.label(why, 12, Ui.FG2) if why != "" else Control.new()]))
+	if F.has("d"):
+		B.add_child(_wrap(F.d))
+	# what it makes: the main output a day now and at full capacity
+	var r0: String = F.out.keys()[0]
+	var u: String = InfData.unit(r0)
+	var now: float = float(F.out[r0]) * float(e.cap) * float(e.f)
+	B.add_child(_chips([_chip(InfData.CLS[InfData.RES[r0][1]][2], InfData.rn(r0), "%s %s" % [InfData.num(now), u]),
+		_chip("factory", "Потужність", "%s %s" % [InfData.num(float(F.out[r0]) * float(e.cap)), u]),
+		_chip("chart", "Завантаження", _pct(float(e.f)), _q_col(float(e.f) / maxf(.01, float(e.get("load", 1.0)))))]))
+	if F.out.size() > 1:
+		var by := []
+		for r in F.out:
+			if r != r0:
+				by.append("%s %s %s" % [InfData.rn(r).to_lower(), InfData.num(float(F.out[r]) * float(e.cap) * float(e.f)), InfData.unit(r)])
+		B.add_child(_wrap("Також на добу: %s" % ", ".join(by)))
+	# the six needs
+	B.add_child(W._sect("Потреби підприємства"))
+	var nd := InfSim.needs(sim, e)
+	var names := {}
+	for n in InfData.NEEDS:
+		names[n[0]] = n
+	for n in nd:
+		if float(n[1]) < 0:
+			continue
+		var N: Array = names[n[0]]
+		var tip := ""
+		match n[0]:
+			"raw":
+				tip = "Запас сировини на складі: повний — на %d днів роботи." % int(InfSim.BUF)
+			"pw":
+				tip = "Яку частку потрібної електроенергії отримує країна."
+			"wt":
+				tip = "Яку частку потрібної води отримує країна."
+			"wk":
+				tip = "Чи вистачає людей у країні на всі підприємства."
+			"mc":
+				tip = "Стан обладнання: промислова техніка відновлює його, без неї воно зношується."
+			"tc":
+				tip = "Сучасне виробництво працює гірше без інтернету."
+		var label: String = N[1] if str(n[2]) == "" else "%s · %s" % [N[1], str(n[2]).to_lower()]
+		B.add_child(_row(N[2], label, float(n[1]), _pct(float(n[1])), tip))
+	# the stores of its inputs
+	var ins := InfData.ins(e.k, int(e.v))
+	var rows := []
+	for r in ins:
+		if InfSim.is_flow(r):
+			continue
+		var per: float = float(ins[r]) * float(e.cap)
+		var days: float = float(e.inp.get(r, 0.0)) / maxf(.0001, per)
+		rows.append(_row(InfData.CLS[InfData.RES[r][1]][2], InfData.rn(r), days / InfSim.BUF, "%.1f дн" % days,
+			"%s на добу при повній потужності: %s %s" % [InfData.rn(r), InfData.num(per), InfData.unit(r)]))
+	if rows.size():
+		B.add_child(W._sect("Склад сировини"))
+		for x in rows:
+			B.add_child(x)
+	var ft := []
+	if F.get("wk", 0.0) > 0:
+		ft.append("працівників: %s" % InfData.num(float(F.wk) * float(e.cap) / 1000.0))
+	if F.get("pw", 0.0) > 0:
+		ft.append("споживає %s МВт" % InfData.num(float(F.pw) * float(e.cap) / 1000.0))
+	if F.has("alt"):
+		ft.append("працює на %s" % ("основній сировині" if int(e.v) == 0 else "резервному паливі"))
+	if ft.size():
+		B.add_child(_wrap("При повній потужності: %s." % ", ".join(ft), 12, Ui.MUTED))
+	return true
+
+
+# ====================================================================== a settlement
+static func city(mu: Node, sim: Variant, id: int) -> bool:
+	var I := InfWorld.of(sim)
+	if id < 0 or id >= I.cities.size():
+		return false
+	var ct: Dictionary = I.cities[id]
+	var L: Array = InfData.LVL[int(ct.lvl)]
+	mu._pol_head(ct.name, "%s · %s" % [L[0], sim.states[int(ct.cid)].name], L[2], Ui.ACCENT)
+	var B: VBoxContainer = mu._insp_body
+	var g: float = float(ct.get("grow", 0.0)) * 12.0
+	B.add_child(_chips([_chip("users", "Населення", Ui.people(float(ct.pop))),
+		_chip("chart", "Зміна за рік", "%s%.1f%%" % ["+" if g >= 0 else "−", absf(g) * 100.0], Ui.GOOD if g > 0 else (Ui.BAD if g < 0 else Ui.FG)),
+		_chip("heart", "Здоров'я", _pct(float(ct.health)), _q_col(float(ct.health)))]))
+	var nxt: int = int(ct.lvl) + 1
+	if nxt < InfData.LVL.size():
+		B.add_child(_wrap("Рівень «%s» — від %s жителів. Місто росте, коли воно забезпечене всім базовим." % [InfData.LVL[nxt][0], Ui.people(float(InfData.LVL[nxt][1]))], 12, Ui.MUTED))
+	# the groups of needs and what their shortage does
+	B.add_child(W._sect("Забезпечення"))
+	var bad := []
+	for gk in InfData.SHORT_N:
+		if not ct.sat.has(gk):
+			continue
+		var q: float = float(ct.sat[gk])
+		B.add_child(_row(_grp_ic(gk), InfData.SHORT_N[gk], q, _pct(q), InfData.SHORT[gk]))
+		if q < .85:
+			bad.append(gk)
+	for gk in bad:
+		B.add_child(Ui.hint("%s: %s." % [InfData.SHORT_N[gk], InfData.SHORT[gk].to_lower()], "alert", Ui.WARN if float(ct.sat[gk]) >= .6 else Ui.BAD))
+	# every need, a day
+	B.add_child(W._sect("Потреби на добу"))
+	var nd: Dictionary = ct.get("nd", InfWorld.city_need(sim, ct))
+	var got: Dictionary = ct.get("got", {})
+	for r in nd:
+		var opt: bool = int(ct.lvl) < int(InfData.NEED[r][1])
+		var q: float = float(got.get(r, 1.0))
+		var nm: String = InfData.rn(r) + (" (для розвитку)" if opt else "")
+		B.add_child(_row(InfData.CLS[InfData.RES[r][1]][2], nm, q, "%s %s" % [InfData.num(float(nd[r])), InfData.unit(r)],
+			"%s: отримує %s потреби" % [InfData.rn(r), _pct(q)], _q_col(q) if not opt else Ui.FG2))
+	var out := []
+	for r in InfData.OUT_CITY:
+		out.append("%s %s %s" % [InfData.rn(r).to_lower(), InfData.num(float(InfData.OUT_CITY[r]) * float(ct.pop)), InfData.unit(r)])
+	B.add_child(_wrap("Утворює на добу: %s. Що не переробили очисні та сортувальні — забруднює довкілля (зараз %s)." % [", ".join(out), _pct(float(ct.pol))], 12, Ui.MUTED))
+	# the enterprises around it
+	var near: Array = I.ents.filter(func(e): return int(e.city) == id)
+	if near.size():
+		B.add_child(W._sect("Підприємства поруч · %d" % near.size()))
+		for e in near.slice(0, 12):
+			var F: Dictionary = InfData.FAC[e.k]
+			var cls: Array = InfData.CLS[int(e.c)]
+			var nm := Ui.label(F.n, 13, Ui.FG2)
+			nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			var row := Ui.margin(Ui.hbox(9, [Ui.icon(cls[2], 15, Color(cls[3])), nm, Ui.label("●", 12, Color(InfData.STATE[e.st][1]))]), 0, 4, 0, 4)
+			row.tooltip_text = InfData.STATE[e.st][0]
+			row.mouse_filter = Control.MOUSE_FILTER_STOP
+			row.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			var eid: int = int(e.id)
+			row.gui_input.connect(func(ev): if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+				mu.show_inf("ent", eid))
+			B.add_child(row)
+	return true
+
+
+static func _grp_ic(g: String) -> String:
+	return {"base": "drop", "energy": "bolt", "health": "heart", "fuel": "fuel", "build": "building", "life": "shirt", "tech": "cpu", "waste": "recycle"}.get(g, "info")

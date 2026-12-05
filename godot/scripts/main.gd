@@ -558,10 +558,10 @@ func _new_game_dialog() -> void:
 	var mode_txt := func() -> void:
 		mode_note.text = {"classic": "Класичний: замовлення з біржі — окремі рейси від міста до міста.",
 			"mm": "Мультимодальний: на біржі немає поділу на авто, потяги, кораблі й літаки — кожне замовлення ви берете й самі будуєте маршрут з ділянок, обираючи для кожної вид транспорту й конкретну техніку.",
-			"pol": "Держава: альтернативний баланс, і ви керуєте країною штабу. Кожна держава світу має форму правління, ВВП, бюджет, стабільність, корупцію, безробіття, ресурси й вплив; жодна не має всього. Розподіляйте бюджет між обороною, медициною, освітою, інфраструктурою й соціальними програмами. Дороги прості: без заторів, платних трас і обмежень за тоннажем.",
+			"inf": "Інфраструктура: ви — міжнародна інфраструктурна корпорація. Світ живе власною економікою: шахти, заводи, електростанції, ферми й міста п'яти рівнів пов'язані ланцюжками ресурсів, держави торгують тим, чого їм бракує. Знаходьте дефіцити — їх усуватимуть ваші мережі: дороги й залізниці, ЛЕП, водопроводи, трубопроводи й зв'язок.",
 			"arcade": "Аркада: одна країна, столиця — головний хаб. Замовлення йдуть з міст у хаб і з хабу в місто призначення. Прокладайте маршрути, ставте на них машини й розширюйте хаби, щоб жодне місто не почервоніло від затримок. Міста приєднуються одне за одним, замовлень дедалі більше.",
 			"alt": "Альтернативний баланс — мережа терміналів: вантаж чекає у відправника, ви забираєте його кільцевими рейсами, збираєте на складах хабів і везете магістралями (своєю технікою чи партнерами), консолідуючи багато вантажів в одному рейсі. Хаби мають склад, пропускну здатність, модулі для потягів, суден і літаків; рейси можна поставити на розклад."}.get(_ng.mode, "")
-	c.add_child(field.call("Режим", Ui.seg([["classic", "Класичний"], ["mm", "Мультимодальний (тест)"], ["alt", "Альтернативний баланс"], ["pol", "Держава"], ["arcade", "Аркада"]], _ng.mode, func(v):
+	c.add_child(field.call("Режим", Ui.seg([["classic", "Класичний"], ["mm", "Мультимодальний (тест)"], ["alt", "Альтернативний баланс"], ["inf", "Інфраструктура"], ["arcade", "Аркада"]], _ng.mode, func(v):
 		_ng.mode = v
 		mode_txt.call())))
 	mode_txt.call()
@@ -822,6 +822,9 @@ func _on_world(w: Dictionary) -> void:
 		session.sim.CO.mm = true
 	if _ng.mode == "alt" or _args.get("gmode", "") == "alt":   # the alternative balance: the network of terminals (SimNet)
 		session.alt = true
+	if _ng.mode == "inf" or _args.get("gmode", "") == "inf":   # «Інфраструктура»: the world's economy, the player's networks
+		session.alt = true
+		session.inf = true
 	if _ng.mode == "pol" or _args.get("gmode", "") == "pol":   # «Держава»: the alternative balance and the states' economy
 		session.alt = true
 		session.pol = true
@@ -867,7 +870,12 @@ func _on_world(w: Dictionary) -> void:
 		if session.pol and PolProd.of(session.sim).towns.is_empty():   # test: «Держава» skips the name and the flag
 			PolProd.first_town(session.sim, "Перше")
 			_licence_view()
-		if _args.has("polmonths") and session.sim.CO.has("pol"):   # test: «Держава», a few months of the economy
+		if _args.has("infdays") and InfWorld.on(session.sim):   # test: «Інфраструктура», N days of the world's economy
+			for d in int(_args.infdays):
+				session.sim.co_day_begin()
+				if d % 30 == 29:
+					InfSim.month(session.sim)
+		if _args.has("polmonths") and session.sim.CO.has("pol") and not InfWorld.on(session.sim):   # test: «Держава», a few months of the economy
 			for i in int(_args.polmonths):
 				PolDip.month(session.sim)
 				PolEcon.month(session.sim)
@@ -1368,6 +1376,17 @@ func _on_world(w: Dictionary) -> void:
 		map.camera.tx = map.camera.ttx
 		map.camera.tz = map.camera.ttz
 		map.camera.dist = map.camera.tdist
+	if _args.has("infcard") and session != null and InfWorld.on(session.sim):   # test («Інфраструктура»): --infcard=ent|city — a card near the headquarters
+		var Ii := InfWorld.of(session.sim)
+		var hc: int = int(session.sim.PL[session.sim.CO.hq].cid)
+		if _args.infcard == "city":
+			var cs: Array = Ii.cities.filter(func(ct): return int(ct.cid) == hc)
+			cs.sort_custom(func(a, b): return float(a.pop) > float(b.pop))
+			map_ui.show_inf("city", int(cs[0].id))
+		else:
+			var es: Array = Ii.ents.filter(func(e): return int(e.cid) == hc)
+			es.sort_custom(func(a, b): return float(a.f) < float(b.f))
+			map_ui.show_inf("ent", int(es[0].id))
 	if _args.has("roaddrag") and session != null and session.sim.CO.has("pol"):   # test («Держава»): a road from the first settlement, a click and a drag along the lattice
 		for i in 6:
 			await get_tree().process_frame
@@ -1684,6 +1703,13 @@ func _pick_hq() -> void:
 			"choices": [{"t": "Обрати на мапі", "d": "Камера покаже весь світ", "f": func():
 				var ws: Vector2 = map.camera.world_size
 				map.camera.look_at_point(Vector2(0, .55), ws.x * 1.03)}]})
+	elif session.inf:   # «Інфраструктура»: the corporation's headquarters
+		modals.push({"icon": "globe", "eyebrow": "Інфраструктура", "title": "Оберіть країну штабу",
+			"body": "Клікніть на мапі на будь-яку державу: у її столиці стане штаб вашої корпорації. Економіка всього світу вже працює — шахти, заводи, електростанції, ферми й міста — і чекає на ваші мережі.",
+			"hint": "[b]Велика[/b] держава — більше міст і підприємств поруч зі штабом. Дефіцити є всюди: дивіться вікна «Економіка світу» й «Держави».",
+			"choices": [{"t": "Обрати на мапі", "d": "Камера покаже весь світ", "f": func():
+				var ws: Vector2 = map.camera.world_size
+				map.camera.look_at_point(Vector2(0, .55), ws.x * 1.03)}]})
 	elif session.arcade:   # «Аркада»: what the choice means there
 		modals.push({"icon": "globe", "eyebrow": "Аркада", "title": "Оберіть країну",
 			"body": "Клікніть на мапі на будь-яку державу. Решта світу згасне, її столиця стане головним хабом, а міста приєднуватимуться до мережі одне за одним.",
@@ -1880,7 +1906,10 @@ func _licence_view() -> void:
 	var cids := {}
 	var pol: bool = sim.CO.has("pol")
 	var off := {}   # «Держава»: no company, and none of the world's towns and ways — the player builds its own
-	if pol:
+	if InfWorld.on(sim):   # «Інфраструктура»: the world's towns, roads, railways and borders; no company's vehicles or hubs
+		for k in ["hub", "v_road", "v_rail", "v_sea", "v_air", "mark", "fuel", "toll", "hban"]:
+			off[k] = true
+	elif pol:
 		for k in ["hub", "v_road", "v_rail", "v_sea", "v_air", "mark", "fuel", "s_city", "s_town", "cp", "r2", "r3", "roads", "rail", "rails", "port", "air", "toll", "hban"]:
 			off[k] = true
 	if MapVis.off.size() != off.size():   # «Держава»: no company on the map
@@ -1949,6 +1978,9 @@ func _pick_done(pid: int) -> void:
 	_tut_hold = true   # the tutorial starts once the company has its name
 	_play(pid, false)
 	_tut_hold = false
+	if session.inf:   # «Інфраструктура»: the corporation's name, no tutorial of the logistics
+		session.sim.CO.tut = -1
+		tutorial.visible = false
 	if session.pol:   # «Держава»: no company, no tutorial of the logistics — the country's name and flag, its first settlement
 		session.sim.CO.tut = -1
 		tutorial.visible = false
@@ -2043,7 +2075,8 @@ func _decision(spec: Dictionary) -> Dictionary:
 
 
 # ---------- windows ----------
-const WIN_HEAD := {"polState": ["flag", "Держава"], "polWorld": ["org", "Світ"], "polEcon": ["factory", "Економіка"], "polMarket": ["chart", "Світовий ринок"], "polDip": ["handshake", "Дипломатія"], "polAlly": ["shield", "Альянси"], "polArmy": ["fist", "Армія"], "polWar": ["swords", "Війни"], "polTech": ["atom", "Технології"], "polNews": ["news", "Новини світу"], "polProd": ["gear", "Виробництво"], "coHome": ["briefcase", "Компанія"], "coJobs": ["box", "Біржа вантажів"], "coTrips": ["road", "Рейси в дорозі"], "coFleet": ["truck", "Автопарк"],
+const WIN_HEAD := {"infCorp": ["org", "Корпорація"], "infWorld": ["chart", "Економіка світу"], "infEnts": ["factory", "Підприємства"], "infCities": ["home", "Міста"],
+	"infStates": ["flag", "Держави"], "infNews": ["news", "Новини"], "polState": ["flag", "Держава"], "polWorld": ["org", "Світ"], "polEcon": ["factory", "Економіка"], "polMarket": ["chart", "Світовий ринок"], "polDip": ["handshake", "Дипломатія"], "polAlly": ["shield", "Альянси"], "polArmy": ["fist", "Армія"], "polWar": ["swords", "Війни"], "polTech": ["atom", "Технології"], "polNews": ["news", "Новини світу"], "polProd": ["gear", "Виробництво"], "coHome": ["briefcase", "Компанія"], "coJobs": ["box", "Біржа вантажів"], "coTrips": ["road", "Рейси в дорозі"], "coFleet": ["truck", "Автопарк"],
 	"coNet": ["globe", "Мережа хабів"], "coStaff": ["users", "Персонал і менеджмент"], "coFin": ["coins", "Фінанси"], "news": ["news", "Стрічка новин"],
 	"coCargo": ["check", "Прийняті вантажі"]}
 
@@ -2096,7 +2129,7 @@ func _win_tick(force: bool = false) -> void:
 	var h: Array = WIN_HEAD.get(id, ["info", id])
 	if id == "coNet" and sim.alt():   # the alternative balance: the hubs are terminals
 		h = ["globe", "Термінали"]
-	var who: String = sim.states[int(sim.CO.pol.me)].name if sim.CO.has("pol") else sim.CO.name   # «Держава»: the country, not the company
+	var who: String = sim.states[int(sim.CO.pol.me)].name if sim.CO.has("pol") and not InfWorld.on(sim) else sim.CO.name   # «Держава»: the country, not the company
 	win.set_head(h[0], "%s · %s" % [who, Ui.date_str(sim.date)], h[1])
 	if smooth:
 		await get_tree().process_frame   # not in the frame the day was computed in
@@ -2236,6 +2269,18 @@ func _restore_scroll(v: int) -> void:
 
 ## the result of an action in a window: a toast (a dialog for a new licence), then the window again
 func _on_act(res: Dictionary) -> void:
+	if res.has("inf_ent") or res.has("inf_city"):   # «Інфраструктура»: an enterprise or a settlement from a window, on the map
+		var I := InfWorld.of(session.sim)
+		var ent: bool = res.has("inf_ent")
+		var id: int = int(res.inf_ent if ent else res.inf_city)
+		var o: Dictionary = InfLayer.ent(I, id) if ent else (I.cities[id] if id >= 0 and id < I.cities.size() else {})
+		if o.is_empty():
+			return
+		if win.visible:
+			_toggle_window("")
+		map_ui.show_inf("ent" if ent else "city", id)
+		map.camera.look_at_point(Vector2(o.x, o.z + .15), 3.0)
+		return
 	if res.get("lic"):
 		_licence_view()
 		modals.push({"icon": "doc", "tone": "good", "eyebrow": "Нова ліцензія", "title": res.t, "body": res.d, "close": true,
@@ -2364,7 +2409,7 @@ func _save_data() -> Dictionary:
 		data["edit"] = _edit
 	return {"data": data,
 		"meta": {"name": sim.states[int(sim.CO.pol.me)].full if sim.CO.has("pol") else sim.CO.name, "col": sim.CO.get("col", "#ffb347"), "logo": sim.CO.get("logo", 0), "date": Ui.date_str(sim.date),
-			"mode": "Держава" if sim.CO.has("pol") else "Логістична компанія",
+			"mode": "Інфраструктура" if InfWorld.on(sim) else ("Держава" if sim.CO.has("pol") else "Логістична компанія"),
 			"when": Time.get_datetime_string_from_system(false, true).substr(5, 11).replace("T", " ")}}
 
 

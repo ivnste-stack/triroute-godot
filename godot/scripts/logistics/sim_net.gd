@@ -1748,7 +1748,9 @@ func _auto0(st: Dictionary) -> void:
 
 func co_day_begin() -> Dictionary:
 	var st := super.co_day_begin()
-	if CO.has("pol"):   # «Держава»: the player's settlements live by the day
+	if InfWorld.on(self):   # «Інфраструктура»: the economic tick of the world
+		InfSim.day(self)
+	elif CO.has("pol"):   # «Держава»: the player's settlements live by the day
 		PolProd.day(self)
 	if alt() and not over:
 		net_day()
@@ -1866,7 +1868,9 @@ func _term_events(h: Dictionary, T: Dictionary) -> void:
 
 func co_month() -> void:
 	super.co_month()
-	if CO.has("pol"):   # «Держава»: the treaties and blocs, the plants and the market, then the countries move by their budgets
+	if InfWorld.on(self):   # «Інфраструктура»: the world's development
+		InfSim.month(self)
+	elif CO.has("pol"):   # «Держава»: the treaties and blocs, the plants and the market, then the countries move by their budgets
 		PolDip.month(self)
 		PolEcon.month(self)
 		Polity.month(self)

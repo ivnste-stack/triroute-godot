@@ -9,7 +9,13 @@ signal window_requested(id: String)
 signal menu_requested
 signal mode_changed(mode: String)
 
-const RAIL := [["polState", "flag", "Держава", "Ваша країна: показники, ресурси й розподіл державного бюджету.", "pol"],
+const RAIL := [["infCorp", "org", "Корпорація", "Ваша інфраструктурна корпорація: каса, мережі, які вона будуватиме, і звідки дохід.", "inf"],
+	["infWorld", "chart", "Економіка світу", "Баланс кожного ресурсу у світі: скільки виробляється й споживається, запаси й ціни.", "inf"],
+	["infEnts", "factory", "Підприємства", "Підприємства світу за класами: що вони виробляють і чого їм бракує.", "inf"],
+	["infCities", "home", "Міста", "Міста й села: населення, рівень і забезпечення потреб.", "inf"],
+	["infStates", "flag", "Держави", "Держави світу: випуск, енергія, вода, тепло, торгівля й дефіцити.", "inf"],
+	["infNews", "news", "Новини", "Що відбувається в економіці світу: міста ростуть і скорочуються, люди виїжджають.", "inf"],
+	["polState", "flag", "Держава", "Ваша країна: показники, ресурси й розподіл державного бюджету.", "pol"],
 	["polWorld", "org", "Світ", "Усі держави світу: економіка, стабільність, ресурси й вплив.", "pol"],
 	["polEcon", "factory", "Економіка", "Підприємства, виробничі ланцюжки, баланс товарів і пропускна здатність транспорту.", "pol"],
 	["polProd", "gear", "Виробництво", "Заводи в містах, родовища й лінії від них до заводів, деревина й камінь для будівництва.", "pol"],
@@ -61,6 +67,12 @@ var _pol_key := ""
 var _mode_cell: Control          # the map layers of the logistics modes
 var _mode_cell_pol: Control      # «Держава»: only the political and the routes
 var _pol_on := false
+var _inf_on := false
+var _top_inf: Control            # «Інфраструктура»: the corporation's bar
+var _inf_name: Label
+var _inf_sub: Label
+var _inf_vals: Array = []
+var _price_lbl: Label
 var _price_cell: Control          # «Держава»: the prices that moved most
 var _prices: HBoxContainer
 var _price_key := ""
@@ -93,6 +105,7 @@ func _build_top() -> void:
 	add_child(top)
 	_top_co = top
 	_build_pol_top()
+	_build_inf_top()
 	# #yearBox.grbox: the badge of the grade of experience, 30 px in a 62 px box, the ladder in the tooltip
 	var menu: TipPanel = Ui.glass(Ui.GLASS, Ui.LINE, TipPanel.new())
 	menu.tip_builder = _grade_tip_ui
@@ -168,6 +181,94 @@ func _build_pol_top() -> void:
 		cell.mouse_filter = Control.MOUSE_FILTER_PASS
 		row.add_child(cell)
 		_pol_vals.append(v)
+
+
+## «Інфраструктура»: the corporation and the world's economy in numbers
+func _build_inf_top() -> void:
+	var top := Ui.hbox(8)
+	top.position = Vector2(14, 14)
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.visible = false
+	add_child(top)
+	_top_inf = top
+	var who := Ui.glass()
+	_inf_name = Ui.label("—", 14, Ui.FG, Ui.font("display", 600, .6))
+	_inf_sub = Ui.label("—", 12, Ui.MUTED)
+	var ic := Ui.icon("org", 26, Ui.ACCENT)
+	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	who.add_child(Ui.margin(Ui.hbox(12, [ic, Ui.vbox(3, [_inf_name, _inf_sub])]), 10, 8, 14, 8))
+	who.tooltip_text = "Корпорація\nВаша інфраструктурна корпорація: каса, мережі й дохід — у вікні «Корпорація»."
+	who.mouse_filter = Control.MOUSE_FILTER_STOP
+	who.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	who.gui_input.connect(func(e): if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+		window_requested.emit("infCorp"))
+	top.add_child(who)
+	var kp := Ui.glass()
+	var row := Ui.hbox(0)
+	kp.add_child(row)
+	top.add_child(kp)
+	var names := [["Каса", "Гроші корпорації на будівництво мереж."], ["Працюють", "Підприємства світу, що працюють на повну."],
+		["Дефіцит", "Підприємства, яким бракує сировини, енергії, води чи людей."], ["Зупинено", "Підприємства, що стоять або до яких не доходить сировина."],
+		["Населення", "Населення всіх міст і сіл світу."], ["Випуск світу", "Вартість усього, що світ виробляє за добу."]]
+	for i in names.size():
+		var cell := PanelContainer.new()
+		cell.add_theme_stylebox_override("panel", _cell_box(i < names.size() - 1))
+		cell.custom_minimum_size.x = 84
+		var v := Ui.hbox(4, [Ui.num("—", 15)])
+		cell.add_child(Ui.vbox(5, [Ui.lbl(names[i][0]), v]))
+		cell.tooltip_text = "%s\n%s" % names[i]
+		cell.mouse_filter = Control.MOUSE_FILTER_PASS
+		row.add_child(cell)
+		_inf_vals.append(v)
+
+
+func _inf_refresh() -> void:
+	var sim := session.sim
+	var I := InfWorld.of(sim)
+	var hq: Dictionary = sim.PL[int(sim.CO.hq)]
+	_inf_name.text = sim.CO.name
+	_inf_sub.text = "Інфраструктурна корпорація · %s" % sim.states[int(hq.cid)].name
+	var n := {"ok": 0, "short": 0, "stop": 0, "off": 0}
+	for e in I.ents:
+		n[e.st] = int(n[e.st]) + 1
+	var pop := 0.0
+	for ct in I.cities:
+		pop += float(ct.pop)
+	var out := 0.0
+	for c in I.c:
+		out += float(I.c[c].get("out_d", 0.0))
+	_put(_inf_vals[0], [[Ui.usd(float(sim.CO.cash))]])
+	_put(_inf_vals[1], [[Ui.grp(int(n.ok)), Ui.GOOD]])
+	_put(_inf_vals[2], [[Ui.grp(int(n.short)), Ui.WARN if int(n.short) > 0 else Ui.FG]])
+	_put(_inf_vals[3], [[Ui.grp(int(n.stop) + int(n.off)), Ui.BAD if int(n.stop) + int(n.off) > 0 else Ui.FG]])
+	_put(_inf_vals[4], [[Ui.people(pop)]])
+	_put(_inf_vals[5], [["$%s млн" % Ui._f(out / 1e6, 0)], ["/добу", Ui.MUTED, 11]])
+
+
+## «Інфраструктура»: the three resources whose world price is furthest from the usual, all in the tooltip
+func _inf_prices_refresh() -> void:
+	var I := InfWorld.of(session.sim)
+	var key := "%d" % (int(I.get("ver", 0)) / 30)
+	if key == _price_key:
+		return
+	_price_key = key
+	for c in _prices.get_children():
+		c.queue_free()
+	var ch := {}
+	for r in InfData.RES:
+		if float(InfData.RES[r][3]) > 0 and not InfSim.is_flow(r):
+			ch[r] = float(I.price[r]) / float(InfData.RES[r][3]) - 1.0
+	var rs: Array = ch.keys()
+	rs.sort_custom(func(a, b): return absf(ch[a]) > absf(ch[b]))
+	var lines := []
+	for r in rs.slice(0, 14):
+		lines.append("%s  %s%d%%  $%s" % [InfData.rn(r), "+" if ch[r] >= 0 else "−", int(round(absf(ch[r]) * 100)), InfData.num(float(I.price[r]))])
+	for r in rs.slice(0, 3):
+		var c: float = ch[r]
+		var col := Ui.BAD if c > .005 else (Ui.GOOD if c < -.005 else Ui.FG2)
+		_prices.add_child(Ui.hbox(5, [Ui.icon(InfData.CLS[InfData.RES[r][1]][2], 14, Ui.FG2), Ui.label(InfData.rn(r), 13, Ui.FG),
+			Ui.num("%s%d%%" % ["▲" if c > .005 else ("▼" if c < -.005 else "±"), int(round(absf(c) * 100))], 14, col)]))
+	_price_cell.tooltip_text = "Світові ціни щодо звичайних\n%s" % "\n".join(lines)
 
 
 func _pol_refresh() -> void:
@@ -508,7 +609,8 @@ func _build_bar() -> void:
 	pc.gui_input.connect(func(e): if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
 		window_requested.emit("polMarket"))
 	_prices = Ui.hbox(14)
-	pc.add_child(Ui.vbox(4, [Ui.lbl("Світові ціни за місяць"), _prices]))
+	_price_lbl = Ui.lbl("Світові ціни за місяць")
+	pc.add_child(Ui.vbox(4, [_price_lbl, _prices]))
 	pc.visible = false
 	row.add_child(pc)
 	_price_cell = pc
@@ -592,11 +694,17 @@ func _process_t(delta: float) -> void:
 	var sim := session.sim
 	var CO := sim.CO
 	var pol: bool = CO.has("pol")
-	if pol != _pol_on:
+	var inf: bool = pol and InfWorld.on(sim)
+	if pol != _pol_on or inf != _inf_on:
+		_inf_on = inf
 		_pol_mode(pol)
 	if pol:
-		_pol_refresh()
-		_prices_refresh()
+		if inf:
+			_inf_refresh()
+			_inf_prices_refresh()
+		else:
+			_pol_refresh()
+			_prices_refresh()
 		var frp := session.fraction()
 		var hp := int(frp * 24)
 		_put(_cells.date, [[Ui.date_str(sim.date), Ui.FG, 16], ["%02d:%02d" % [hp, int((frp * 24 - hp) * 6) * 10], Ui.MUTED, 12]])
@@ -697,7 +805,10 @@ func _prices_refresh() -> void:
 func _pol_mode(on: bool) -> void:
 	_pol_on = on
 	_top_co.visible = not on
-	_top_pol.visible = on
+	_top_pol.visible = on and not _inf_on
+	_top_inf.visible = on and _inf_on
+	_price_lbl.text = "Світові ціни щодо звичайних" if _inf_on else "Світові ціни за місяць"
+	_price_key = ""
 	_mode_cell.visible = not on
 	_mode_cell_pol.visible = on
 	_price_cell.visible = on
@@ -816,11 +927,18 @@ func _speed_state() -> void:
 func _rail_state() -> void:
 	var alt: bool = session != null and session.sim != null and not session.sim.CO.is_empty() and session.sim.alt()
 	var pol: bool = alt and session.sim.CO.has("pol")
+	var inf: bool = pol and InfWorld.on(session.sim)
 	for id in _rail_btns:
 		var on: bool = id == open_window or id == tool_on
 		var b: Button = _rail_btns[id][0]
 		if _rail_btns[id][2] != "":
-			b.visible = (pol and id in POL_RAIL) if _rail_btns[id][2] == "pol" else (alt and not pol)
+			match _rail_btns[id][2]:
+				"inf":
+					b.visible = inf
+				"pol":
+					b.visible = pol and not inf and id in POL_RAIL
+				_:
+					b.visible = alt and not pol
 		elif id.begins_with("co") or id == "news" or id == "ruler":   # the company's windows and tools: not in «Держава»
 			b.visible = not pol
 		if id == "coNet":   # the alternative balance calls the hubs terminals

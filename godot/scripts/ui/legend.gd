@@ -215,6 +215,10 @@ func _mark(n: Control, k: Dictionary) -> void:
 			n.draw_rect(r.grow(1), Color("#071420"))
 			n.draw_rect(r, Color(GameData.FUEL_BRANDS[0].c))
 			Icons.draw(n, "fuel", r.position.x + 1.5, c.y, 8, Color("#071420"), 2.2)
+		"cls":   # «Інфраструктура»: a class's badge — its icon in its colour on a dark disc
+			n.draw_circle(c, 7.5, Color("#0f1a24"), true, -1.0, true)
+			n.draw_arc(c, 7.5, 0, TAU, 20, Color(1, 1, 1, .25), 1.0, true)
+			n.draw_texture_rect(Icons.tex(k.i, k.c, 11, 1.8), Rect2(c - Vector2(5.5, 5.5), Vector2(11, 11)), false)
 		"ico":
 			var tex := Icons.tex(k.i, Color("#9fb4c6"), 14)
 			n.draw_texture_rect(tex, Rect2(c - Vector2(7, 7), Vector2(14, 14)), false)
@@ -253,7 +257,22 @@ func _entries() -> Array:
 	match mode:
 		"pol":
 			out.append([{"t": "line", "c": Color("#0b1520"), "h": 2.0, "b": Color(1, 1, 1, .25)}, "Кордони держав"])
-			if sim.CO.has("pol"):   # «Держава»: the player's own towns and roads, the deposits
+			if InfWorld.on(sim):   # «Інфраструктура»: the world's towns and ways, the enterprises by class and state
+				out.append_array(_lg_set())
+				out.append([{"t": "dia", "c": Color("#c9d3dc"), "s": Vector2(7, 7)}, "Села"])
+				out.append([{"t": "line", "c": Color("#f4b453"), "h": 2.0}, "Автомагістралі й дороги"])
+				out.append([{"t": "line", "c": Color("#6b3b1a"), "h": 4.0}, "Залізниця"])
+				out.append([{"t": "cp"}, "Пропускний пункт на кордоні"])
+				var have := {}
+				for e in InfWorld.of(sim).ents:
+					have[int(e.c)] = true
+				for i in InfData.CLS.size():
+					if have.has(i):
+						out.append([{"t": "cls", "i": InfData.CLS[i][2], "c": Color(InfData.CLS[i][3])}, InfData.CLS[i][0]])
+				for k in InfData.STATE:
+					out.append([{"t": "dot", "c": Color("#0f1a24"), "b": Color(InfData.STATE[k][1]), "bw": 2.0, "r": 5.0}, "Кільце: %s" % InfData.STATE[k][0].to_lower()])
+				out.append(["note", "Клік по підприємству чи місту — картка; по класу тут — сховати його з мапи"])
+			elif sim.CO.has("pol"):   # «Держава»: the player's own towns and roads, the deposits
 				out.append([_sq(Color("#5cc8f2"), Color("#071420"), Vector2(8, 8), 1.5), "Ваші міста"])
 				out.append([{"t": "line", "c": Color("#f4b453"), "h": 3.0, "b": Color(6 / 255.0, 12 / 255.0, 18 / 255.0, .6)}, "Ваші дороги"])
 				out.append([_sq(Color("#e8a04a"), Color.TRANSPARENT, Vector2(10, 10), 0.0), "Родовище (колір — ресурс)"])
