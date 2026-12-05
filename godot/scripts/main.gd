@@ -886,7 +886,7 @@ func _on_world(w: Dictionary) -> void:
 			var a := InfRoads.city_node(sm, ct)
 			for e in near.slice(0, mini(2, near.size())):   # a road, and a power line and the fibre along it
 				var wy := PolProd.way_to(sm, a, InfRoads.ent_node(sm, e))
-				for nk in ["road", "power", "net"]:
+				for nk in ["road", "power", "gas", "net"]:
 					InfRoads.act_run(sm, wy, nk)
 			for d in 10:
 				sm.co_day_begin()

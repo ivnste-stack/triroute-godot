@@ -273,7 +273,7 @@ func _entries() -> Array:
 			if InfWorld.on(sim):   # «Інфраструктура»: the settlements, the enterprises out of town by class, the states
 				out.append([{"t": "inf", "c": Color(InfData.STATE.ok[1])}, "Місто чи село"])
 				for nk in InfRoads.ORDER:
-					out.append([{"t": "line", "c": Color(InfRoads.KINDS[nk][3]), "h": 3.0 if nk == "road" else 2.0, "b": Color(.86, .88, .9, .75) if nk == "oil" else Color(6 / 255.0, 12 / 255.0, 18 / 255.0, .6), "dash": nk == "power" or nk == "net"}, InfRoads.LEG[nk]])
+					out.append([{"t": "line", "c": Color(InfRoads.KINDS[nk][3]), "h": 2.5, "b": Color(6 / 255.0, 12 / 255.0, 18 / 255.0, .6), "dash": true}, InfRoads.LEG[nk]])
 				var have := {}
 				for e in InfWorld.of(sim).ents:
 					if not e.get("in", false):
