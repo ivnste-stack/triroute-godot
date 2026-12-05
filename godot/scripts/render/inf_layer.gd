@@ -60,6 +60,8 @@ func hit(mp: Vector2) -> Variant:
 const INK := Color(.03, .06, .09, .94)
 const ICON := Color("#aab4be")   # the classes' icons in the cards
 const PLATE := Color(8 / 255.0, 18 / 255.0, 28 / 255.0, .86)              # the map's own label plate (TownLayer)
+const SIZE := [3.5, 4.5, 5.5, 7.0, 8.5]       # a settlement's half-diagonal by its level: village … megapolis
+const SHOW := [7.0, 11.0, 20.0, 34.0, 1e9]     # the camera's distance it is seen to, by its level
 const EDGE := Color(160 / 255.0, 180 / 255.0, 198 / 255.0, .28)          # and its faint border
 
 
@@ -117,25 +119,24 @@ func _draw() -> void:
 		if sl:
 			draw_rect(Rect2(q - Vector2(sq, sq), Vector2(sq, sq) * 2.0).grow(4.0), Ui.ACCENT, false, 2.0)
 		hits.append({"kind": "ent", "id": int(e.id), "p": q, "r": hh + 4.0})
-	# the settlements: all the same diamond, over the enterprises
-	var ch := 5.5
+	# the settlements over the enterprises: the bigger the settlement, the bigger its diamond; the big towns are
+	# seen from afar, the small ones closer, the villages close up (the diamond goes with its name)
 	for ct in I.cities:
+		var lv: int = int(ct.lvl)
+		var sl: bool = sel != null and sel.kind == "city" and int(sel.id) == int(ct.id)
+		if camera.dist >= SHOW[lv] and not sl:
+			continue
 		var q: Variant = _proj(ct.x, ct.z)
 		if q == null or q.x < -80 or q.y < -30 or q.x > vw.x + 80 or q.y > vw.y + 30:
 			continue
-		var sl: bool = sel != null and sel.kind == "city" and int(sel.id) == int(ct.id)
-		var hv: bool = hover != null and hover.kind == "city" and int(hover.id) == int(ct.id)
+		var ch: float = SIZE[lv]
 		_town(q, ch, Color(InfData.STATE[ct.get("st", "ok")][1]))
 		if sl:
 			var pts := _dia(q, ch + 9.0)
 			pts.append(pts[0])
 			draw_polyline(pts, Ui.ACCENT, 2.0, true)
 		hits.append({"kind": "city", "id": int(ct.id), "p": q, "r": ch + 4.0})
-		# the names: the big towns from afar, the small ones closer, the villages close up
-		var lv: int = int(ct.lvl)
-		var show: bool = camera.dist < (34.0 if lv >= 3 else (20.0 if lv >= 2 else (11.0 if lv >= 1 else 7.0)))
-		if show or hv or sl:   # the map's own town label
-			_label(q + Vector2(ch + 6.0, 0), I18n.t(String(ct.name)), 12 if lv >= 2 else (11 if lv >= 1 else 10), TownLayer.F_INTER_B if lv >= 2 else TownLayer.F_INTER_SB)
+		_label(q + Vector2(ch + 6.0, 0), I18n.t(String(ct.name)), 12 if lv >= 2 else (11 if lv >= 1 else 10), TownLayer.F_INTER_B if lv >= 2 else TownLayer.F_INTER_SB)
 	# the hovered enterprise's name and state: the map's label plate
 	if hover != null and hover.kind == "ent":
 		var e: Dictionary = ent(I, int(hover.id))
