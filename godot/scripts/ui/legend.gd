@@ -215,19 +215,19 @@ func _mark(n: Control, k: Dictionary) -> void:
 			n.draw_rect(r.grow(1), Color("#071420"))
 			n.draw_rect(r, Color(GameData.FUEL_BRANDS[0].c))
 			Icons.draw(n, "fuel", r.position.x + 1.5, c.y, 8, Color("#071420"), 2.2)
-		"infq":   # «Інфраструктура»: an enterprise's square — the frame of its state, a half-clear ground, a grey icon
+		"infq":   # «Інфраструктура»: an enterprise's square — the map's label plate, the icon in its state's colour
 			var r := Rect2(c - Vector2(6.5, 6.5), Vector2(13, 13))
-			n.draw_rect(r, Color(.03, .06, .09, .58))
-			n.draw_rect(r.grow(-1.0), bc, false, 2.0)
+			n.draw_rect(r, Color(8 / 255.0, 18 / 255.0, 28 / 255.0, .86))
+			n.draw_rect(r.grow(-.5), Color(160 / 255.0, 180 / 255.0, 198 / 255.0, .28), false, 1.0)
 			if k.has("i"):
-				n.draw_texture_rect(Icons.tex(k.i, Color("#aab4be"), 9, 1.8), Rect2(c - Vector2(4.5, 4.5), Vector2(9, 9)), false)
-		"inf":   # «Інфраструктура»: a settlement's diamond in the frame of its state
-			var hh: float = k.get("s", 4.5)
-			var fill: Color = k.get("c", Color(.07, .1, .13))
-			for st in [[hh + 4.0, Color(.03, .06, .09)], [hh + 3.0, bc], [hh + 1.0, Color("#e8edf2")], [hh, fill]]:
-				n.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -st[0]), c + Vector2(st[0], 0), c + Vector2(0, st[0]), c + Vector2(-st[0], 0)]), st[1])
-			if k.has("i"):
-				n.draw_texture_rect(Icons.tex(k.i, Color("#aab4be"), 7, 1.8), Rect2(c - Vector2(3.5, 3.5), Vector2(7, 7)), false)
+				n.draw_texture_rect(Icons.tex(k.i, col, 10, 1.8), Rect2(c - Vector2(5, 5), Vector2(10, 10)), false)
+			else:
+				n.draw_rect(Rect2(c - Vector2(3, 3), Vector2(6, 6)), col)
+		"inf":   # «Інфраструктура»: a settlement — the town diamond in its state's colour
+			var pts := PackedVector2Array([c + Vector2(0, -5.5), c + Vector2(5.5, 0), c + Vector2(0, 5.5), c + Vector2(-5.5, 0)])
+			n.draw_colored_polygon(pts, col)
+			pts.append(pts[0])
+			n.draw_polyline(pts, Color("#071420"), 1.3, true)
 		"cls":   # «Інфраструктура»: a class's badge — its icon in its colour on a dark disc
 			n.draw_circle(c, 7.5, Color("#0f1a24"), true, -1.0, true)
 			n.draw_arc(c, 7.5, 0, TAU, 20, Color(1, 1, 1, .25), 1.0, true)
@@ -271,16 +271,16 @@ func _entries() -> Array:
 		"pol":
 			out.append([{"t": "line", "c": Color("#0b1520"), "h": 2.0, "b": Color(1, 1, 1, .25)}, "Кордони держав"])
 			if InfWorld.on(sim):   # «Інфраструктура»: the settlements, the enterprises out of town by class, the states
-				out.append([{"t": "inf", "c": Color("#05080b"), "b": Color(InfData.STATE.ok[1])}, "Місто чи село"])
+				out.append([{"t": "inf", "c": Color(InfData.STATE.ok[1])}, "Місто чи село"])
 				var have := {}
 				for e in InfWorld.of(sim).ents:
 					if not e.get("in", false):
 						have[int(e.c)] = true
 				for i in InfData.CLS.size():
 					if have.has(i):
-						out.append([{"t": "infq", "i": InfData.CLS[i][2], "b": Color("#4a5560")}, InfData.CLS[i][0]])
+						out.append([{"t": "infq", "i": InfData.CLS[i][2], "c": Color("#aab4be")}, InfData.CLS[i][0]])
 				for k in InfData.STATE:
-					out.append([{"t": "infq", "b": Color(InfData.STATE[k][1])}, "Рамка: %s" % InfData.STATE[k][0].to_lower()])
+					out.append([{"t": "infq", "c": Color(InfData.STATE[k][1])}, "Колір: %s" % InfData.STATE[k][0].to_lower()])
 				out.append(["note", "Заводи готових товарів стоять у містах — вони в картці міста. Доріг ще немає: їх будуєте ви"])
 			elif sim.CO.has("pol"):   # «Держава»: the player's own towns and roads, the deposits
 				out.append([_sq(Color("#5cc8f2"), Color("#071420"), Vector2(8, 8), 1.5), "Ваші міста"])

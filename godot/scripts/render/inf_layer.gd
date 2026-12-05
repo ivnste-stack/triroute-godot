@@ -1,11 +1,11 @@
 class_name InfLayer
 extends Control
-## «Інфраструктура»: the world on the map. Every settlement is the same black diamond inside a frame of its
-## state (green — its economy works, yellow — short of something, red — stopped, grey — cut off), its name by
-## it. The enterprises that stand out of town (mines, farms, power stations, the plants that process raw
-## materials and waste) are squares: the grey icon of their class on a half-clear ground, the frame of their
-## state around; far away only small squares of their state. The names stand on a half-clear plate. The factories inside the towns are not on the map: they are in
-## the town's card. Clicks find both by `hits`; the legend hides a class (MapVis "ic:N").
+## «Інфраструктура»: the world on the map. Every settlement is the same diamond in the colour of its state
+## (green — its economy works, yellow — short of something, red — stopped, grey — cut off), its name on the map's
+## label plate. The enterprises that stand out of town (mines, farms, power stations, the plants that process
+## raw materials and waste) are squares on that plate: the icon of their class in the colour of their state; far
+## away only small squares of their state. The factories inside the towns are not on the map: they are in the
+## town's card. Clicks find both by `hits`; the legend hides a class (MapVis "ic:N").
 
 var camera: MapCamera
 var session: GameSession
@@ -58,30 +58,28 @@ func hit(mp: Vector2) -> Variant:
 
 
 const INK := Color(.03, .06, .09, .94)
-const ICON := Color("#aab4be")   # the classes' icons: one grey for all
-const CITY := Color("#05080b")
-const GAP := Color("#e8edf2")
+const ICON := Color("#aab4be")   # the classes' icons in the cards
+const PLATE := Color(8 / 255.0, 18 / 255.0, 28 / 255.0, .86)              # the map's own label plate (TownLayer)
+const EDGE := Color(160 / 255.0, 180 / 255.0, 198 / 255.0, .28)          # and its faint border
 
 
-const GLASS := Color(.03, .06, .09, .58)   # the half-clear ground under the names and inside the enterprises' squares
-
-
-## an enterprise's square: the frame of its state straight round a half-clear ground
-func _sq(q: Vector2, s: float, frame: Color, fw: float) -> void:
-	draw_rect(Rect2(q - Vector2(s, s), Vector2(s, s) * 2.0), GLASS)
-	draw_rect(Rect2(q - Vector2(s, s), Vector2(s, s) * 2.0).grow(-fw / 2.0), frame, false, fw)
+## an enterprise's square: the plate of the map's labels
+func _sq(q: Vector2, s: float) -> void:
+	var r := Rect2(q - Vector2(s, s), Vector2(s, s) * 2.0)
+	draw_rect(r, PLATE)
+	draw_rect(r.grow(-.5), EDGE, false, 1.0)
 
 
 static func _dia(c: Vector2, h: float) -> PackedVector2Array:
 	return PackedVector2Array([c + Vector2(0, -h), c + Vector2(h, 0), c + Vector2(0, h), c + Vector2(-h, 0)])
 
 
-## a diamond in the frame of its state: the frame, a thin light gap, the fill
-func _mark(q: Vector2, h: float, frame: Color, fill: Color, fw: float = 2.4) -> void:
-	draw_colored_polygon(_dia(q, h + 1.2 + fw + 1.3), INK)
-	draw_colored_polygon(_dia(q, h + 1.2 + fw), frame)
-	draw_colored_polygon(_dia(q, h + 1.2), GAP)
-	draw_colored_polygon(_dia(q, h), fill)
+## a settlement: the map's own town diamond, filled with the colour of its state, a dark edge
+func _town(q: Vector2, h: float, col: Color) -> void:
+	var pts := _dia(q, h)
+	draw_colored_polygon(pts, col)
+	pts.append(pts[0])
+	draw_polyline(pts, Color("#071420"), 1.3, true)
 
 
 func _draw() -> void:
@@ -104,31 +102,31 @@ func _draw() -> void:
 		var q: Variant = _proj(e.x, e.z)
 		if q == null or q.x < -30 or q.y < -30 or q.x > vw.x + 30 or q.y > vw.y + 30:
 			continue
-		var ring := Color(InfData.STATE[e.st][1])
+		var col := Color(InfData.STATE[e.st][1])
 		var hv: bool = hover != null and hover.kind == "ent" and int(hover.id) == int(e.id)
 		var sl: bool = sel != null and sel.kind == "ent" and int(sel.id) == int(e.id)
 		if far:
-			draw_rect(Rect2(q - Vector2(3.6, 3.6), Vector2(7.2, 7.2)), INK)
-			draw_rect(Rect2(q - Vector2(2.6, 2.6), Vector2(5.2, 5.2)), ring)
+			draw_rect(Rect2(q - Vector2(3.6, 3.6), Vector2(7.2, 7.2)), PLATE)
+			draw_rect(Rect2(q - Vector2(2.2, 2.2), Vector2(4.4, 4.4)), col)
 			hits.append({"kind": "ent", "id": int(e.id), "p": q, "r": 5.0})
 			continue
 		var hh := h * (1.12 if hv or sl else 1.0)
 		var sq := hh * .9
-		_sq(q, sq, ring, 2.4)
-		var ic := sq * 1.3
-		draw_texture_rect(Icons.tex(InfData.CLS[int(e.c)][2], ICON, ic, 1.8), Rect2(q - Vector2(ic, ic) / 2.0, Vector2(ic, ic)), false)
+		_sq(q, sq)
+		var ic := sq * 1.45
+		draw_texture_rect(Icons.tex(InfData.CLS[int(e.c)][2], col, ic, 1.8), Rect2(q - Vector2(ic, ic) / 2.0, Vector2(ic, ic)), false)
 		if sl:
 			draw_rect(Rect2(q - Vector2(sq, sq), Vector2(sq, sq) * 2.0).grow(4.0), Ui.ACCENT, false, 2.0)
 		hits.append({"kind": "ent", "id": int(e.id), "p": q, "r": hh + 4.0})
 	# the settlements: all the same diamond, over the enterprises
-	var ch := 6.5
+	var ch := 5.5
 	for ct in I.cities:
 		var q: Variant = _proj(ct.x, ct.z)
 		if q == null or q.x < -80 or q.y < -30 or q.x > vw.x + 80 or q.y > vw.y + 30:
 			continue
 		var sl: bool = sel != null and sel.kind == "city" and int(sel.id) == int(ct.id)
 		var hv: bool = hover != null and hover.kind == "city" and int(hover.id) == int(ct.id)
-		_mark(q, ch * (1.15 if hv or sl else 1.0), Color(InfData.STATE[ct.get("st", "ok")][1]), CITY, 2.8)
+		_town(q, ch * (1.15 if hv or sl else 1.0), Color(InfData.STATE[ct.get("st", "ok")][1]))
 		if sl:
 			var pts := _dia(q, ch + 9.0)
 			pts.append(pts[0])
