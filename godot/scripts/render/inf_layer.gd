@@ -137,13 +137,18 @@ func _draw() -> void:
 		# the names: the big towns from afar, the small ones closer, the villages close up
 		var lv: int = int(ct.lvl)
 		var show: bool = camera.dist < (34.0 if lv >= 3 else (20.0 if lv >= 2 else (11.0 if lv >= 1 else 7.0)))
-		if show or hv or sl:
-			var fs := 13 if lv >= 3 else (12 if lv >= 1 else 11)
-			var t: String = String(ct.name).to_upper() if lv >= 3 else String(ct.name)
-			var at: Vector2 = q + Vector2(ch + 9.0, 4.5)
-			var tw := font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-			draw_rect(Rect2(at + Vector2(-5, -fs + 1), Vector2(tw + 10, fs + 6)), GLASS)
-			draw_string(font, at, t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Ui.FG if lv >= 1 else Color("#c9d3dc"))
+		if show or hv or sl:   # the map's own town label (TownLayer): a dark plate, a faint border, Inter
+			var fs: int = 12 if lv >= 2 else (11 if lv >= 1 else 10)
+			var fnt: Font = TownLayer.F_INTER_B if lv >= 2 else TownLayer.F_INTER_SB
+			var t: String = I18n.t(String(ct.name))
+			var tw := fnt.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + 12.0
+			var th := float(fs) + 8.0
+			var r := Rect2(q + Vector2(ch + 6.0, -th / 2.0), Vector2(tw, th))
+			draw_rect(r, Color(8 / 255.0, 18 / 255.0, 28 / 255.0, .86))
+			draw_rect(r.grow(-.5), Color(160 / 255.0, 180 / 255.0, 198 / 255.0, .28), false, 1.0)
+			var asc := fnt.get_ascent(fs)
+			var desc := fnt.get_descent(fs)
+			draw_string(fnt, Vector2(r.position.x + 6.0, q.y + (asc - desc) / 2.0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color("#c9d4de"))
 	# the hovered enterprise's name and state
 	if hover != null and hover.kind == "ent":
 		var e: Dictionary = ent(I, int(hover.id))
