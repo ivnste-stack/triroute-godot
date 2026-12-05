@@ -1352,6 +1352,7 @@ var _road_bar: Control = null
 var _road_lab: Label = null
 var _road_undo: Array = []        # {"e": [[a, b], …], "w": wood, "at": the end before} laid in this go, the last last
 var _road_paint := false          # the left button held: the road follows the pointer
+var _road_stroke: Array = []      # the nodes the held button has passed
 
 
 func road_start(n: Vector2i) -> void:
@@ -1418,7 +1419,7 @@ func _road_show(q: Variant) -> void:
 	if q == null:
 		map.deposits.draft_hover = []
 		return
-	var b := Vector2i(roundi(q.x), roundi(q.y))
+	var b := PolProd.rnode_round(q)
 	if b == _road_at:
 		map.deposits.draft_hover = []
 		return
@@ -1447,6 +1448,7 @@ func road_to(b: Vector2i) -> bool:
 		_road_undo.append({"e": new_e, "w": float(r.get("wood", 0.0)), "at": _road_at})
 	_road_at = ns[ns.size() - 1]
 	map.deposits.draft.append_array(ns.slice(1))
+	_road_stroke.append_array(ns.slice(1))
 	_road_note()
 	return true
 
@@ -1481,7 +1483,7 @@ func _road_press(mp: Vector2, shift: bool = false) -> void:
 	var q: Variant = _road_q(mp)
 	if q == null:
 		return
-	var b := Vector2i(roundi(q.x), roundi(q.y))
+	var b := PolProd.rnode_round(q)
 	if shift:
 		if _road_can_start(b):
 			_road_at = b
@@ -1490,23 +1492,49 @@ func _road_press(mp: Vector2, shift: bool = false) -> void:
 		else:
 			acted.emit({"tone": "warn", "t": "Звідси дорогу не продовжити", "d": "Shift + клік — на дорозі, поселенні або родовищі"})
 		return
+	_road_stroke = [_road_at]
 	if road_to(b):
 		acted.emit({})
 	_road_paint = true
 	_road_show(q)
 
 
-## held down: the road follows the pointer, node by node
+## the steps a held button takes: from a corner to a corner (a square's side or its whole diagonal, through the
+## centre — a turn in a square's middle is the clicks' to make), from a centre to a corner
+func _road_drag_steps() -> Array:
+	var n := _road_at
+	if n.x % 2 != 0:
+		return PolProd.nbrs(sim, n)
+	return [Vector2i(2, 0), Vector2i(-2, 0), Vector2i(0, 2), Vector2i(0, -2), Vector2i(2, 2), Vector2i(-2, 2), Vector2i(2, -2), Vector2i(-2, -2)].map(func(o): return n + o)
+
+
+## held down: the road follows the pointer a side (or half a diagonal) at a time — of the end's neighbours the
+## one in the pointer's direction, laid once the pointer has gone past the most of the way to it; never back
+## over the nodes this stroke has passed (a shaking hand makes no spikes)
 func _road_drag(mp: Vector2) -> void:
 	var q: Variant = _road_q(mp)
 	if q == null:
 		return
-	var b := Vector2i(roundi(q.x), roundi(q.y))
-	if b != _road_at and Vector2(b).distance_to(q) < .45:
-		if road_to(b):
-			acted.emit({})
-		else:
+	for _i in 8:
+		var v: Vector2 = q - Vector2(_road_at)
+		if v.length() < .4:
+			break
+		var best: Variant = null
+		var bc := -2.0
+		for n in _road_drag_steps():
+			var c := v.normalized().dot((Vector2(n) - Vector2(_road_at)).normalized())
+			if c > bc:
+				bc = c
+				best = n
+		if best == null or _road_stroke.has(best) or _road_stroke.has((best + _road_at) / 2):
+			break
+		var dv := Vector2(best) - Vector2(_road_at)
+		if v.dot(dv.normalized()) < dv.length() * .6:
+			break
+		if not road_to(best):
 			_road_paint = false
+			break
+		acted.emit({})
 	_road_show(q)
 
 

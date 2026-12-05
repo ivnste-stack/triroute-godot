@@ -321,20 +321,19 @@ func test_settlement_from_nothing() -> String:
 	var d: Dictionary = ds[0]
 	if PolProd.act_link(sim, d.id, wc.id).tone == "good":
 		return "a deposit joined with no road"
-	# a road goes by the triangles' sides only (the map's triangles halved twice): four straight steps and the
-	# diagonals the squares are cut by; a deposit stands on a node of that lattice, inside its triangle
+	# a road goes along the triangles' sides or half of one: from a corner the squares' sides and the halves of
+	# their diagonals, from a square's centre the halves to its corners; a deposit stands in its square's centre
 	var tn := PolProd.town_rnode(t)
 	var nb := PolProd.nbrs(sim, tn)
-	if nb.size() < 5 or nb.size() > 8 or nb.has(tn + Vector2i(2, 0)):
-		return "the steps of the lattice from a node: %s" % [nb]
-	var main_d: bool = sim.world_d.sqd[t.j * int(sim.world_d.sqw) + t.i]
-	if nb.has(tn + Vector2i(1, 1)) != main_d:
-		return "a road across a square against its diagonal"
-	if PolProd.run_check(sim, [tn, tn + Vector2i(2, 0)])[2] == "":
+	if nb.size() != 8 or not nb.has(tn + Vector2i(2, 0)) or not nb.has(tn + Vector2i(1, 1)) or nb.has(tn + Vector2i(2, 2)):
+		return "the steps of the roads from a corner: %s" % [nb]
+	if PolProd.nbrs(sim, tn + Vector2i(1, 1)).size() != 4:
+		return "the steps of the roads from a square's centre"
+	if PolProd.run_check(sim, [tn, tn + Vector2i(2, 2)])[2] == "" or PolProd.run_check(sim, [tn, tn + Vector2i(4, 0)])[2] == "":
 		return "a road jumped over a node"
 	var dn := PolProd.dep_node(sim, d)
-	if PolProd.rnode_xz(sim, dn).distance_to(Vector2(d.x, d.z)) > .001 or dn.x % PolProd.RF == 0 or dn.y % PolProd.RF == 0:
-		return "the deposit is not on a node of the roads' lattice inside its triangle"
+	if PolProd.rnode_xz(sim, dn).distance_to(Vector2(d.x, d.z)) > .001 or dn.x % 2 == 0 or dn.y % 2 == 0:
+		return "the deposit is not in its square's centre"
 	var wy := PolProd.way_to(sim, tn, tn + Vector2i(-7, 3))
 	if wy[wy.size() - 1] != tn + Vector2i(-7, 3) or range(1, wy.size()).any(func(i): return not PolProd.is_step(sim, wy[i - 1], wy[i])):
 		return "the way to the pointer is not along the sides: %s" % [wy]

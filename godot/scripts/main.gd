@@ -939,7 +939,7 @@ func _on_world(w: Dictionary) -> void:
 				elif _args.polprod == "road":
 					var tn := PolProd.town_rnode(t)
 					map_ui.road_start(tn)
-					map_ui.road_to(tn + Vector2i(-6, -3))
+					map_ui.road_to(tn + Vector2i(-6, -4))
 					map_ui.road_hover_at(tn + Vector2i(-13, -9))
 			if _args.has("poltree"):   # test: the window «Держава» with the tree of development open
 				PolWin.tree_open = true

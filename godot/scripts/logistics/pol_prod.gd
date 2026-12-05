@@ -89,7 +89,7 @@ const BASE_ORG := 150.0    # the people the country can keep in order with no ru
 const BASE_STORE := 400.0  # what the stores keep of each good with no warehouse
 const FORAGE := 70.0       # food a month a settlement gathers by itself
 const ROAD_WOOD := 1.0     # wood a side of a square of the lattice
-const RF := 4              # the roads' lattice: every triangle halved and halved again (a square's side in 4 steps)
+const RF := 2              # the roads' nodes in half-squares: the squares' corners (even, even) and centres (odd, odd)
 
 
 static func rname(r: String) -> String:
@@ -171,22 +171,60 @@ static func _craft_clear(sim: Variant, key: String) -> void:
 static func of(sim: Variant) -> Dictionary:
 	var P: Dictionary = sim.CO.pol.get("prod", {})
 	if not P.is_empty() and int(P.get("rf", 1)) != RF:
-		_to_fine(P)
+		_to_fine(sim, P)
 	return P
 
 
-## (older games) the roads laid on the big lattice: each side becomes RF steps of the fine one
-static func _to_fine(P: Dictionary) -> void:
+## (older games) the roads of the earlier lattices carried over (the big one, rf 1, or the one in quarters, rf 4):
+## a square's side stays a side, a diagonal goes through the square's centre; the deposits stand in their
+## squares' centres; the lines take their way again by the roads
+static func _to_fine(sim: Variant, P: Dictionary) -> void:
+	var rf := int(P.get("rf", 1))
+	var coarse := []   # [a, b] on the big lattice
+	if rf == 1:
+		for k in P.get("edges", {}):
+			var v: PackedStringArray = String(k).split(",")
+			coarse.append([Vector2i(int(v[0]), int(v[1])), Vector2i(int(v[2]), int(v[3]))])
+	else:
+		for k in P.get("edges", {}):
+			var v: PackedStringArray = String(k).split(",")
+			for e in [Vector2i(int(v[0]), int(v[1])), Vector2i(int(v[2]), int(v[3]))]:
+				if e.x % rf != 0 or e.y % rf != 0:
+					continue
+				for d in [Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1), Vector2i(1, -1), Vector2i(-1, 0), Vector2i(0, -1), Vector2i(-1, -1), Vector2i(-1, 1)]:
+					var ok := true
+					for i in rf:
+						if not P.edges.has(_ek(e + d * i, e + d * (i + 1))):
+							ok = false
+							break
+					if ok:
+						coarse.append([e / rf, e / rf + d])
 	var E := {}
-	for k in P.get("edges", {}):
-		var v: PackedStringArray = String(k).split(",")
-		var a := Vector2i(int(v[0]), int(v[1])) * RF
-		var b := Vector2i(int(v[2]), int(v[3])) * RF
-		var st := (b - a) / RF
-		for i in RF:
-			E[_ek(a + st * i, a + st * (i + 1))] = true
+	for c in coarse:
+		var a: Vector2i = c[0] * RF
+		var b: Vector2i = c[1] * RF
+		if a.x == b.x or a.y == b.y:
+			E[_ek(a, b)] = true
+		else:
+			var m := (a + b) / 2
+			E[_ek(a, m)] = true
+			E[_ek(m, b)] = true
 	P.edges = E
 	P.rf = RF
+	for d in P.get("deps", []):
+		var tp := tri_pos(sim, int(d.t))
+		var x := rnode_xz(sim, Vector2i(int(tp.i) * 2 + 1, int(tp.j) * 2 + 1))
+		d.x = x.x
+		d.z = x.y
+	for l in P.get("links", []).duplicate():
+		var d: Variant = dep(sim, int(l.dep))
+		var f: Variant = fac(sim, int(l.fac))
+		var path: Variant = link_path(sim, d, f) if d != null and f != null else null
+		if path == null:
+			_unlink(sim, l)
+		else:
+			l.p = path.p
+			l.len = path.len
 
 
 # ====================================================================== the land
@@ -286,7 +324,7 @@ static func _place(sim: Variant, P: Dictionary, cid: int, tris: Array, R: Mulber
 					break
 			if ok:
 				taken.append(Vector2i(p.i, p.j))
-				var fx := rnode_xz(sim, rnode_at(sim, p.x, p.z))   # the node of the roads' lattice inside the triangle
+				var fx := rnode_xz(sim, Vector2i(int(p.i) * 2 + 1, int(p.j) * 2 + 1))   # in its square's centre: a node of the roads
 				P.deps.append({"id": P.uid, "r": r, "cid": cid, "t": t, "x": fx.x, "z": fx.y, "size": size, "left": size * 2400.0, "fac": -1})
 				P.uid += 1
 				return
@@ -377,11 +415,18 @@ static func node_xz(sim: Variant, n: Vector2i) -> Vector2:
 	return Vector2(-float(w.mw) / 160.0 + n.x * SQ, -float(w.mh) / 160.0 + n.y * SQ)
 
 
-## the roads' lattice: RF steps to a square's side; its triangles are the map's own, halved and halved again
-## (each small square cut the way its big one is), so a deposit in the middle of a triangle is one of its nodes
+## the roads' nodes, counted in half-squares: the squares' corners (both even) and centres (both odd) — a road
+## goes along a triangle's side (a square's side or its diagonal, the diagonal through the centre) or half of one
+## (a corner to the centre: so either diagonal, and a turn in the middle of a square)
+static func rnode_round(q: Vector2) -> Vector2i:
+	var e := Vector2i(roundi(q.x / 2.0) * 2, roundi(q.y / 2.0) * 2)
+	var o := Vector2i(floori(q.x / 2.0) * 2 + 1, floori(q.y / 2.0) * 2 + 1)
+	return e if Vector2(e).distance_to(q) <= Vector2(o).distance_to(q) else o
+
+
 static func rnode_at(sim: Variant, x: float, z: float) -> Vector2i:
 	var w: Dictionary = sim.world_d
-	return Vector2i(roundi((x + float(w.mw) / 160.0) / SQ * RF), roundi((z + float(w.mh) / 160.0) / SQ * RF))
+	return rnode_round(Vector2((x + float(w.mw) / 160.0) / SQ * RF, (z + float(w.mh) / 160.0) / SQ * RF))
 
 
 static func rnode_xz(sim: Variant, n: Vector2i) -> Vector2:
@@ -524,25 +569,20 @@ static func has_edge(sim: Variant, a: Vector2i, b: Vector2i) -> bool:
 	return of(sim).get("edges", {}).has(_ek(a, b))
 
 
-## the nodes a road can go to from n (of the fine lattice): the four straight steps and the diagonals the small
-## squares round n are cut by — as their big square (sqd: true — its corner (0,0) to (1,1), false — (1,0) to (0,1))
+## the nodes a road can go to from n: from a corner the four sides of the squares and the four halves of their
+## diagonals (to the centres); from a centre the four halves to the corners
 static func nbrs(sim: Variant, n: Vector2i) -> Array:
 	var w: Dictionary = sim.world_d
-	var W := int(w.sqw)
-	var H := int(w.sqh)
+	var W := int(w.sqw) * RF
+	var H := int(w.sqh) * RF
+	var dirs: Array = [Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]
+	if n.x % 2 == 0:
+		dirs = dirs + [Vector2i(2, 0), Vector2i(-2, 0), Vector2i(0, 2), Vector2i(0, -2)]
 	var out := []
-	for o in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+	for o in dirs:
 		var m: Vector2i = n + o
-		if m.x >= 0 and m.y >= 0 and m.x <= W * RF and m.y <= H * RF:
+		if m.x >= 0 and m.y >= 0 and m.x <= W and m.y <= H:
 			out.append(m)
-	# [the small square, whether its diagonal is the main one, the far corner]
-	for q in [[n, true, n + Vector2i(1, 1)], [n - Vector2i(1, 1), true, n - Vector2i(1, 1)],
-			[n - Vector2i(1, 0), false, n + Vector2i(-1, 1)], [n - Vector2i(0, 1), false, n + Vector2i(1, -1)]]:
-		var c: Vector2i = q[0]
-		if c.x < 0 or c.y < 0 or c.x >= W * RF or c.y >= H * RF:
-			continue
-		if bool(w.sqd[(c.y / RF) * W + c.x / RF]) == bool(q[1]):
-			out.append(q[2])
 	return out
 
 
@@ -555,24 +595,37 @@ static func step_mine(sim: Variant, a: Vector2i, b: Vector2i) -> bool:
 	var pa := rnode_xz(sim, a)
 	var pb := rnode_xz(sim, b)
 	var m := (pa + pb) / 2.0
-	var nv := (pb - pa).orthogonal().normalized() * SQ / RF * .2
+	var nv := (pb - pa).orthogonal().normalized() * SQ * .08
 	return my_land(sim, m.x + nv.x, m.y + nv.y) or my_land(sim, m.x - nv.x, m.y - nv.y)
 
 
-## the way along the triangles' sides from a to where the player points (b): each step the side that keeps
-## nearest to the straight line from a to b and brings it nearer (a slant becomes the lattice's steps)
+## the way along the triangles' sides from a to where the player points (b): from corner to corner — a square's
+## side or its whole diagonal (through the centre) — each step the one that keeps nearest to the straight line
+## from a to b and brings it nearer; a square's centre only at the ends (a start or a target there)
 static func way_to(sim: Variant, a: Vector2i, b: Vector2i) -> Array:
 	var out := [a]
 	var L := Vector2(b - a)
 	var ll := maxf(L.length(), .001)
 	var c := a
-	for _i in 600:
+	var big := [Vector2i(2, 0), Vector2i(-2, 0), Vector2i(0, 2), Vector2i(0, -2), Vector2i(2, 2), Vector2i(-2, 2), Vector2i(2, -2), Vector2i(-2, -2)]
+	var half := [Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]
+	for _i in 400:
 		if c == b:
 			break
+		var steps: Array = []
+		if c.x % 2 != 0:   # a centre: to a corner
+			steps = half
+		elif (b - c).abs() == Vector2i(1, 1):   # the centre aimed at, next to the corner
+			steps = [b - c]
+		else:
+			steps = big
 		var dc := Vector2(b - c).length()
 		var best: Variant = null
 		var bs := INF
-		for n in nbrs(sim, c):
+		for o in steps:
+			var n: Vector2i = c + o
+			if n.x < 0 or n.y < 0:
+				continue
 			var dn := Vector2(b - n).length()
 			if dn >= dc - .001:
 				continue
@@ -582,6 +635,9 @@ static func way_to(sim: Variant, a: Vector2i, b: Vector2i) -> Array:
 				best = n
 		if best == null:
 			break
+		var st: Vector2i = best - c
+		if st.x != 0 and st.y != 0 and absi(st.x) == 2:   # a whole diagonal: through the centre
+			out.append(c + st / 2)
 		c = best
 		out.append(c)
 	return out
@@ -611,9 +667,9 @@ static func lattice_path(sim: Variant, a: Vector2i, b: Vector2i) -> Array:
 	return out
 
 
-## the wood of so many steps of the fine lattice (a square's side: ROAD_WOOD)
-static func road_cost(sim: Variant, steps: int) -> float:
-	return snappedf(steps * ROAD_WOOD / RF * (1.0 - minf(.8, PolTech.k(Polity.of(sim, int(sim.CO.pol.me)), "road"))), .01)
+## the wood of a road so long (in squares' sides: a side ROAD_WOOD, half a diagonal .71 of it)
+static func road_cost(sim: Variant, length: float) -> float:
+	return snappedf(length * ROAD_WOOD * (1.0 - minf(.8, PolTech.k(Polity.of(sim, int(sim.CO.pol.me)), "road"))), .01)
 
 
 ## what a run would cost and whether it can be laid: [new steps, wood, why not]
@@ -621,6 +677,7 @@ static func run_check(sim: Variant, nodes: Array) -> Array:
 	if nodes.size() < 2:
 		return [0, 0.0, "Наведіть на точку, куди вести дорогу"]
 	var n := 0
+	var ln := 0.0
 	for i in range(1, nodes.size()):
 		if not is_step(sim, nodes[i - 1], nodes[i]):
 			return [0, 0.0, "Дорога йде лише по сторонах трикутників сітки"]
@@ -628,7 +685,8 @@ static func run_check(sim: Variant, nodes: Array) -> Array:
 			return [0, 0.0, "Дорога може йти лише по суші своєї країни"]
 		if not has_edge(sim, nodes[i - 1], nodes[i]):
 			n += 1
-	var c := road_cost(sim, n)
+			ln += Vector2(nodes[i] - nodes[i - 1]).length() / RF
+	var c := road_cost(sim, ln)
 	if n == 0:
 		return [0, 0.0, "Тут дорога вже є"]
 	if float(of(sim).stock.wood) < c:
