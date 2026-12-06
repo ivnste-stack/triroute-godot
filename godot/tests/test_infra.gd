@@ -211,7 +211,7 @@ func test_infra_road_connects() -> String:
 	if InfRoads.is_step(sim, c0 + Vector2i(1, 0), c0 + Vector2i(2, 1)) or InfRoads.nbrs(sim, c0 + Vector2i(1, 0)).size() != 4:
 		return "a diagonal from a side's middle (they would cross)"
 	var st := InfRoads.route(sim, c0, c0 + Vector2i(5, 0), "net")
-	if InfRoads.blocked(sim, I, c0, c0 + Vector2i(1, 0), "net") == "" and st.size() == 6 and st != InfRoads.way(sim, c0, c0 + Vector2i(5, 0)):
+	if st.size() == 6 and st != InfRoads.way(sim, c0, c0 + Vector2i(5, 0)):
 		return "a free straight way found bent: %s" % [st]
 	var old := {"nets": {"road": {PolProd._ek(c0, c0 + Vector2i(2, 0)): 10.0}}, "snets": {}}   # a save from before
 	InfRoads._halve(old)

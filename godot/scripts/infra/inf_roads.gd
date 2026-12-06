@@ -155,21 +155,12 @@ static func has_edge(I: Dictionary, a: Vector2i, b: Vector2i, kind: String = "ro
 	return edges(I, kind).has(k) or sedges(I, kind).has(k)
 
 
-## the network on a side (a side of the lattice carries one network only: no bundles of lines), "" when free
-static func occ(I: Dictionary, a: Vector2i, b: Vector2i) -> String:
-	var k := PolProd._ek(a, b)
-	for kind in ORDER:
-		if edges(I, kind).has(k) or sedges(I, kind).has(k):
-			return kind
-	return ""
-
-
 static var _hub := {}
 static var _hub_k := ""
 
 
-## the nodes of the settlements and of the enterprises out of town: the lines meet there, so the sides that
-## touch one may carry several networks
+## the nodes of the settlements and of the enterprises out of town: the lines meet there (drawn side by side
+## by them, InfLines)
 static func hubs(sim: Variant, I: Dictionary) -> Dictionary:
 	var k := "%d|%d|%d" % [int(sim.seed_value), I.cities.size(), I.ents.size()]
 	if k != _hub_k:
@@ -181,20 +172,6 @@ static func hubs(sim: Variant, I: Dictionary) -> Dictionary:
 			if not e.get("in", false):
 				_hub[ent_node(sim, e)] = true
 	return _hub
-
-
-## another network on a side where it may not share: [] when the kind may go there, else [the other kind]
-static func blocked(sim: Variant, I: Dictionary, a: Vector2i, b: Vector2i, kind: String) -> String:
-	var oc: int = int(_occ(sim, I).get(_ik(a, b), 0)) & ~(1 << ORDER.find(kind))
-	if oc == 0:
-		return ""
-	var H := hubs(sim, I)
-	if H.has(a) or H.has(b):
-		return ""
-	for i in ORDER.size():
-		if oc & (1 << i):
-			return ORDER[i]
-	return ""
 
 
 static func own_edge(I: Dictionary, a: Vector2i, b: Vector2i, kind: String = "road") -> bool:
@@ -283,9 +260,6 @@ static func check(sim: Variant, nodes: Array, kind: String = "road") -> Array:
 		var sc := step_cost(sim, nodes[i - 1], nodes[i], kind)
 		if float(sc[1]) < 0:
 			return [0, 0.0, 0.0, "Морем ідуть лише нафто- й газопроводи (по дну)"]
-		var o := blocked(sim, I, nodes[i - 1], nodes[i], kind)
-		if o != "":
-			return [0, 0.0, 0.0, "Тут уже проходить мережа «%s»: одна сторона сітки — одна мережа (сходяться вони лише біля міст і підприємств)" % KINDS[o][1]]
 		if not has_edge(I, nodes[i - 1], nodes[i], kind):
 			n += 1
 			km += float(sc[0])
@@ -535,15 +509,14 @@ static func needs(e: Dictionary) -> Array:
 
 
 # ====================================================================== the way
-## the cheapest way of a kind from a to b along the lattice: around the sides other networks take, on the land
-## (the pipelines also by sea), the mountains dearer, along its own kind's lines almost free. A* in a box round
+## the cheapest way of a kind from a to b along the lattice: on the land (the pipelines also by sea; the other
+## networks' sides are no hindrance — the lines of several kinds may go along one side), the mountains dearer, along its own kind's lines almost free. A* in a box round
 ## the two ends; the straight way when there is none (check then says why)
 static func route(sim: Variant, a: Vector2i, b: Vector2i, kind: String) -> Array:
 	if a == b:
 		return [a]
 	var I := of(sim)
 	var O := _occ(sim, I)
-	var H := hubs(sim, I)
 	var bit := 1 << ORDER.find(kind)
 	var sea := SEA_OK.has(kind)
 	var w_d: Dictionary = sim.world_d
@@ -573,20 +546,16 @@ static func route(sim: Variant, a: Vector2i, b: Vector2i, kind: String) -> Array
 		shut[u] = true
 		n += 1
 		var gu: float = g[u]
-		var hub_u := H.has(u)
 		for o in (AXDG if (u.x + u.y) % 2 == 0 else AX):
 			var w: Vector2i = u + o
 			if w.x < lo.x or w.y < lo.y or w.x > hi.x or w.y > hi.y or shut.has(w):
 				continue
 			var ik := _ik(u, w)
-			var oc: int = O.get(ik, 0)
 			var gr: Array = _gr(sim, u, w, ik)
 			var c: float
-			if oc & bit:
+			if int(O.get(ik, 0)) & bit:
 				c = float(gr[0]) * .05
 			else:
-				if oc != 0 and not hub_u and not H.has(w):
-					continue
 				var dear: float = gr[1]
 				if dear < 0:
 					if not sea:
@@ -615,7 +584,7 @@ static func _ik(a: Vector2i, b: Vector2i) -> int:
 	return (mini(ia, ib) << 28) | maxi(ia, ib)
 
 
-static var _oc := {}       # a side (_ik) → the networks on it, own or a state's: a mask of ORDER's places
+static var _oc := {}       # a side (_ik) → the networks on it, own or a state's: a mask of ORDER's places (route: along its own kind's lines almost free)
 static var _oc_key := ""
 
 
@@ -693,7 +662,7 @@ static func _sway(sim: Variant, I: Dictionary, a: Vector2i, b: Vector2i, kind: S
 			continue
 		var ok := true
 		for i in range(1, ns.size()):
-			if blocked(sim, I, ns[i - 1], ns[i], kind) != "" or float(step_cost(sim, ns[i - 1], ns[i], kind)[1]) < 0:
+			if float(step_cost(sim, ns[i - 1], ns[i], kind)[1]) < 0:
 				ok = false
 				break
 		if ok:
@@ -737,7 +706,7 @@ static func state_build(sim: Variant) -> void:
 			if PolProd.way_to(sim, a, b).size() > S_MAX + 1:
 				continue
 			var d: float = dev.call(int(ct.cid))
-			for kind in S_LINK:   # each network its own way: no bundles of lines
+			for kind in S_LINK:
 				if R.next() < float(S_LINK[kind][0]) + float(S_LINK[kind][1]) * d:
 					_slay(sim, I, _sway(sim, I, a, b, kind), kind)
 	for e in I.ents:
@@ -766,7 +735,7 @@ static func _slay(sim: Variant, I: Dictionary, ns: Array, kind: String) -> void:
 	for i in range(1, ns.size()):
 		if float(step_cost(sim, ns[i - 1], ns[i], kind)[1]) < 0:
 			return
-	var O := _occ(sim, I)   # kept as it goes: the next line's way goes round this one
+	var O := _occ(sim, I)   # kept as it goes
 	var bit := 1 << ORDER.find(kind)
 	var E := sedges(I, kind)
 	for i in range(1, ns.size()):

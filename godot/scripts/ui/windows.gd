@@ -358,7 +358,12 @@ static func _tr(cells: Array, heads: Array, pad: int, bg: Color = Color.TRANSPAR
 			c.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		else:
 			c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		if hd[2]:
+		if hd.size() > 3 and hd[3]:   # a column centred: [name, width, false, true]
+			if c is Label:
+				c.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			elif c is BoxContainer:
+				c.alignment = BoxContainer.ALIGNMENT_CENTER
+		elif hd[2]:
 			if c is Label:
 				c.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			elif c is BoxContainer:

@@ -19,8 +19,6 @@ var draft_ok := true
 
 
 var _lines: InfLines         # the networks' lines under the marks (on the GPU: shaders/inf_flow.gdshader)
-var _ghost: InfLines         # while a line is laid: the other networks, faint (it goes round them)
-var _gh_key := ""
 var _lk := ""
 var _mk: InfMarks            # the enterprises and the settlements (on the GPU, an atlas)
 
@@ -33,12 +31,6 @@ func _ready() -> void:
 	_lines.show_behind_parent = true
 	_lines.visible = false
 	add_child(_lines)
-	_ghost = InfLines.new()
-	_ghost.show_behind_parent = true
-	_ghost.visible = false
-	_ghost._mf.set_shader_parameter("dim", .38)
-	add_child(_ghost)
-	move_child(_ghost, 0)
 	_mk = InfMarks.new()
 	_mk.show_behind_parent = true
 	add_child(_mk)
@@ -51,7 +43,6 @@ func _on() -> bool:
 func _process(_d: float) -> void:
 	if not _on():
 		_lines.visible = false
-		_ghost.visible = false
 		_mk.visible = false
 		if not hits.is_empty():
 			hits = []
@@ -378,7 +369,6 @@ func _lw() -> float:
 func _net_lines(I: Dictionary) -> void:
 	if camera.dist > 60:
 		_lines.visible = false
-		_ghost.visible = false
 		return
 	var FD := _flow(I)
 	_sides(I)
@@ -389,35 +379,6 @@ func _net_lines(I: Dictionary) -> void:
 		_lines.build(_sides(I), FD, func(n): return PolProd.rnode_xz(sim, n), InfRoads.hubs(sim, I))
 	_lines.visible = _lines._mm.instance_count > 0
 	_lines.set_camera(camera, size, _lw())
-	_ghost_lines(I)
-
-
-## while a line is being laid: the networks of the other kinds (not on this layer) faint and thinner — a side
-## carries one network, so the new line goes round them
-func _ghost_lines(I: Dictionary) -> void:
-	if draft.is_empty():
-		_ghost.visible = false
-		return
-	var key := "%d|%s" % [int(I.get("rver", 0)), MapVis.inf_net]
-	if key != _gh_key:
-		_gh_key = key
-		var by := {}
-		for kind in InfRoads.ORDER:
-			if kind == MapVis.inf_net:
-				continue
-			for own in [false, true]:
-				for k in (InfRoads.edges(I, kind) if own else InfRoads.sedges(I, kind)):
-					if not by.has(k):
-						by[k] = []
-					by[k].append([kind, own])
-		var sd := []
-		for k in by:
-			var v: PackedStringArray = String(k).split(",")
-			sd.append([Vector2i(int(v[0]), int(v[1])), Vector2i(int(v[2]), int(v[3])), by[k]])
-		var sim: Variant = session.sim
-		_ghost.build(sd, {}, func(n): return PolProd.rnode_xz(sim, n), InfRoads.hubs(sim, I))
-	_ghost.visible = _ghost._mm.instance_count > 0
-	_ghost.set_camera(camera, size, _lw() * .7)
 
 
 ## the road being laid

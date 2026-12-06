@@ -1421,7 +1421,7 @@ var _rw_key := ""
 var _rw: Array = []
 
 
-## the way from the end to b: «Інфраструктура» goes round the sides other networks take (InfRoads.route)
+## the way from the end to b: «Інфраструктура» the cheapest (InfRoads.route)
 ## (the pointer moving: searched again at most every RW_MS, the last way shown meanwhile; a click: at once)
 func _r_way(b: Vector2i, now: bool = false) -> Array:
 	if not InfWorld.on(sim):
@@ -1441,13 +1441,8 @@ func _r_way(b: Vector2i, now: bool = false) -> Array:
 		_rw_dt = Time.get_ticks_msec() - t
 		_rw_why = ""
 		var st := InfRoads.way(sim, _road_at, b)
-		if _rw != st:   # bent: say what the straight way meets (the other networks are not on this layer)
-			var I := InfWorld.of(sim)
+		if _rw != st:   # bent: say why when the straight way meets the sea
 			for i in range(1, st.size()):
-				var o := InfRoads.blocked(sim, I, st[i - 1], st[i], road_kind)
-				if o != "":
-					_rw_why = "в обхід мережі «%s»: одна сторона сітки — одна мережа" % InfRoads.KINDS[o][1]
-					break
 				if float(InfRoads.step_cost(sim, st[i - 1], st[i], road_kind)[1]) < 0:
 					_rw_why = "в обхід моря"
 					break

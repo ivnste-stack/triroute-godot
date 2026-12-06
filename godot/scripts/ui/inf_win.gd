@@ -388,7 +388,7 @@ func ents(body: VBoxContainer) -> void:
 			Ui.num(_pct(float(e.f)), 13, _q_col(float(e.f))), stc])
 		go.append(func(): w._do({"inf_ent": eid}))
 	body.add_child(W._sect("Підприємства · %s" % Ui.grp(list.size())))
-	var tb := _tb([["Підприємство", 0, false], ["Випуск/добу", 92, true], ["Завант.", 54, true], ["Стан", 128, false]], rows,
+	var tb := _tb([["Підприємство", 0, false], ["Випуск/добу", 92, true], ["Завант.", 54, true], ["Стан", 128, false, true]], rows,
 		"Усі підприємства цього класу працюють на повну.")
 	_link_rows(tb, go)
 	body.add_child(tb)
@@ -513,7 +513,7 @@ func city(body: VBoxContainer) -> void:
 			var stc := _st_tip(e)
 			rows.append([nm, Ui.num(_pct(float(e.f)), 13, _q_col(float(e.f))), stc])
 			go.append(func(): w._do({"inf_ent": eid}))
-		var tb := _tb([["Підприємство", 0, false], ["Завант.", 56, true], ["Стан", 128, false]], rows)
+		var tb := _tb([["Підприємство", 0, false], ["Завант.", 56, true], ["Стан", 128, false, true]], rows)
 		_link_rows(tb, go)
 		body.add_child(tb)
 
