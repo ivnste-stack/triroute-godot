@@ -98,6 +98,16 @@ static func dist_km(ax: float, az: float, bx: float, bz: float) -> float:
 	return Vector2(ax - bx, az - bz).length() * KM_U
 
 
+## the corporation's name: a company that builds networks, not one that delivers parcels
+const CORP_A := ["Меридіан", "Вектор", "Борей", "Азимут", "Горизонт", "Атлант", "Полюс", "Обрій", "Альтаїр", "Магістраль", "Кремінь", "Граніт", "Арка", "Вісь"]
+const CORP_B := [" Інфраструктура", " Мережі", " Інфрабуд", " Комунікації", " Енерготранс", " Інжиніринг", " Холдинг"]
+
+
+static func corp_name(sim: Variant) -> String:
+	var R := Mulberry.new((sim.seed_value * 7919 + 0x2b) & 0xFFFFFFFF)
+	return CORP_A[int(R.next() * CORP_A.size())] + CORP_B[int(R.next() * CORP_B.size())]
+
+
 # ====================================================================== a new world
 static func init(sim: Variant) -> void:
 	var R := Mulberry.new((sim.seed_value * 9173 + 0x1f) & 0xFFFFFFFF)

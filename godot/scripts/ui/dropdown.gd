@@ -101,7 +101,7 @@ func _open() -> void:
 	var catcher := Control.new()
 	catcher.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	catcher.mouse_filter = Control.MOUSE_FILTER_STOP
-	catcher.gui_input.connect(func(e): if e is InputEventMouseButton and e.pressed: close())
+	catcher.gui_input.connect(func(e): if e is InputEventMouseButton and e.pressed and e.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE]: close())   # the wheel scrolls, it does not close
 	layer.add_child(catcher)
 	_list = catcher
 	var g := Ui.glass(Ui.GLASS_HI, Ui.LINE_HI)
@@ -113,14 +113,23 @@ func _open() -> void:
 		a = a.get_parent()
 	g.mouse_filter = Control.MOUSE_FILTER_STOP
 	var v := Ui.vbox(0)
-	g.add_child(Ui.margin(v, 4))
 	for x in options:
 		v.add_child(_item(x))
+	var full := v.get_combined_minimum_size().y + 8
+	if full > 340:   # a long list scrolls inside itself
+		var sc := SmoothScroll.new()
+		sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		sc.custom_minimum_size.y = 332
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sc.add_child(v)
+		g.add_child(Ui.margin(sc, 4))
+	else:
+		g.add_child(Ui.margin(v, 4))
 	catcher.add_child(g)
 	var w := maxf(r.size.x, 200)
 	g.custom_minimum_size.x = w
 	g.reset_size()
-	var hgt := minf(300, g.get_combined_minimum_size().y)
+	var hgt := g.get_combined_minimum_size().y
 	var top := r.end.y + 4
 	if top + hgt > layer.size.y - 10:
 		top = r.position.y - hgt - 4

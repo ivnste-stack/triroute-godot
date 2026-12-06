@@ -2168,7 +2168,7 @@ func _toggle_window(id: String) -> void:
 	# the windows of the left rail: one width («Інфраструктура»: narrower, and what they show never widens them)
 	var inf := session != null and InfWorld.on(session.sim)
 	win.scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER if inf else ScrollContainer.SCROLL_MODE_DISABLED
-	win.size = Vector2(minf(570.0 if inf else 760.0, vs.x - 460), vs.y - 170)
+	win.size = Vector2(minf(660.0 if inf else 760.0, vs.x - 460), vs.y - 170)
 	win.custom_minimum_size = win.size
 	win.visible = true
 	_win_tick(true)

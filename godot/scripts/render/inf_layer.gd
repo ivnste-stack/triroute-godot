@@ -220,7 +220,8 @@ func _marks(I: Dictionary) -> void:
 	# the settlements over the enterprises: the bigger the settlement, the bigger its diamond; the big towns are
 	# seen from afar, the small ones closer, the villages close up (the diamond goes with its name)
 	var lbs := []
-	for ct in I.cities:
+	var towns: Array = I.cities if MapVis.vis("inf_city") else []   # the legend hides the settlements
+	for ct in towns:
 		var lv: int = int(ct.lvl)
 		var p := Vector2(ct.x, ct.z)
 		var ch: float = SIZE[lv]

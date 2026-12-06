@@ -630,8 +630,8 @@ func _build_bar() -> void:
 	# «Інфраструктура»: one network at a time, each its own layer (laying one switches to it)
 	var mi := PanelContainer.new()
 	mi.add_theme_stylebox_override("panel", _cell_box(true, Vector4(16, 7, 16, 7)))
-	mi.tooltip_text = "Шар мапи\nПолітична — держави, міста й підприємства без мереж. Природні ресурси — ліси, кам'яні породи й родючі ґрунти. Кожна мережа — окремий шар: світло біжить нею від виробників до споживачів. Коли прокладаєте мережу, її шар вмикається сам."
-	var io := [["pol", "Політична", "mapIc"], ["res", "Природні ресурси", "tree"]]
+	mi.tooltip_text = "Шар мапи\nПолітична — держави, міста й підприємства без мереж. Кожна мережа — окремий шар: світло біжить нею від виробників до споживачів. Коли прокладаєте мережу, її шар вмикається сам."
+	var io := [["pol", "Політична", "mapIc"]]
 	for k in InfRoads.ORDER:
 		io.append(["net:" + k, InfRoads.KINDS[k][1], InfRoads.KINDS[k][4]])
 	_inf_dd = Dropdown.make(io, "pol", func(v): _inf_layer(String(v)), 30)

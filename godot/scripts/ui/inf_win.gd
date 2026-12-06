@@ -228,7 +228,13 @@ func _ctr_card(x: Dictionary, mine: bool) -> Control:
 	var K: Array = InfCtr.KIND[x.k]
 	var v := Ui.vbox(6)
 	var top := Ui.hbox(10, [Ui.icon(K[1], 20, Ui.ACCENT)])
-	var tt := Ui.vbox(2, [W._b(x.t, 14), Ui.hbox(7, [Flags.rect(sim.states[int(x.cid)], 18, 12), Ui.label("%s · %s" % [K[2], x.who], 11, Ui.MUTED)])])
+	var title := W._b(x.t, 14)
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART   # a long one wraps: the card keeps the window's width
+	var who := Ui.label("%s · %s" % [K[2], x.who], 11, Ui.MUTED)
+	who.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	who.clip_text = true
+	who.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	var tt := Ui.vbox(2, [title, Ui.hbox(7, [Flags.rect(sim.states[int(x.cid)], 18, 12), who])])
 	tt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(tt)
 	top.add_child(Ui.vbox(0, [Ui.num(_usd(float(x.rew)), 15, Ui.GOOD), Ui.label("винагорода", 10, Ui.MUTED)]))
@@ -247,8 +253,10 @@ func _ctr_card(x: Dictionary, mine: bool) -> Control:
 		info.append("пропозиція діє ще %d дн." % maxi(0, int(x.exp) - int(I.day)))
 	if x.has("est"):
 		info.append("будівництво ≈ %s" % _usd(float(x.est)))
-	var row := Ui.hbox(8, [Ui.label(" · ".join(info), 11, Ui.FG2)])
-	row.get_child(0).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var il := InfCard._wrap(" · ".join(info), 11)
+	il.custom_minimum_size.x = 0
+	il.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var row := Ui.hbox(8, [il])
 	var xid: int = int(x.id)
 	if x.has("ent"):
 		var eid: int = int(x.ent)

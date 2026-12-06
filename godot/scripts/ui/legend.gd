@@ -218,13 +218,14 @@ func _mark(n: Control, k: Dictionary) -> void:
 			n.draw_rect(r, Color(GameData.FUEL_BRANDS[0].c))
 			Icons.draw(n, "fuel", r.position.x + 1.5, c.y, 8, Color("#071420"), 2.2)
 		"infq":   # «Інфраструктура»: an enterprise's square — the map's label plate, the icon in its state's colour
-			var r := Rect2(c - Vector2(6.5, 6.5), Vector2(13, 13))
+			var o := c.round()   # on whole pixels: the plate and its icon sharp, the icon in its middle
+			var r := Rect2(o - Vector2(7, 7), Vector2(14, 14))
 			n.draw_rect(r, Color(8 / 255.0, 18 / 255.0, 28 / 255.0, .86))
 			n.draw_rect(r.grow(-.5), Color(160 / 255.0, 180 / 255.0, 198 / 255.0, .28), false, 1.0)
 			if k.has("i"):
-				n.draw_texture_rect(Icons.tex(k.i, col, 10, 1.8), Rect2(c - Vector2(5, 5), Vector2(10, 10)), false)
+				n.draw_texture_rect(Icons.tex(k.i, col, 10, 1.8), Rect2(o - Vector2(5, 5), Vector2(10, 10)), false)
 			else:
-				n.draw_rect(Rect2(c - Vector2(3, 3), Vector2(6, 6)), col)
+				n.draw_rect(Rect2(o - Vector2(3, 3), Vector2(6, 6)), col)
 		"inf":   # «Інфраструктура»: a settlement — the town diamond in its state's colour
 			var pts := PackedVector2Array([c + Vector2(0, -5.5), c + Vector2(5.5, 0), c + Vector2(0, 5.5), c + Vector2(-5.5, 0)])
 			n.draw_colored_polygon(pts, col)
@@ -273,7 +274,7 @@ func _entries() -> Array:
 		"pol", "net":
 			out.append([{"t": "line", "c": Color("#0b1520"), "h": 2.0, "b": Color(1, 1, 1, .25)}, "Кордони держав"])
 			if InfWorld.on(sim):   # «Інфраструктура»: the settlements, the enterprises out of town by class, the states
-				out.append([{"t": "inf", "c": Color(InfData.STATE.ok[1])}, "Місто чи село"])
+				out.append([{"t": "inf", "c": Color(InfData.STATE.ok[1])}, "Міста й села"])
 				var nk := MapVis.inf_net
 				if nk != "":   # the network of the layer (the player's and the states' alike)
 					var cs := Color(InfRoads.KINDS[nk][3]).lerp(Color(.42, .46, .5), .2) * .92
@@ -285,9 +286,8 @@ func _entries() -> Array:
 				for i in InfData.CLS.size():
 					if have.has(i):
 						out.append([{"t": "infq", "i": InfData.CLS[i][2], "c": Color("#aab4be")}, InfData.CLS[i][0]])
-				for k in InfData.STATE:
-					out.append([{"t": "infq", "c": Color(InfData.STATE[k][1])}, "Колір: %s" % InfData.STATE[k][0].to_lower()])
-				out.append(["note", "Заводи готових товарів стоять у містах — вони в картці міста. Сіре — підприємство, до якого ще не веде потрібна йому мережа: воно не працює. Мережі — кожна окремим шаром мапи (угорі «Шар мапи»; коли прокладаєте мережу, її шар вмикається сам): ваші й державні лінії однакові (чия ділянка — у картці міста чи підприємства); світло біжить від тих, хто виробляє, до тих, хто споживає. Золоте коло — мета вашого контракту"])
+				for k in InfData.STATE:   # the states' colours: a plain swatch
+					out.append([_sq(Color(InfData.STATE[k][1]), Color.TRANSPARENT, Vector2(9, 9), 0.0), InfData.STATE[k][0]])
 			elif sim.CO.has("pol"):   # «Держава»: the player's own towns and roads, the deposits
 				out.append([_sq(Color("#5cc8f2"), Color("#071420"), Vector2(8, 8), 1.5), "Ваші міста"])
 				out.append([{"t": "line", "c": Color("#f4b453"), "h": 3.0, "b": Color(6 / 255.0, 12 / 255.0, 18 / 255.0, .6)}, "Ваші дороги"])

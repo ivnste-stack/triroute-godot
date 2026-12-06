@@ -54,6 +54,7 @@ func choose_hq(pid: int, auto_decisions: bool = true) -> void:
 		sim.road_rules = false
 		Polity.init(sim)
 		InfWorld.init(sim)
+		sim.CO.name = InfWorld.corp_name(sim)
 		sim.CO.cash = INF_CASH[clampi(sim.diff, 0, 2)]   # the corporation's capital for its first networks
 	elif pol:   # «Держава»: plain roads (no tolls, bans or closures), the states' economy
 		sim.road_rules = false
