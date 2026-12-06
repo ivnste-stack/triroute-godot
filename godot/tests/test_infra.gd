@@ -204,6 +204,19 @@ func test_infra_road_connects() -> String:
 			InfRoads.act_unstep(sim, pw[i - 1], pw[i], 0.0, "road")
 	if e.st != "off":
 		return "the enterprise works with its road taken up"
+	# the lattice in half-squares: half a side from a corner, across from a side's middle; no diagonal from there
+	var c0 := Vector2i(10, 10)
+	if not InfRoads.is_step(sim, c0, c0 + Vector2i(1, 0)) or not InfRoads.is_step(sim, c0 + Vector2i(1, 0), c0 + Vector2i(1, 1)):
+		return "no half a side on the lattice"
+	if InfRoads.is_step(sim, c0 + Vector2i(1, 0), c0 + Vector2i(2, 1)) or InfRoads.nbrs(sim, c0 + Vector2i(1, 0)).size() != 4:
+		return "a diagonal from a side's middle (they would cross)"
+	var st := InfRoads.route(sim, c0, c0 + Vector2i(5, 0), "net")
+	if InfRoads.blocked(sim, I, c0, c0 + Vector2i(1, 0), "net") == "" and st.size() == 6 and st != InfRoads.way(sim, c0, c0 + Vector2i(5, 0)):
+		return "a free straight way found bent: %s" % [st]
+	var old := {"nets": {"road": {PolProd._ek(c0, c0 + Vector2i(2, 0)): 10.0}}, "snets": {}}   # a save from before
+	InfRoads._halve(old)
+	if old.nets.road.size() != 2 or not old.nets.road.has(PolProd._ek(c0, c0 + Vector2i(1, 0))):
+		return "an old whole side not split in halves: %s" % [old.nets.road]
 	print("       a road of %d km for %s: %s → %s works; a power line to %s" % [roundi(float(ck[1])), Ui.usd(float(ck[2])), ct.name, InfData.FAC[e.k].n, InfData.FAC[pp.k].n if pp != null else "—"])
 	return ""
 

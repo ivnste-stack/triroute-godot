@@ -1422,21 +1422,59 @@ var _rw: Array = []
 
 
 ## the way from the end to b: «Інфраструктура» goes round the sides other networks take (InfRoads.route)
-func _r_way(b: Vector2i) -> Array:
+## (the pointer moving: searched again at most every RW_MS, the last way shown meanwhile; a click: at once)
+func _r_way(b: Vector2i, now: bool = false) -> Array:
 	if not InfWorld.on(sim):
 		return PolProd.way_to(sim, _road_at, b)
 	var key := "%s|%s|%s|%d" % [_road_at, b, road_kind, int(InfWorld.of(sim).get("rver", 0))]
 	if key != _rw_key:
+		var t := Time.get_ticks_msec()
+		if b != _rw_want:
+			_rw_want = b
+			_rw_since = t
+		# a long way (its search slow): once the pointer rests on its node
+		if not now and _rw.size() > 1 and _rw[0] == _road_at and (t - _rw_t < RW_MS or (_rw_dt > 8 and t - _rw_since < 110)):
+			return _rw
+		_rw_t = t
 		_rw_key = key
 		_rw = InfRoads.route(sim, _road_at, b, road_kind)
+		_rw_dt = Time.get_ticks_msec() - t
+		_rw_why = ""
+		var st := InfRoads.way(sim, _road_at, b)
+		if _rw != st:   # bent: say what the straight way meets (the other networks are not on this layer)
+			var I := InfWorld.of(sim)
+			for i in range(1, st.size()):
+				var o := InfRoads.blocked(sim, I, st[i - 1], st[i], road_kind)
+				if o != "":
+					_rw_why = "в обхід мережі «%s»: одна сторона сітки — одна мережа" % InfRoads.KINDS[o][1]
+					break
+				if float(InfRoads.step_cost(sim, st[i - 1], st[i], road_kind)[1]) < 0:
+					_rw_why = "в обхід моря"
+					break
 	return _rw
 
 
-## [new steps, why not] of a run of nodes
+var _rw_why := ""   # why the way under the pointer is not straight
+var _rw_t := 0      # when it was searched (ms)
+var _rw_dt := 0     # how long that took (ms)
+var _rw_want := Vector2i(-1, -1)   # the node the pointer is on, since when
+var _rw_since := 0
+const RW_MS := 80
+
+
+var _rc_key := ""
+var _rc: Array = []
+
+
+## [new steps, why not] of a run of nodes («Інфраструктура»: once for a way, not every frame)
 func _r_check(ns: Array) -> Array:
 	if InfWorld.on(sim):
-		var ck := InfRoads.check(sim, ns, road_kind)
-		return [ck[0], ck[3], ck[1], ck[2]]
+		var key := "%s|%d|%d|%s|%d" % [_rw_key, ns.size(), int(InfWorld.of(sim).get("rver", 0)), road_kind, int(float(sim.CO.cash))]
+		if key != _rc_key or ns != _rw:
+			_rc_key = key
+			var ck := InfRoads.check(sim, ns, road_kind)
+			_rc = [ck[0], ck[3], ck[1], ck[2]]
+		return _rc
 	var c := PolProd.run_check(sim, ns)
 	return [c[0], c[2]]
 
@@ -1575,7 +1613,7 @@ func _road_show(q: Variant) -> void:
 	if road_del:
 		_del_show(q)
 		return
-	var b := PolProd.rnode_round(q)
+	var b := InfRoads.rnode_round(q) if InfWorld.on(sim) else PolProd.rnode_round(q)
 	if b == _road_at:
 		_rl().draft_hover = []
 		return
@@ -1589,6 +1627,8 @@ func _road_show(q: Variant) -> void:
 			hc = "цей відрізок: %d км, %s" % [roundi(float(ck[2])), Ui.usd(float(ck[3]))]
 			if ck[1] != "":
 				hc += " — " + String(ck[1])
+			elif _rw_why != "":
+				hc += " — " + _rw_why
 		elif ns.size() > 1 and ck[1] != "" and ck[1] != "Тут вона вже є":
 			hc = String(ck[1])
 		if hc != _road_hc:
@@ -1600,7 +1640,7 @@ func _road_show(q: Variant) -> void:
 func road_to(b: Vector2i) -> bool:
 	if b == _road_at:
 		return false
-	var ns := _r_way(b)
+	var ns := _r_way(b, true)
 	if ns.size() < 2:
 		return false
 	var new_e := []
@@ -1690,7 +1730,7 @@ func _road_press(mp: Vector2, shift: bool = false) -> void:
 			_road_hc = ""
 			_road_note()
 		return
-	var b := PolProd.rnode_round(q)
+	var b := InfRoads.rnode_round(q) if InfWorld.on(sim) else PolProd.rnode_round(q)
 	if shift:
 		if _road_can_start(b):
 			_road_at = b

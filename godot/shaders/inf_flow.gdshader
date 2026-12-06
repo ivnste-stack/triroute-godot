@@ -22,6 +22,7 @@ uniform float t = 0.0;           // seconds of the game running (stands on the p
 uniform bool globe = false;
 uniform vec3 g_k = vec3(.19, .19, 5.3);
 uniform vec3 cam_pos;
+uniform float dim = 1.0;          // < 1: the other networks shown faint while a line is being laid
 
 varying vec2 v_p;        // (px along the side from a, px across from its axis)
 varying float v_len;     // the side's length, px
@@ -100,6 +101,6 @@ void fragment() {
 			float cc = 1.0 - clamp(d / hw, 0.0, 1.0);   // 1 on the axis, 0 at the edge: the light stays inside
 			rgb = mix(rgb, vec3(1.0), p * v_k * (0.45 + 0.5 * cc));
 		}
-		COLOR = vec4(rgb, a);
+		COLOR = vec4(rgb, a * dim);
 	}
 }

@@ -1,8 +1,8 @@
 class_name InfRoads
 extends RefCounted
 ## «Інфраструктура»: the player's networks — the roads, the power lines, the water mains, the gas and the oil
-## pipelines, the fibre. Each goes on the lattice of the map (PolProd's roads' lattice: the triangles' sides, and
-## their halves to a square's centre), over any land of any state, paid from the corporation's cash by the
+## pipelines, the fibre. Each goes on the lattice of the map in half-squares (nbrs: half a side of a square,
+## across it to the centre or half its diagonal), over any land of any state, paid from the corporation's cash by the
 ## kilometre (the mountains dearer). A settlement or an enterprise out of town stands on a node of the lattice;
 ## what one network joins trades in it what that network carries (InfSim.NET_OF): the settlements share it, an
 ## enterprise sells and buys there. An enterprise whose main good no network of its kind takes away is off.
@@ -27,6 +27,8 @@ static func of(sim: Variant) -> Dictionary:
 
 ## the edges of a kind: {PolProd._ek(a, b): true}
 static func edges(I: Dictionary, kind: String = "road") -> Dictionary:
+	if not I.has("lat2"):
+		_halve(I)
 	if not I.has("nets"):
 		I.nets = {}
 		if I.has("roads"):   # the saves from before the other networks
@@ -45,6 +47,89 @@ static func node_at(sim: Variant, x: float, z: float) -> Vector2i:
 	return PolProd.rnode_at(sim, x, z)
 
 
+## the lattice of «Інфраструктура», in half-squares: every point — the squares' corners, the middles of their
+## sides and their centres. A line goes half a side at a time along the squares' sides and across them (a side's
+## middle to the centre), and half a diagonal (a corner to the centre): so it can stop or turn half way along a
+## side as along a diagonal. The diagonals only from the corners and the centres (x + y even): they never cross
+const AX := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+const DG := [Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]
+
+
+static func nbrs(sim: Variant, n: Vector2i) -> Array:
+	var w: Dictionary = sim.world_d
+	var W := int(w.sqw) * PolProd.RF
+	var H := int(w.sqh) * PolProd.RF
+	var out := []
+	for o in (AX + DG if (n.x + n.y) % 2 == 0 else AX):
+		var m: Vector2i = n + o
+		if m.x >= 0 and m.y >= 0 and m.x <= W and m.y <= H:
+			out.append(m)
+	return out
+
+
+static func is_step(sim: Variant, a: Vector2i, b: Vector2i) -> bool:
+	var d := (b - a).abs()
+	if d.x > 1 or d.y > 1 or d == Vector2i.ZERO or (d.x == 1 and d.y == 1 and (a.x + a.y) % 2 != 0):
+		return false
+	var w: Dictionary = sim.world_d
+	return b.x >= 0 and b.y >= 0 and b.x <= int(w.sqw) * PolProd.RF and b.y <= int(w.sqh) * PolProd.RF
+
+
+## the node nearest a point of the lattice
+static func rnode_round(q: Vector2) -> Vector2i:
+	return Vector2i(roundi(q.x), roundi(q.y))
+
+
+## the straight way from a to b along the lattice: each step the one that brings it nearer and keeps nearest
+## to the line from a to b
+static func way(sim: Variant, a: Vector2i, b: Vector2i) -> Array:
+	var out := [a]
+	var L := Vector2(b - a)
+	var ll := maxf(L.length(), .001)
+	var c := a
+	for _i in 4000:
+		if c == b:
+			break
+		var dc := Vector2(b - c).length()
+		var best: Variant = null
+		var bs := INF
+		for n in nbrs(sim, c):
+			var dn := Vector2(b - n).length()
+			if dn >= dc - .001:
+				continue
+			var sc: float = absf(L.cross(Vector2(n - a))) / ll + dn * .01
+			if sc < bs:
+				bs = sc
+				best = n
+		if best == null:
+			break
+		c = best
+		out.append(c)
+	return out
+
+
+## the saves from before the half-square lattice: a whole side of a square becomes its two halves
+static func _halve(I: Dictionary) -> void:
+	if I.get("lat2", false):
+		return
+	I.lat2 = true
+	for g in ["nets", "snets"]:
+		for kind in I.get(g, {}):
+			var E: Dictionary = I[g][kind]
+			for k in E.keys():
+				var v: PackedStringArray = String(k).split(",")
+				var a := Vector2i(int(v[0]), int(v[1]))
+				var b := Vector2i(int(v[2]), int(v[3]))
+				var d := b - a
+				if d.abs() != Vector2i(2, 0) and d.abs() != Vector2i(0, 2):
+					continue
+				var x: Variant = E[k]
+				E.erase(k)
+				var m := a + d / 2
+				E[PolProd._ek(a, m)] = float(x) / 2.0 if (x is float or x is int) else x
+				E[PolProd._ek(m, b)] = float(x) / 2.0 if (x is float or x is int) else x
+
+
 static func city_node(sim: Variant, ct: Dictionary) -> Vector2i:
 	return node_at(sim, float(ct.x), float(ct.z))
 
@@ -55,6 +140,8 @@ static func ent_node(sim: Variant, e: Dictionary) -> Vector2i:
 
 ## the states' own old networks of a kind (built with the world; the player neither pays for them nor takes them up)
 static func sedges(I: Dictionary, kind: String = "road") -> Dictionary:
+	if not I.has("lat2"):
+		_halve(I)
 	if not I.has("snets"):
 		I.snets = {}
 	if not I.snets.has(kind):
@@ -98,16 +185,16 @@ static func hubs(sim: Variant, I: Dictionary) -> Dictionary:
 
 ## another network on a side where it may not share: [] when the kind may go there, else [the other kind]
 static func blocked(sim: Variant, I: Dictionary, a: Vector2i, b: Vector2i, kind: String) -> String:
-	var o := ""
-	var k := PolProd._ek(a, b)
-	for x in ORDER:
-		if x != kind and (edges(I, x).has(k) or sedges(I, x).has(k)):
-			o = x
-			break
-	if o == "":
+	var oc: int = int(_occ(sim, I).get(_ik(a, b), 0)) & ~(1 << ORDER.find(kind))
+	if oc == 0:
 		return ""
 	var H := hubs(sim, I)
-	return "" if H.has(a) or H.has(b) else o
+	if H.has(a) or H.has(b):
+		return ""
+	for i in ORDER.size():
+		if oc & (1 << i):
+			return ORDER[i]
+	return ""
 
 
 static func own_edge(I: Dictionary, a: Vector2i, b: Vector2i, kind: String = "road") -> bool:
@@ -115,7 +202,7 @@ static func own_edge(I: Dictionary, a: Vector2i, b: Vector2i, kind: String = "ro
 
 
 static func on_net(I: Dictionary, sim: Variant, n: Vector2i, kind: String = "road") -> bool:
-	for o in PolProd.nbrs(sim, n):
+	for o in nbrs(sim, n):
 		if has_edge(I, n, o, kind):
 			return true
 	return false
@@ -153,17 +240,21 @@ static var _sc_w := -1
 
 
 static func step_cost(sim: Variant, a: Vector2i, b: Vector2i, kind: String = "road") -> Array:
-	if _sc_w != int(sim.seed_value) or _sc.size() > 400000:
-		_sc = {}
-		_sc_w = int(sim.seed_value)
-	var k := PolProd._ek(a, b)
-	var g: Variant = _sc.get(k)
-	if g == null:
-		g = _ground(sim, a, b)
-		_sc[k] = g
+	var g := _gr(sim, a, b, _ik(a, b))
 	if float(g[1]) < 0:   # the sea: only the pipelines, on the bottom, dearer
 		return [g[0], float(g[0]) * float(KINDS[kind][2]) * SEA] if SEA_OK.has(kind) else [0.0, -1.0]
 	return [g[0], float(g[0]) * float(KINDS[kind][2]) * float(g[1])]
+
+
+static func _gr(sim: Variant, a: Vector2i, b: Vector2i, ik: int) -> Array:
+	if _sc_w != int(sim.seed_value) or _sc.size() > 600000:
+		_sc = {}
+		_sc_w = int(sim.seed_value)
+	var g: Variant = _sc.get(ik)
+	if g == null:
+		g = _ground(sim, a, b)
+		_sc[ik] = g
+	return g
 
 
 ## a side's km and the dearness of its ground (1 the plain … MOUNT the mountains; -1 the sea)
@@ -187,7 +278,7 @@ static func check(sim: Variant, nodes: Array, kind: String = "road") -> Array:
 	var km := 0.0
 	var cost := 0.0
 	for i in range(1, nodes.size()):
-		if not PolProd.is_step(sim, nodes[i - 1], nodes[i]):
+		if not is_step(sim, nodes[i - 1], nodes[i]):
 			return [0, 0.0, 0.0, "Лінія йде лише по сторонах трикутників сітки"]
 		var sc := step_cost(sim, nodes[i - 1], nodes[i], kind)
 		if float(sc[1]) < 0:
@@ -242,14 +333,14 @@ const SALVAGE := .25   # what a line taken down gives back of what it cost (the 
 static func own_near(sim: Variant, I: Dictionary, q: Vector2, kind: String, r: float = 1.2) -> Array:
 	var E := edges(I, kind)
 	var SE := sedges(I, kind)
-	var c := PolProd.rnode_round(q)
+	var c := rnode_round(q)
 	var best: Array = []
 	var bd := r
 	var seen := {}
 	for dx in range(-2, 3):
 		for dy in range(-2, 3):
 			var a := c + Vector2i(dx, dy)
-			for b in PolProd.nbrs(sim, a):
+			for b in nbrs(sim, a):
 				var k := PolProd._ek(a, b)
 				if seen.has(k) or not (E.has(k) or SE.has(k)):
 					continue
@@ -268,7 +359,7 @@ static func stretch(sim: Variant, I: Dictionary, a: Vector2i, b: Vector2i, kind:
 	var SE := sedges(I, kind)
 	var H := hubs(sim, I)
 	var own_nb := func(n: Vector2i) -> Array:
-		return PolProd.nbrs(sim, n).filter(func(o): var k := PolProd._ek(n, o); return E.has(k) or SE.has(k))
+		return nbrs(sim, n).filter(func(o): var k := PolProd._ek(n, o); return E.has(k) or SE.has(k))
 	var out: Array = [a, b]
 	for dir in 2:
 		var prev: Vector2i = out[1] if dir == 0 else out[out.size() - 2]
@@ -451,16 +542,25 @@ static func route(sim: Variant, a: Vector2i, b: Vector2i, kind: String) -> Array
 	if a == b:
 		return [a]
 	var I := of(sim)
-	var M := 12
-	var lo := Vector2i(mini(a.x, b.x) - M, mini(a.y, b.y) - M)
-	var hi := Vector2i(maxi(a.x, b.x) + M, maxi(a.y, b.y) + M)
+	var O := _occ(sim, I)
+	var H := hubs(sim, I)
+	var bit := 1 << ORDER.find(kind)
+	var sea := SEA_OK.has(kind)
+	var w_d: Dictionary = sim.world_d
+	var M := 16
+	var lo := Vector2i(maxi(0, mini(a.x, b.x) - M), maxi(0, mini(a.y, b.y) - M))
+	var hi := Vector2i(mini(int(w_d.sqw) * PolProd.RF, maxi(a.x, b.x) + M), mini(int(w_d.sqh) * PolProd.RF, maxi(a.y, b.y) + M))
 	var unit: float = PolProd.SQ / PolProd.RF * InfWorld.KM_U
+	var L := Vector2(b - a)
+	var ll := maxf(L.length(), .001)
+	var lean := unit * .02 / ll   # of the ways as dear, the one nearest the straight line from a to b
 	var g := {a: 0.0}
 	var came := {}
-	var hp := [[Vector2(b - a).length() * unit, a]]   # a binary heap of [f, node]
+	var d0 := (b - a).abs()
+	var hp := [[(maxi(d0.x, d0.y) + (R2 - 1.0) * mini(d0.x, d0.y)) * unit, a]]   # a binary heap of [f, node]
 	var shut := {}
 	var n := 0
-	while hp.size() and n < 20000:
+	while hp.size() and n < 60000:
 		var top: Array = _pop(hp)
 		var u: Vector2i = top[1]
 		if shut.has(u):
@@ -472,25 +572,69 @@ static func route(sim: Variant, a: Vector2i, b: Vector2i, kind: String) -> Array
 			return out
 		shut[u] = true
 		n += 1
-		for w in PolProd.nbrs(sim, u):
+		var gu: float = g[u]
+		var hub_u := H.has(u)
+		for o in (AXDG if (u.x + u.y) % 2 == 0 else AX):
+			var w: Vector2i = u + o
 			if w.x < lo.x or w.y < lo.y or w.x > hi.x or w.y > hi.y or shut.has(w):
 				continue
+			var ik := _ik(u, w)
+			var oc: int = O.get(ik, 0)
+			var gr: Array = _gr(sim, u, w, ik)
 			var c: float
-			if has_edge(I, u, w, kind):
-				c = float(step_cost(sim, u, w, kind)[0]) * .05
-			elif blocked(sim, I, u, w, kind) != "":
-				continue
+			if oc & bit:
+				c = float(gr[0]) * .05
 			else:
-				var sc := step_cost(sim, u, w, kind)
-				if float(sc[1]) < 0:
+				if oc != 0 and not hub_u and not H.has(w):
 					continue
-				c = float(sc[1]) / float(KINDS[kind][2])
-			var ng: float = float(g[u]) + c
+				var dear: float = gr[1]
+				if dear < 0:
+					if not sea:
+						continue
+					dear = SEA
+				c = float(gr[0]) * dear
+			c += lean * absf(L.cross(Vector2(w - a)))
+			var ng: float = gu + c
 			if ng < float(g.get(w, INF)):
 				g[w] = ng
 				came[w] = u
-				_push(hp, [ng + Vector2(b - w).length() * unit, w])
-	return PolProd.way_to(sim, a, b)
+				var dd := (b - w).abs()
+				_push(hp, [ng + (maxi(dd.x, dd.y) + (R2 - 1.0) * mini(dd.x, dd.y)) * unit * HW, w])
+	return way(sim, a, b)
+
+
+const R2 := 1.4142135623730951
+static var HW := 1.05   # the heuristic's weight: a little over 1 — the way found twice as fast, hardly ever dearer
+const AXDG := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]
+
+
+## a side as a number (the ways' search goes faster with these than with PolProd._ek's text)
+static func _ik(a: Vector2i, b: Vector2i) -> int:
+	var ia := (a.x << 14) | a.y
+	var ib := (b.x << 14) | b.y
+	return (mini(ia, ib) << 28) | maxi(ia, ib)
+
+
+static var _oc := {}       # a side (_ik) → the networks on it, own or a state's: a mask of ORDER's places
+static var _oc_key := ""
+
+
+static func _occ(sim: Variant, I: Dictionary) -> Dictionary:
+	var cnt := 0
+	for kind in ORDER:
+		cnt += edges(I, kind).size() + sedges(I, kind).size()
+	var key := "%d|%d|%d" % [int(sim.seed_value), int(I.get("rver", 0)), cnt]
+	if key == _oc_key:
+		return _oc
+	_oc_key = key
+	_oc = {}
+	for i in ORDER.size():
+		for E in [edges(I, ORDER[i]), sedges(I, ORDER[i])]:
+			for k in E:
+				var v: PackedStringArray = String(k).split(",")
+				var ik := _ik(Vector2i(int(v[0]), int(v[1])), Vector2i(int(v[2]), int(v[3])))
+				_oc[ik] = int(_oc.get(ik, 0)) | (1 << i)
+	return _oc
 
 
 static func _push(h: Array, x: Array) -> void:
@@ -534,14 +678,14 @@ static func _pop(h: Array) -> Array:
 static func _sway(sim: Variant, I: Dictionary, a: Vector2i, b: Vector2i, kind: String) -> Array:
 	var d := Vector2(b - a)
 	var nv := d.orthogonal().normalized()
-	for k in [0, 1, -1, 2, -2, 3, -3]:
+	for k in [0, 1, -1, 2, -2, 3, -3, 4, -4, 6, -6]:   # off to a side by half-squares
 		var ns: Array
 		if k == 0:
-			ns = PolProd.way_to(sim, a, b)
+			ns = way(sim, a, b)
 		else:
-			var m := PolProd.rnode_round(Vector2(a) + d / 2.0 + nv * 2.0 * k)
-			var p1: Array = PolProd.way_to(sim, a, m)
-			var p2: Array = PolProd.way_to(sim, m, b)
+			var m := rnode_round(Vector2(a) + d / 2.0 + nv * k)
+			var p1: Array = way(sim, a, m)
+			var p2: Array = way(sim, m, b)
 			if p1[p1.size() - 1] != m:
 				continue
 			ns = p1 + p2.slice(1)
@@ -622,6 +766,14 @@ static func _slay(sim: Variant, I: Dictionary, ns: Array, kind: String) -> void:
 	for i in range(1, ns.size()):
 		if float(step_cost(sim, ns[i - 1], ns[i], kind)[1]) < 0:
 			return
+	var O := _occ(sim, I)   # kept as it goes: the next line's way goes round this one
+	var bit := 1 << ORDER.find(kind)
 	var E := sedges(I, kind)
 	for i in range(1, ns.size()):
 		E[PolProd._ek(ns[i - 1], ns[i])] = true
+		var ik := _ik(ns[i - 1], ns[i])
+		O[ik] = int(O.get(ik, 0)) | bit
+	var cnt := 0
+	for k in ORDER:
+		cnt += edges(I, k).size() + sedges(I, k).size()
+	_oc_key = "%d|%d|%d" % [int(sim.seed_value), int(I.get("rver", 0)), cnt]

@@ -50,11 +50,6 @@ func _stats(items: Array) -> Control:
 	return _pw()._stats(items, 2)
 
 
-## why an enterprise does not run, without what its state already says
-static func _why(e: Dictionary) -> String:
-	return InfSim.why(e).trim_prefix("Не підключено: ")
-
-
 func _counts() -> Dictionary:
 	var n := {"ok": 0, "short": 0, "stop": 0, "off": 0}
 	for e in I.ents:
@@ -126,8 +121,20 @@ static func _fit(c: Node) -> bool:
 static func _ignore(c: Control) -> void:
 	for x in c.get_children():
 		if x is Control:
-			x.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			# a box with a tooltip still shows it; the click goes on to the row
+			x.mouse_filter = Control.MOUSE_FILTER_PASS if x.has_meta("tip") else Control.MOUSE_FILTER_IGNORE
 			_ignore(x)
+
+
+## an enterprise's state in its box; what holds it back only in the box's tooltip
+static func _st_tip(e: Dictionary) -> Control:
+	var p := InfCard._state_pill(e.st)
+	var why := InfSim.why(e)
+	if why != "":
+		p.tooltip_text = why
+		p.set_meta("tip", true)
+		p.mouse_default_cursor_shape = Control.CURSOR_HELP
+	return Ui.hbox(0, [p])
 
 
 func _flag_name(cid: int, size := 13) -> Control:
@@ -339,20 +346,21 @@ func ents(body: VBoxContainer) -> void:
 	var n := {}
 	for e in I.ents:
 		n[int(e.c)] = int(n.get(int(e.c), 0)) + 1
-	var fl := HFlowContainer.new()
+	# the classes to pick: square icons in an even grid, the name and the count in the tooltip (as in «Економіка світу»)
+	var fl := GridContainer.new()
+	fl.columns = 9
 	fl.add_theme_constant_override("h_separation", 6)
 	fl.add_theme_constant_override("v_separation", 6)
-	fl.add_child(Windows._btn("Усі · %d" % I.ents.size(), "pri sm" if cls_pick < 0 else "sm", "factory", func():
+	fl.add_child(_sq_btn("factory", "Усі підприємства · %s" % Ui.grp(I.ents.size()), cls_pick < 0, func():
 		cls_pick = -1
 		w._do({})))
 	for i in InfData.CLS.size():
 		if not n.has(i):
 			continue
 		var ci: int = i
-		var b := Windows._btn("%s · %d" % [InfData.CLS[i][0], n[i]], "pri sm" if cls_pick == i else "sm", InfData.CLS[i][2], func():
+		fl.add_child(_sq_btn(InfData.CLS[i][2], "%s · %s" % [InfData.CLS[i][0], Ui.grp(int(n[i]))], cls_pick == i, func():
 			cls_pick = ci
-			w._do({}), true, Windows._tip(InfData.CLS[i][0], InfData.CLS[i][1]))
-		fl.add_child(b)
+			w._do({})))
 	body.add_child(fl)
 	var sf := Ui.hbox(6)
 	for x in [["bad", "Потребують уваги"], ["", "Усі стани"]]:
@@ -375,15 +383,12 @@ func ents(body: VBoxContainer) -> void:
 		nv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var nm := Ui.hbox(8, [Ui.icon(cls[2], 16, Color(cls[3])), nv])
 		var r0: String = F.out.keys()[0]
-		var why := _why(e)
-		var stc := Ui.vbox(1, [Ui.label("● " + InfData.STATE[e.st][0], 12, Color(InfData.STATE[e.st][1]))])
-		if why != "":
-			stc.add_child(InfCard._wrap(why, 11))
+		var stc := _st_tip(e)
 		rows.append([nm, Ui.num("%s %s" % [InfData.num(float(F.out[r0]) * float(e.cap) * float(e.f)), InfData.unit(r0)], 13),
 			Ui.num(_pct(float(e.f)), 13, _q_col(float(e.f))), stc])
 		go.append(func(): w._do({"inf_ent": eid}))
 	body.add_child(W._sect("Підприємства · %s" % Ui.grp(list.size())))
-	var tb := _tb([["Підприємство", 0, false], ["Випуск/добу", 92, true], ["Завант.", 54, true], ["Стан · що заважає", 150, false]], rows,
+	var tb := _tb([["Підприємство", 0, false], ["Випуск/добу", 92, true], ["Завант.", 54, true], ["Стан", 128, false]], rows,
 		"Усі підприємства цього класу працюють на повну.")
 	_link_rows(tb, go)
 	body.add_child(tb)
@@ -505,15 +510,10 @@ func city(body: VBoxContainer) -> void:
 			var cls: Array = InfData.CLS[int(e.c)]
 			var eid: int = int(e.id)
 			var nm := Ui.hbox(8, [Ui.icon(cls[2], 16, Color(cls[3])), Ui.vbox(0, [Windows._b(F.n, 13), Ui.label(cls[0], 11, Ui.MUTED)])])
-			var sc := Color(InfData.STATE[e.st][1])
-			var why := _why(e)
-			var stc := Ui.vbox(4, [Ui.hbox(0, [InfCard._state_pill(e.st)])])
-			if why != "":
-				var wl := InfCard._wrap(why, 11, sc)
-				stc.add_child(wl)
+			var stc := _st_tip(e)
 			rows.append([nm, Ui.num(_pct(float(e.f)), 13, _q_col(float(e.f))), stc])
 			go.append(func(): w._do({"inf_ent": eid}))
-		var tb := _tb([["Підприємство", 0, false], ["Завант.", 56, true], ["Стан · чому", 170, false]], rows)
+		var tb := _tb([["Підприємство", 0, false], ["Завант.", 56, true], ["Стан", 128, false]], rows)
 		_link_rows(tb, go)
 		body.add_child(tb)
 
