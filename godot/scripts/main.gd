@@ -32,7 +32,7 @@ var tutorial: Tutorial
 var course: Course
 var menu: StartMenu
 var _args := {}
-var _ng := {"size": "m", "diff": 1, "seed": 0, "map": "gen", "roads": "fine", "base": "gen", "mode": "classic"}
+var _ng := {"size": "m", "diff": 1, "seed": 0, "map": "gen", "roads": "fine", "base": "gen", "mode": "classic", "scen": "free", "goal": "econ"}
 var editor: MapEditor = null   # the map editor, while it is open
 var _edit := {}                # the map editor's edit of the world in play (saved with the game)
 var _pending_edit := {}
@@ -558,14 +558,40 @@ func _new_game_dialog() -> void:
 	var mode_txt := func() -> void:
 		mode_note.text = {"classic": "Класичний: замовлення з біржі — окремі рейси від міста до міста.",
 			"mm": "Мультимодальний: на біржі немає поділу на авто, потяги, кораблі й літаки — кожне замовлення ви берете й самі будуєте маршрут з ділянок, обираючи для кожної вид транспорту й конкретну техніку.",
+			"nat": "Країна: ви — уряд однієї держави й будівельник її мереж. Податки, армія й стабільність; дипломатія, торговельні угоди й блоки; торгівля йде вашими й чужими лініями — санкції й війни її зупиняють. Усі інші держави — боти з характерами: будують свої мережі, торгують, тиснуть і воюють.",
 			"inf": "Інфраструктура: ви — міжнародна інфраструктурна корпорація. Світ живе власною економікою: шахти, заводи, електростанції, ферми й міста п'яти рівнів пов'язані ланцюжками ресурсів, держави торгують тим, чого їм бракує. Знаходьте дефіцити — їх усуватимуть ваші мережі: дороги й залізниці, ЛЕП, водопроводи, трубопроводи й зв'язок.",
 			"arcade": "Аркада: одна країна, столиця — головний хаб. Замовлення йдуть з міст у хаб і з хабу в місто призначення. Прокладайте маршрути, ставте на них машини й розширюйте хаби, щоб жодне місто не почервоніло від затримок. Міста приєднуються одне за одним, замовлень дедалі більше.",
 			"alt": "Альтернативний баланс — мережа терміналів: вантаж чекає у відправника, ви забираєте його кільцевими рейсами, збираєте на складах хабів і везете магістралями (своєю технікою чи партнерами), консолідуючи багато вантажів в одному рейсі. Хаби мають склад, пропускну здатність, модулі для потягів, суден і літаків; рейси можна поставити на розклад."}.get(_ng.mode, "")
-	c.add_child(field.call("Режим", Ui.seg([["classic", "Класичний"], ["mm", "Мультимодальний (тест)"], ["alt", "Альтернативний баланс"], ["inf", "Інфраструктура"], ["arcade", "Аркада"]], _ng.mode, func(v):
+	var nat_box := Ui.vbox(10)
+	c.add_child(field.call("Режим", Ui.seg([["classic", "Класичний"], ["mm", "Мультимодальний (тест)"], ["alt", "Альтернативний баланс"], ["inf", "Інфраструктура"], ["nat", "Країна"], ["arcade", "Аркада"]], _ng.mode, func(v):
 		_ng.mode = v
+		nat_box.visible = v == "nat"
 		mode_txt.call())))
 	mode_txt.call()
 	c.add_child(mode_note)
+	# «Країна»: the scenario and the goal
+	var scen_note := Ui.note("", Ui.MUTED)
+	var scen_txt := func() -> void: scen_note.text = String(InfGov.SCEN[_ng.scen][1])
+	var so := []
+	for k in InfGov.SCEN:
+		so.append([k, InfGov.SCEN[k][0]])
+	nat_box.add_child(field.call("Сценарій", Ui.seg(so, _ng.scen, func(v):
+		_ng.scen = v
+		scen_txt.call())))
+	scen_txt.call()
+	nat_box.add_child(scen_note)
+	var go_ := []
+	for k in InfGov.GOALS:
+		go_.append([k, InfGov.GOALS[k][0]])
+	var goal_note := Ui.note("", Ui.MUTED)
+	var goal_txt := func() -> void: goal_note.text = String(InfGov.GOALS[_ng.goal][1])
+	nat_box.add_child(field.call("Мета", Ui.seg(go_, _ng.goal, func(v):
+		_ng.goal = v
+		goal_txt.call())))
+	goal_txt.call()
+	nat_box.add_child(goal_note)
+	nat_box.visible = _ng.mode == "nat"
+	c.add_child(nat_box)
 	var seed_l := Ui.num(str(_ng.seed), 14, Ui.MUTED)
 	c.add_child(field.call("Зерно світу", Ui.hbox(12, [seed_l, Ui.btn("Інше", "sm", "dice", func():
 		_ng.seed = randi() % 1000000000
@@ -791,12 +817,38 @@ func _process_t(delta: float) -> void:
 				_win_sig = sig
 				_win_sig_t = now_ms
 			_win_tick()
+		if InfGov.on(sim):
+			_nat_tick(sim)
 		while sim.toasts.size():
 			var t: Dictionary = sim.toasts.pop_front()
 			toasts.push(t.tone, t.t, t.d)
 		# #toasts moves left of the card on the right
 		toasts.offset_right = -(map_ui.insp_width() + 28) if map_ui.insp_open() else -14
 		toasts.offset_left = toasts.offset_right - 320
+
+
+## «Країна»: the fronts on the map when they move, the end of the game once, a toast for a new card
+var _nat_occ := -1
+var _nat_cards := 0
+
+
+func _nat_tick(sim: Sim) -> void:
+	var G := InfGov.of(sim)
+	var key := int(G.wver) * 1000 + int(G.m)
+	if key != _nat_occ:   # the fronts moved or a month passed: the occupation, the layer's colours
+		if int(G.wver) != _nat_occ / 1000:
+			map.set_occupation(InfGov.occ_bytes(sim), int(sim.world_d.sqw), int(sim.world_d.sqh))
+		_nat_occ = key
+		if String(map.mode).begins_with("n_"):
+			map.company_colors()
+	if G.cards.size() > _nat_cards:
+		var cd: Dictionary = G.cards[-1]
+		toasts.push("warn", String(cd.t), "Рішення чекає на вас — вікно «Рішення».")
+	_nat_cards = G.cards.size()
+	if not G.over.is_empty() and not G.get("over_shown", false):
+		G.over_shown = true
+		session.set_speed(0)
+		sim.modals.append({"kind": "", "title": String(G.over.t), "body": String(G.over.d), "choices": [{"t": "Грати далі", "f": func(): pass}]})
 
 
 # ---------- the world is ready: the headquarters ----------
@@ -828,6 +880,12 @@ func _on_world(w: Dictionary) -> void:
 	if _ng.mode == "inf" or _args.get("gmode", "") == "inf":   # «Інфраструктура»: the world's economy, the player's networks
 		session.alt = true
 		session.inf = true
+	if _ng.mode == "nat" or _args.get("gmode", "") == "nat":   # «Країна»: «Інфраструктура» played as a state among the bots
+		session.alt = true
+		session.inf = true
+		session.nat = true
+		session.nat_scen = String(_args.get("scen", _ng.scen))
+		session.nat_goal = String(_args.get("goal", _ng.goal))
 	if _ng.mode == "pol" or _args.get("gmode", "") == "pol":   # «Держава»: the alternative balance and the states' economy
 		session.alt = true
 		session.pol = true
@@ -878,6 +936,23 @@ func _on_world(w: Dictionary) -> void:
 				session.sim.co_day_begin()
 				if d % 30 == 29:
 					InfSim.month(session.sim)
+		if _args.has("natwar") and InfGov.on(session.sim):   # test: «Країна», a war with the first neighbour
+			var sm := session.sim
+			for c in InfGov.of(sm).st:
+				if c != InfGov.me(sm) and InfWar.has_front(sm, InfGov.me(sm), c):
+					InfWar.declare(sm, InfGov.me(sm), c)
+					break
+			for d in int(_args.natwar):
+				sm.co_day_begin()
+				if d % 30 == 29:
+					InfSim.month(sm)
+		if _args.has("natpick"):   # test: «Країна», a state's card in «Дипломатія» (-2: the strongest neighbour)
+			NatWin.pick = int(_args.natpick)
+			if NatWin.pick == -2:
+				for c in InfGov.of(session.sim).st:
+					if c != InfGov.me(session.sim) and InfWar.has_front(session.sim, InfGov.me(session.sim), c):
+						NatWin.pick = c
+						break
 		if _args.has("infrig") and InfWorld.on(session.sim):   # test: an oil platform, a pipeline on the sea bottom to the shore
 			var sm := session.sim
 			var I := InfWorld.of(sm)
@@ -1812,7 +1887,7 @@ var _demand := {}
 
 func _pick_hq() -> void:
 	var sim := session.sim
-	if session.inf:   # «Інфраструктура»: no country to choose — the corporation works with the whole world at once
+	if session.inf and (not session.nat or session.nat_scen != "free" or _args.has("company")):   # «Інфраструктура»: no country to choose — the corporation works with the whole world at once («Країна»: the scenario picks it)
 		_pick_done(int(sim.start_choices()[0].id))
 		return
 	_picking = true
@@ -1825,6 +1900,13 @@ func _pick_hq() -> void:
 		modals.push({"icon": "globe", "eyebrow": "Держава", "title": "Оберіть територію",
 			"body": "Темна мапа: лише кордони земель. Клікніть на територію — тут постане ваш народ: одне поселення на 100 людей. Далі — від хатин і стежок до сучасних технологій.",
 			"hint": "[b]Велика[/b] територія — більше лісів, каменю й родючих ґрунтів. [b]Мала[/b] — швидше освоїти.",
+			"choices": [{"t": "Обрати на мапі", "d": "Камера покаже весь світ", "f": func():
+				var ws: Vector2 = map.camera.world_size
+				map.camera.look_at_point(Vector2(0, .55), ws.x * 1.03)}]})
+	elif session.nat:   # «Країна»: the state to govern
+		modals.push({"icon": "globe", "eyebrow": "Країна", "title": "Оберіть свою державу",
+			"body": "Клікніть на мапі на державу: ви станете її урядом і будівельником її мереж. Решта держав — боти з власними характерами.",
+			"hint": "[b]Велика[/b] держава — більше міст і ресурсів, але й більше кордонів. [b]Мала[/b] — простіше втримати, але без союзників важко.",
 			"choices": [{"t": "Обрати на мапі", "d": "Камера покаже весь світ", "f": func():
 				var ws: Vector2 = map.camera.world_size
 				map.camera.look_at_point(Vector2(0, .55), ws.x * 1.03)}]})
@@ -1845,7 +1927,7 @@ func _pick_hq() -> void:
 				map.camera.look_at_point(Vector2(0, .55), ws.x * 1.03)}]})
 	_pick_bar = Ui.glass(Ui.GLASS_HI, Ui.LINE_HI)
 	_pick_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_pick_bar.add_child(Ui.margin(Ui.hbox(10, [Ui.icon("pin", 16, Ui.ACCENT), Ui.label("Клікніть на територію для свого народу" if session.pol else ("Клікніть на державу, щоб грати в ній" if session.arcade else "Клікніть на державу, щоб відкрити в ній штаб"), 13)]), 16, 10))
+	_pick_bar.add_child(Ui.margin(Ui.hbox(10, [Ui.icon("pin", 16, Ui.ACCENT), Ui.label("Клікніть на територію для свого народу" if session.pol else ("Клікніть на державу, щоб грати в ній" if session.arcade or session.nat else "Клікніть на державу, щоб відкрити в ній штаб"), 13)]), 16, 10))
 	_ui.add_child(_pick_bar)
 	_pick_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_pick_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 24)
@@ -2195,7 +2277,7 @@ func _decision(spec: Dictionary) -> Dictionary:
 
 
 # ---------- windows ----------
-const WIN_HEAD := {"infCorp": ["org", "Корпорація"], "infLines": ["road", "Лінії"], "infWorld": ["chart", "Економіка світу"], "infEnts": ["factory", "Підприємства"], "infCities": ["home", "Міста"],
+const WIN_HEAD := {"natGov": ["crown", "Уряд"], "natDip": ["handshake", "Дипломатія"], "natWar": ["swords", "Війни"], "natCards": ["mail", "Рішення"], "infCorp": ["org", "Корпорація"], "infLines": ["road", "Лінії"], "infWorld": ["chart", "Економіка світу"], "infEnts": ["factory", "Підприємства"], "infCities": ["home", "Міста"],
 	"infStates": ["flag", "Держави"], "infCity": ["home", "Місто"], "infCtr": ["briefcase", "Контракти"], "infNews": ["news", "Новини"], "polState": ["flag", "Держава"], "polWorld": ["org", "Світ"], "polEcon": ["factory", "Економіка"], "polMarket": ["chart", "Світовий ринок"], "polDip": ["handshake", "Дипломатія"], "polAlly": ["shield", "Альянси"], "polArmy": ["fist", "Армія"], "polWar": ["swords", "Війни"], "polTech": ["atom", "Технології"], "polNews": ["news", "Новини світу"], "polProd": ["gear", "Виробництво"], "coHome": ["briefcase", "Компанія"], "coJobs": ["box", "Біржа вантажів"], "coTrips": ["road", "Рейси в дорозі"], "coFleet": ["truck", "Автопарк"],
 	"coNet": ["globe", "Мережа хабів"], "coStaff": ["users", "Персонал і менеджмент"], "coFin": ["coins", "Фінанси"], "news": ["news", "Стрічка новин"],
 	"coCargo": ["check", "Прийняті вантажі"]}
@@ -2218,7 +2300,7 @@ func _toggle_window(id: String) -> void:
 	# the windows of the left rail: one width («Інфраструктура»: narrower, and what they show never widens them)
 	var inf := session != null and InfWorld.on(session.sim)
 	win.scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER if inf else ScrollContainer.SCROLL_MODE_DISABLED
-	win.size = Vector2(minf(660.0 if inf else 760.0, vs.x - 460), vs.y - 170)
+	win.size = Vector2(minf(660.0 if inf and not id.begins_with("nat") else 760.0, vs.x - 460), vs.y - 170)
 	win.custom_minimum_size = win.size
 	win.visible = true
 	_win_tick(true)

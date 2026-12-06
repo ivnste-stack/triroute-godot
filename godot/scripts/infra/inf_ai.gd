@@ -1,0 +1,292 @@
+class_name InfAI
+extends RefCounted
+## «Країна», the bots at home: each state but the player's governs itself by its character (InfGov.PERS) —
+## its taxes, its social programmes and its army — and builds its own networks the way the player does,
+## a project a month when its money lets: its towns to the power plants and the water works they lack, its
+## works that stand for want of a line to a town, the workers to them by passenger routes; a trader also ties
+## its network to its partners' across the border; an overloaded line of its own gets a higher class.
+## A bot's lines are the states' lines (InfRoads.sedges) with their owner (I.sown): the fares on them are its.
+
+## the army's share of the revenue, the tax, by character
+const ARMY_SH := {"agr": .45, "ideo": .3, "trade": .18, "iso": .25, "client": .2}
+const TAX := {"agr": .17, "ideo": .16, "trade": .13, "iso": .18, "client": .15}
+const MAX_STEPS := 170     # a project's line at most (half-squares)
+const RESERVE := 2.0       # months of its army's upkeep a bot keeps
+
+
+## the bots' first networks at the start of a game: a few projects each, then the networks once
+static func start(sim: Variant) -> void:
+	var G := InfGov.of(sim)
+	var c0 := InfGov.me(sim)
+	for c in G.st:
+		if c == c0:
+			continue
+		for i in 4:
+			if not _build(sim, c, true):
+				break
+	_border_roads(sim)
+	InfRoads.relink(sim)
+
+
+## the world's international roads at the start: between the nearest towns of neighbours not at odds; each
+## stretch the state's on whose land it lies (the trade between them goes along these, and the sanctions stop it)
+static func _border_roads(sim: Variant) -> void:
+	var I := InfWorld.of(sim)
+	var SE := InfRoads.sedges(I, "road")
+	if not I.has("sown"):
+		I.sown = {}
+	if not I.sown.has("road"):
+		I.sown["road"] = {}
+	var by := {}
+	for ct in I.cities:
+		if not by.has(int(ct.cid)):
+			by[int(ct.cid)] = []
+		by[int(ct.cid)].append(ct)
+	for a in by:
+		for b in Polity.geo(sim)[a].neighbors:
+			if int(b) <= int(a) or not by.has(int(b)) or InfDip.rel(sim, a, int(b)) < -25.0:
+				continue
+			var best := []
+			var bd := INF
+			for x in by[a]:
+				for y in by[int(b)]:
+					var d := InfWorld.dist_km(float(x.x), float(x.z), float(y.x), float(y.z))
+					if d < bd:
+						bd = d
+						best = [x, y]
+			if best.is_empty() or bd > 450:
+				continue
+			var nodes: Array = InfRoads.route(sim, InfRoads.city_node(sim, best[0]), InfRoads.city_node(sim, best[1]), "road")
+			if nodes.size() < 2 or nodes.size() > MAX_STEPS:
+				continue
+			for i in range(1, nodes.size()):
+				if InfRoads.has_edge(I, nodes[i - 1], nodes[i], "road"):
+					continue
+				var p := float(InfRoads.step_cost(sim, nodes[i - 1], nodes[i], "road")[1])
+				if p < 0:
+					continue
+				var ek := PolProd._ek(nodes[i - 1], nodes[i])
+				var o := InfGov.node_state(sim, nodes[i])
+				SE[ek] = p
+				I.sown["road"][ek] = o if o >= 0 else int(a)
+				InfFlow.set_cls(I, "road", ek, 0)
+	I.rver = int(I.get("rver", 0)) + 1
+
+
+static func month(sim: Variant) -> void:
+	var G := InfGov.of(sim)
+	var c0 := InfGov.me(sim)
+	var any := false
+	for c in G.st:
+		if c == c0:
+			continue
+		_govern(sim, c)
+		if _build(sim, c, false):
+			any = true
+	if any:
+		InfRoads.relink(sim)
+
+
+## the bot's budget: its tax and programmes by its character and its people's mood; its army by its revenue,
+## more at war
+static func _govern(sim: Variant, c: int) -> void:
+	var X := InfGov.S(sim, c)
+	var pers: String = String(X.pers)
+	var tax: float = float(TAX.get(pers, .15))
+	var soc := .05
+	if float(X.stab) < .4:
+		tax -= .03
+		soc = .12
+	X.tax = tax
+	X.soc = soc
+	var sh: float = float(ARMY_SH.get(pers, .2))
+	var war := InfWar.at_war_any(sim, c)
+	if war:
+		sh *= 1.6
+	X.mob = war and float(X.stab) > .3
+	X.army_t = maxf(1.0, InfGov.revenue(sim, c) * sh / InfGov.ARMY_COST)
+	if InfGov.cash(sim, c) < 0:
+		X.army_t = float(X.army) * .9
+
+
+## one project of a bot's: the most needed line it can afford; laid at once (free: the start's)
+static func _build(sim: Variant, c: int, start: bool) -> bool:
+	var I := InfWorld.of(sim)
+	var X := InfGov.S(sim, c)
+	var budget: float = InfGov.cash(sim, c) - (0.0 if start else InfGov.army_cost(sim, c) * RESERVE)
+	if budget <= 1e6:
+		return false
+	if not start and _raise(sim, c, budget):
+		return true
+	for p in _projects(sim, I, c):
+		var nodes: Array = InfRoads.route(sim, p[0], p[1], p[2])
+		if nodes.size() < 2 or nodes.size() > MAX_STEPS:
+			continue
+		if InfGov.build_err(sim, c, nodes, p[2]) != "":
+			continue
+		var cost := cost_of(sim, nodes, p[2], 0)
+		if cost <= 0 or cost > budget:
+			continue   # nothing new to lay (built already), or too dear
+		lay(sim, c, nodes, p[2], 0)
+		X.built = int(X.get("built", 0)) + 1
+		return true
+	return false
+
+
+## a line of its own that its users want more of than it carries: one class up
+static func _raise(sim: Variant, c: int, budget: float) -> bool:
+	var I := InfWorld.of(sim)
+	for kind in I.get("sown", {}):
+		var eks := []
+		var cl := 3
+		for ek in I.sown[kind]:
+			if int(I.sown[kind][ek]) != c:
+				continue
+			if float(InfFlow.fx(I, kind, ek)[0]) > 1.15 and InfFlow.cls_of(I, kind, ek) < 2:
+				eks.append(ek)
+				cl = mini(cl, InfFlow.cls_of(I, kind, ek))
+		if eks.is_empty():
+			continue
+		var cost := 0.0
+		for ek in eks:
+			var ab: Array = InfFlow.ends(String(ek))
+			cost += float(InfRoads.step_cost(sim, ab[0], ab[1], kind)[1]) * (float(InfFlow.CLS_K[cl + 1]) - float(InfFlow.CLS_K[cl]))
+		if cost > budget:
+			continue
+		var SE := InfRoads.sedges(I, kind)
+		for ek in eks:
+			InfFlow.set_cls(I, kind, ek, cl + 1)
+			var ab: Array = InfFlow.ends(String(ek))
+			SE[ek] = float(InfRoads.step_cost(sim, ab[0], ab[1], kind)[1]) * float(InfFlow.CLS_K[cl + 1])
+		InfGov.add_cash(sim, c, -cost)
+		I.rver = int(I.get("rver", 0)) + 1
+		return true
+	return false
+
+
+## the candidates, the most needed first: [from node, to node, kind]
+static func _projects(sim: Variant, I: Dictionary, c: int) -> Array:
+	var out := []
+	var cts: Array = I.cities.filter(func(ct): return int(ct.cid) == c)
+	cts.sort_custom(func(a, b): return float(a.pop) > float(b.pop))
+	var ents: Array = I.ents.filter(func(e): return not e.get("in", false) and int(e.cid) == c and e.k != "oil_rig")
+	# 1. the towns short of power or water: the nearest maker of it not yet theirs
+	for ct in cts.slice(0, 5):
+		for kr in [["power", "power"], ["water", "water_p"]]:
+			var k: int = int(ct.gk.get(kr[0], -1))
+			if k >= 0 and InfSim.kratio(I, k, kr[1]) > .7:
+				continue
+			var best: Variant = null
+			var bd := INF
+			for e in ents:
+				if not InfData.FAC[e.k].out.has(kr[1]) or int(e.gk.get(kr[0], -2)) == k:
+					continue
+				var d := InfWorld.dist_km(float(ct.x), float(ct.z), float(e.x), float(e.z))
+				if d < bd:
+					bd = d
+					best = e
+			if best != null and bd < 400:
+				out.append([InfRoads.city_node(sim, ct), InfRoads.ent_node(sim, best), kr[0]])
+	# 2. the works that stand: their main good's network to the nearest town; then their workers
+	var near := func(e: Dictionary) -> Variant:
+		var b: Variant = null
+		var bd := INF
+		for ct in cts:
+			var d := InfWorld.dist_km(float(ct.x), float(ct.z), float(e.x), float(e.z))
+			if d < bd:
+				bd = d
+				b = ct
+		return b
+	var off: Array = ents.filter(func(e): return int(e.g) < 0)
+	off.sort_custom(func(a, b): return float(a.cap) * float(I.price.get(InfData.FAC[a.k].out.keys()[0], 1.0)) > float(b.cap) * float(I.price.get(InfData.FAC[b.k].out.keys()[0], 1.0)))
+	for e in off.slice(0, 4):
+		var ct: Variant = near.call(e)
+		if ct != null:
+			out.append([InfRoads.ent_node(sim, e), InfRoads.city_node(sim, ct), String(e.get("miss", "road"))])
+	for e in ents:
+		if int(e.g) >= 0 and float(InfData.FAC[e.k].get("wk", 0.0)) > 0 and int(e.gk.get("pass", -1)) < 0:
+			var ct: Variant = near.call(e)
+			if ct != null:
+				out.append([InfRoads.ent_node(sim, e), InfRoads.city_node(sim, ct), "pass"])
+				break
+	for e in ents:   # the inputs: a works with a line of its own kind but no road for its raw goods
+		if int(e.g) >= 0 and int(e.gk.get("road", -1)) < 0:
+			for r in InfData.ins(e.k, int(e.v)):
+				if InfSim.net_of(r) == "road":
+					var ct: Variant = near.call(e)
+					if ct != null:
+						out.append([InfRoads.ent_node(sim, e), InfRoads.city_node(sim, ct), "road"])
+					break
+			if out.size() > 12:
+				break
+	# 3. the trade: its towns to its trade partners' nearest across the border, by road (a trader by power
+	# line too) — a trader first, the others every third month
+	var pers := String(InfGov.S(sim, c).pers)
+	if pers != "iso" and not cts.is_empty():
+		var tl := _trade_links(sim, I, c, cts, ["road", "power"] if pers == "trade" else ["road"])
+		if pers == "trade" or int(InfGov.of(sim).m) % 3 == 0:
+			out = tl + out
+		else:
+			out += tl
+	return out
+
+
+## the closest pair of towns of the state and of each trade partner not yet joined by the kind's network
+static func _trade_links(sim: Variant, I: Dictionary, c: int, cts: Array, kinds: Array) -> Array:
+	var out := []
+	for p in InfDip.partners(sim, c, "trade"):
+		var best := []
+		var bd := INF
+		for ct in I.cities:
+			if int(ct.cid) != int(p):
+				continue
+			for c1 in cts:
+				var d := InfWorld.dist_km(float(c1.x), float(c1.z), float(ct.x), float(ct.z))
+				if d < bd:
+					bd = d
+					best = [c1, ct]
+		if best.is_empty() or bd > 500:
+			continue
+		for kind in kinds:
+			if int(best[1].gk.get(kind, -1)) != int(best[0].gk.get(kind, -2)):
+				out.append([InfRoads.city_node(sim, best[0]), InfRoads.city_node(sim, best[1]), kind])
+	return out
+
+
+## what laying a run would cost (-1: it cannot be laid there)
+static func cost_of(sim: Variant, nodes: Array, kind: String, cls: int) -> float:
+	var I := InfWorld.of(sim)
+	var cost := 0.0
+	for i in range(1, nodes.size()):
+		if InfRoads.has_edge(I, nodes[i - 1], nodes[i], kind):
+			continue
+		var sc := InfRoads.step_cost(sim, nodes[i - 1], nodes[i], kind)
+		if float(sc[1]) < 0:
+			return -1.0
+		cost += float(sc[1]) * float(InfFlow.CLS_K[cls])
+	return cost
+
+
+## a bot's run laid: the states' lines, its own (no relink: the month does it once for all)
+static func lay(sim: Variant, c: int, nodes: Array, kind: String, cls: int = 0) -> float:
+	var I := InfWorld.of(sim)
+	var SE := InfRoads.sedges(I, kind)
+	if not I.has("sown"):
+		I.sown = {}
+	if not I.sown.has(kind):
+		I.sown[kind] = {}
+	var cost := 0.0
+	for i in range(1, nodes.size()):
+		if InfRoads.has_edge(I, nodes[i - 1], nodes[i], kind):
+			continue
+		var p := float(InfRoads.step_cost(sim, nodes[i - 1], nodes[i], kind)[1]) * float(InfFlow.CLS_K[cls])
+		if p < 0:
+			continue
+		var ek := PolProd._ek(nodes[i - 1], nodes[i])
+		SE[ek] = p
+		I.sown[kind][ek] = c
+		InfFlow.set_cls(I, kind, ek, cls)
+		cost += p
+	InfGov.add_cash(sim, c, -cost)
+	I.rver = int(I.get("rver", 0)) + 1
+	return cost

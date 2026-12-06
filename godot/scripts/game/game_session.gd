@@ -32,6 +32,9 @@ var alt := false   # a new game of the alternative balance (SimNet), set before 
 var arcade := false   # a new game of «Аркада», set before the country is chosen
 const INF_CASH := [1.2e8, 8e7, 5e7]   # «Інфраструктура»: the starting capital by the difficulty
 var inf := false      # a new game of «Інфраструктура» (the world's economy and the player's networks; in the states' CO.pol)
+var nat := false      # «Країна»: «Інфраструктура» played as a state (InfGov), with its scenario and goal
+var nat_scen := "free"
+var nat_goal := "econ"
 var pol := false      # a new game of «Держава» (the alternative balance with the states' economy and politics)
 var arc: Arcade = null   # «Аркада» under way: its clock runs instead of the company's
 const ARC_DUR := [0.0, 60000.0, 24000.0, 8000.0]   # ms per day of the arcade at speed 1 / 2 / 3
@@ -56,6 +59,11 @@ func choose_hq(pid: int, auto_decisions: bool = true) -> void:
 		InfWorld.init(sim)
 		sim.CO.name = InfWorld.corp_name(sim)
 		sim.CO.cash = INF_CASH[clampi(sim.diff, 0, 2)]   # the corporation's capital for its first networks
+		if nat:   # «Країна»: the player's state (the scenario's, or the one chosen), the bots round it
+			var sp := InfGov.scen_state(sim, nat_scen)
+			if sp >= 0:
+				sim.CO.hq = sp
+			InfGov.init(sim, nat_scen, nat_goal)
 	elif pol:   # «Держава»: plain roads (no tolls, bans or closures), the states' economy
 		sim.road_rules = false
 		Polity.init(sim)

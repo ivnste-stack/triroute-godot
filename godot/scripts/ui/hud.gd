@@ -9,7 +9,11 @@ signal window_requested(id: String)
 signal menu_requested
 signal mode_changed(mode: String)
 
-const RAIL := [["infCorp", "org", "Корпорація", "Ваша інфраструктурна корпорація: каса, мережі, які вона будуватиме, і звідки дохід.", "inf"],
+const RAIL := [["natGov", "crown", "Уряд", "Ваша держава: казна, бюджет, податки, армія, настрої людей і мета.", "nat"],
+	["natDip", "handshake", "Дипломатія", "Усі держави: відносини, торгівля, угоди, санкції, блоки, розвідка й тиск.", "nat"],
+	["natWar", "swords", "Війни", "Армія, фронти, окупація, удари по мережах ворога й мир.", "nat"],
+	["natCards", "mail", "Рішення", "Пропозиції, прохання й ультиматуми, що чекають вашої відповіді.", "nat"],
+	["infCorp", "org", "Корпорація", "Ваша інфраструктурна корпорація: каса, мережі, які вона будуватиме, і звідки дохід.", "inf"],
 	["infLines", "road", "Лінії", "Ваші лінії: що кожна везе, наскільки завантажена, скільки заробляє й коштує.", "inf"],
 	["infWorld", "chart", "Економіка світу", "Баланс кожного ресурсу у світі: скільки виробляється й споживається, запаси й ціни.", "inf"],
 	["infEnts", "factory", "Підприємства", "Підприємства світу за класами: що вони виробляють і чого їм бракує.", "inf"],
@@ -77,6 +81,9 @@ var _top_inf: Control            # «Інфраструктура»: the corpora
 var _inf_name: Label
 var _inf_sub: Label
 var _inf_vals: Array = []
+var _inf_lbls: Array = []        # the top cells' names: «Країна» names them its own way
+var _inf_cells: Array = []
+var _inf_nat := false
 var _price_lbl: Label
 var _price_cell: Control          # «Держава»: the prices that moved most
 var _prices: HBoxContainer
@@ -206,7 +213,7 @@ func _build_inf_top() -> void:
 	who.mouse_filter = Control.MOUSE_FILTER_STOP
 	who.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	who.gui_input.connect(func(e): if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
-		window_requested.emit("infCorp"))
+		window_requested.emit("natGov" if InfGov.on(session.sim) else "infCorp"))
 	top.add_child(who)
 	var kp := Ui.glass()
 	var row := Ui.hbox(0)
@@ -221,16 +228,76 @@ func _build_inf_top() -> void:
 		cell.add_theme_stylebox_override("panel", _cell_box(i < names.size() - 1))
 		cell.custom_minimum_size.x = 84
 		var v := Ui.hbox(4, [Ui.num("—", 15)])
-		cell.add_child(Ui.vbox(5, [Ui.lbl(names[i][0]), v]))
+		var nl := Ui.lbl(names[i][0])
+		cell.add_child(Ui.vbox(5, [nl, v]))
 		cell.tooltip_text = "%s\n%s" % names[i]
 		cell.mouse_filter = Control.MOUSE_FILTER_PASS
 		row.add_child(cell)
 		_inf_vals.append(v)
+		_inf_lbls.append(nl)
+		_inf_cells.append([cell, names[i]])
+
+
+const NAT_TOP := [["Казна", "Гроші держави на мережі, армію й програми."], ["Бюджет", "Доходи держави за минулий місяць мінус видатки."],
+	["Стабільність", "Настрої людей: нижче 30% — протести, нижче 12% — переворот."], ["Армія", "Військові, тисяч; поруч — сила."],
+	["Війни", "Війни, у яких ви берете участь."], ["Санкції", "Санкції проти вас; поруч — ваші проти інших."],
+	["Рішення", "Рішення, що чекають на вас."], ["Населення", "Населення вашої держави."], ["Мета", "Наскільки ви близько до мети."]]
+
+
+## «Країна»: the dropdown's layers and the top's names follow the mode
+func _nat_switch(nat: bool) -> void:
+	_inf_nat = nat
+	for i in _inf_cells.size():
+		var nm: Array = NAT_TOP[i] if nat else _inf_cells[i][1]
+		_inf_lbls[i].text = nm[0]
+		_inf_cells[i][0].tooltip_text = "%s\n%s" % nm
+	var io := [["pol", "Політична", "mapIc"]]
+	if nat:
+		io += [["n_rel", "Відносини з вами", "handshake"], ["n_trade", "Торгівля з вами", "trade"], ["n_def", "Дефіцити держав", "alert"],
+			["n_sanc", "Санкції", "lock"], ["n_war", "Війни й союзи", "swords"]]
+	for k in InfRoads.ORDER:
+		io.append(["net:" + k, InfRoads.KINDS[k][1], InfRoads.KINDS[k][4]])
+	_inf_dd.options = io
+
+
+func _nat_refresh() -> void:
+	var sim := session.sim
+	var G := InfGov.of(sim)
+	var c0 := InfGov.me(sim)
+	var X := InfGov.S(sim, c0)
+	_inf_name.text = String(sim.states[c0].get("full", sim.states[c0].name))
+	_inf_sub.text = "Ваша держава · %s" % InfGov.GOALS[G.goal][0]
+	var cash := InfGov.cash(sim, c0)
+	_put(_inf_vals[0], [[Ui.usd(cash), Ui.BAD if cash < 0 else Ui.FG]])
+	var bal: float = float(X.rev_m) - float(X.exp_m)
+	_put(_inf_vals[1], [[Ui.usd(bal, true), Ui.GOOD if bal > 0 else (Ui.BAD if bal < 0 else Ui.FG)], ["/міс.", Ui.MUTED, 11]])
+	var stb: float = float(X.stab)
+	_put(_inf_vals[2], [["%d%%" % roundi(stb * 100.0), Ui.GOOD if stb >= .6 else (Ui.BAD if stb < .3 else Ui.WARN)]])
+	_put(_inf_vals[3], [["%s тис." % Ui._f(float(X.army), 0)], ["сила %d" % roundi(InfGov.power(sim, c0)), Ui.MUTED, 11]])
+	var nw := InfWar.wars_of(sim, c0).size()
+	_put(_inf_vals[4], [[str(nw), Ui.BAD if nw > 0 else Ui.FG]])
+	var son := InfDip.sanctions_on(sim, c0).size()
+	var sby := 0
+	for x in G.sanc:
+		if int(x.by) == c0:
+			sby += 1
+	_put(_inf_vals[5], [[str(son), Ui.BAD if son > 0 else Ui.FG], ["ваших %d" % sby, Ui.MUTED, 11]])
+	_put(_inf_vals[6], [[str(G.cards.size()), Ui.WARN if G.cards.size() > 0 else Ui.FG]])
+	_badge("natCards", G.cards.size())
+	_badge("natWar", nw)
+	_put(_inf_vals[7], [[Ui.people(InfGov.pop(sim, c0))]])
+	var gs := InfGov.goal_state(sim)
+	_put(_inf_vals[8], [["%d%%" % roundi(float(gs[0]) * 100.0), Ui.ACCENT]])
 
 
 func _inf_refresh() -> void:
 	var sim := session.sim
 	var I := InfWorld.of(sim)
+	if InfGov.on(sim) != _inf_nat:
+		_nat_switch(InfGov.on(sim))
+	if _inf_nat:
+		_nat_refresh()
+		return
 	_inf_name.text = sim.CO.name
 	_inf_sub.text = "Міжнародна інфраструктурна корпорація"
 	var n := {"ok": 0, "short": 0, "stop": 0, "off": 0}
@@ -982,13 +1049,16 @@ func _rail_state() -> void:
 	var alt: bool = session != null and session.sim != null and not session.sim.CO.is_empty() and session.sim.alt()
 	var pol: bool = alt and session.sim.CO.has("pol")
 	var inf: bool = pol and InfWorld.on(session.sim)
+	var nat: bool = inf and InfGov.on(session.sim)
 	for id in _rail_btns:
 		var on: bool = id == open_window or id == tool_on
 		var b: Button = _rail_btns[id][0]
 		if _rail_btns[id][2] != "":
 			match _rail_btns[id][2]:
 				"inf":
-					b.visible = inf
+					b.visible = inf and not (nat and id in ["infCorp", "infCtr"])   # «Країна»: the state, no corporation
+				"nat":
+					b.visible = nat
 				"pol":
 					b.visible = pol and not inf and id in POL_RAIL
 				_:

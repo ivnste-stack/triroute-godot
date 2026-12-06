@@ -327,7 +327,10 @@ static func day(sim: Variant) -> void:
 	_consume(sim, I)                 # 7
 	_finance(sim, I)                 # 8
 	InfFlow.day(sim, I)              # the lines: the flows, their loads, the fares and the upkeep
-	InfCtr.day(sim)                  # the contracts: the board, the progress, the rewards
+	if I.has("gov"):
+		InfGov.day(sim)              # «Країна»: the damaged lines mend, the cards wait
+	else:
+		InfCtr.day(sim)              # the contracts: the board, the progress, the rewards
 	I.ver = int(I.ver) + 1
 
 
@@ -336,6 +339,7 @@ static func month(sim: Variant) -> void:
 	if I.is_empty() or not I.has("m") or not I.has("cfl"):
 		return
 	_develop(sim, I)                 # 9
+	InfGov.month(sim)                # «Країна»: the budgets, the people, the diplomacy, the bots, the wars
 
 
 # ---------------------------------------------------------------------- 1. nature
@@ -641,6 +645,8 @@ static func ratio(I: Dictionary, c: int, r: String) -> float:
 ## [the cycles it can run as a share of its capacity, what limits it] — its inputs (but those in skip),
 ## the utilities, the workers, the equipment, the internet and the nature
 static func _ratios(I: Dictionary, e: Dictionary, F: Dictionary, load: float, skip: Array = []) -> Array:
+	if int(e.get("hold", 0)) > int(I.day):   # «Країна»: a strike, a hit in a war, an accident — it stands
+		return [0.0, "hold"]
 	var f := 1.0
 	var lim := ""
 	var ins := InfData.ins(e.k, int(e.v))
@@ -1239,6 +1245,8 @@ static func why(e: Dictionary) -> String:
 			return "Зношене обладнання"
 		"tc":
 			return "Слабкий зв'язок"
+		"hold":
+			return "Стоїть: страйк, аварія чи удар"
 	if float(e.get("load", 1.0)) < 1.0:
 		return "Склади повні: продукцію не встигають продати"
 	return ""

@@ -327,6 +327,10 @@ static func check(sim: Variant, nodes: Array, kind: String = "road", cls: int = 
 			cost += maxf(0.0, float(sc[1]) * float(InfFlow.CLS_K[cls]) - float(E[ek]))
 	if n == 0:
 		return [0, 0.0, 0.0, "Тут вона вже є"]
+	if I.has("gov"):   # «Країна»: on its own land, or a partner's that lets it
+		var be := InfGov.build_err(sim, InfGov.me(sim), nodes, kind)
+		if be != "":
+			return [n, km, cost, be]
 	if float(sim.CO.cash) < cost:
 		return [n, km, cost, "Бракує грошей: потрібно %s" % Ui.usd(cost)]
 	return [n, km, cost, ""]

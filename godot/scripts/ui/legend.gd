@@ -52,6 +52,8 @@ func _build(folded: bool) -> void:
 		"pol": "Політична карта", "dem": "Світовий попит на доставку", "res": "Природні ресурси"}.get(mode, "")
 	if mode == "net" and MapVis.inf_net != "":
 		title = InfRoads.KINDS[MapVis.inf_net][0]
+	if NAT_LG.has(mode):
+		title = NAT_LG[mode][0]
 	# folded: the title and the button side by side, nothing between; open: the button at the right edge
 	var head := Ui.hbox(10, [Ui.lbl(title)] if folded else [Ui.lbl(title), Ui.spacer()])
 	var fold := Button.new()
@@ -268,8 +270,23 @@ func _ways() -> Array:
 		[{"t": "ico", "i": "anchor"}, "Морський порт"], [{"t": "ico", "i": "plane"}, "Аеропорт"], [{"t": "ico", "i": "train"}, "Залізнична станція"]]
 
 
+## «Країна»: the layers of the states' ties to the player — the title and the colours (InfGov.layer_cols)
+const NAT_LG := {"n_rel": ["Відносини з вами", [["#4d8ff2", "Ваша держава"], ["#52bd73", "Друзі"], ["#6b7380", "Байдужі"], ["#db4d47", "Вороги"], ["#c72929", "Війна з вами"]], "Що темніший колір, то сильніше почуття."],
+	"n_def": ["Дефіцити держав", [["#4d8ff2", "Ваша держава"], ["#52bd73", "Міста забезпечені"], ["#db4d47", "Брак води, енергії, їжі й товарів"]], "Колір — як живуть міста держави."],
+	"n_trade": ["Торгівля з вами", [["#4d8ff2", "Ваша держава"], ["#f2b840", "Найбільший партнер"], ["#6b7380", "Невеликий обіг"], ["#505660", "Не торгуєте"]], "Торгівля йде лініями через кордон."],
+	"n_sanc": ["Санкції", [["#4d8ff2", "Ваша держава"], ["#e68040", "Санкції проти вас"], ["#b86bdb", "Ваші санкції"], ["#db4d47", "Санкції в обидва боки"], ["#8a6f9e", "Під чужими санкціями"]], ""],
+	"n_war": ["Війни й союзи", [["#4d8ff2", "Ваша держава"], ["#db4d47", "Воює з вами"], ["#e6994d", "Воює з кимось"], ["#52bd73", "Ваш військовий союзник"]], "Штрихування — окупована земля."]}
+
+
 func _entries() -> Array:
 	var out := []
+	if NAT_LG.has(mode):
+		out.append([{"t": "line", "c": Color("#0b1520"), "h": 2.0, "b": Color(1, 1, 1, .25)}, "Кордони держав"])
+		for x in NAT_LG[mode][1]:
+			out.append([_sq(Color(x[0]), Color.TRANSPARENT, Vector2(10, 10), 0.0), x[1]])
+		if NAT_LG[mode][2] != "":
+			out.append(["note", NAT_LG[mode][2]])
+		return out
 	match mode:
 		"pol", "net":
 			out.append([{"t": "line", "c": Color("#0b1520"), "h": 2.0, "b": Color(1, 1, 1, .25)}, "Кордони держав"])

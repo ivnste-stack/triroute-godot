@@ -1,0 +1,348 @@
+class_name NatWin
+extends InfWin
+## «Країна»: the windows of the government — «Уряд» (the budget, the taxes, the army, the people's mood, the
+## goal), «Дипломатія» (every state: its character, the relations, the trade, the treaties and the sanctions;
+## the picked one's card with what can be done to it), «Війни» (the army, the wars, the peace, the strikes) and
+## «Рішення» (the cards that wait for the player).
+
+static var pick := -1   # the state open in «Дипломатія»
+
+
+func _init(w_: Windows) -> void:
+	super(w_)
+
+
+func _G() -> Dictionary:
+	return InfGov.of(sim)
+
+
+func _me() -> int:
+	return InfGov.me(sim)
+
+
+static func _sgn(x: float) -> String:
+	return ("+" if x > 0 else "") + _usd(x)
+
+
+func _rel_col(r: float) -> Color:
+	return Ui.GOOD if r >= 30 else (Ui.BAD if r <= -30 else (Ui.WARN if r < 0 else Ui.FG2))
+
+
+## what the player sees of another state's number: as it is (intelligence, an ally) or roughly
+func _fog(c: int, v: float, fmt: Callable) -> String:
+	if InfGov.known(sim, c):
+		return fmt.call(v)
+	var lo: float = v * .7
+	var hi: float = v * 1.3
+	return "≈ %s–%s" % [fmt.call(lo), fmt.call(hi)]
+
+
+# ====================================================================== «Уряд»
+func gov(body: VBoxContainer) -> void:
+	var G := _G()
+	var c0 := _me()
+	var X := InfGov.S(sim, c0)
+	var s: Dictionary = sim.states[c0]
+	if not G.over.is_empty():
+		body.add_child(Ui.hint("%s. %s" % [G.over.t, G.over.d], "crown" if G.over.win else "skull", Ui.GOOD if G.over.win else Ui.BAD))
+	body.add_child(Ui.hbox(12, [Flags.rect(s, 54, 36), Ui.vbox(2, [W._b(String(s.get("full", s.name)), 17), Ui.label("Уряд держави · сценарій «%s»" % InfGov.SCEN[G.scen][0], 13, Ui.FG2)])]))
+	var gs := InfGov.goal_state(sim)
+	var gl := Ui.vbox(6, [Ui.hbox(8, [Ui.icon("target", 16, Ui.ACCENT), W._b("Мета: %s" % InfGov.GOALS[G.goal][0], 14), Ui.label(InfGov.GOALS[G.goal][1], 12, Ui.MUTED)]),
+		Windows._meter(float(gs[0]), Ui.ACCENT), Ui.label(String(gs[1]), 12, Ui.FG2)])
+	body.add_child(Windows._blk(gl))
+	var bal: float = float(X.rev_m) - float(X.exp_m)
+	body.add_child(_stats([
+		_pw()._st("coins", "Казна", _usd(InfGov.cash(sim, c0)), "борг: %s%% на місяць" % roundi(InfGov.DEBT_I * 100) if InfGov.cash(sim, c0) < 0 else "на мережі, армію й програми", "", "bad" if InfGov.cash(sim, c0) < 0 else ""),
+		_pw()._st("chart", "Бюджет за місяць", _sgn(bal), "доходи %s · видатки %s" % [_usd(float(X.rev_m)), _usd(float(X.exp_m))], "", "good" if bal >= 0 else "bad"),
+		_pw()._st("heart", "Стабільність", _pct(float(X.stab)), "нижче 30% — протести, нижче 12% — переворот", "", "good" if float(X.stab) >= .6 else ("bad" if float(X.stab) < .3 else "warn")),
+		_pw()._st("shield", "Армія", "%s тис." % Ui._f(float(X.army), 1), "сила %d · постачання %s" % [roundi(InfGov.power(sim, c0)), _pct(InfGov.supply(sim, c0))]),
+		_pw()._st("factory", "ВВП", "%s/добу" % _usd(InfGov.gdp_d(sim, c0)), "вартість усього, що виробляють ваші підприємства"),
+		_pw()._st("users", "Населення", Ui.people(InfGov.pop(sim, c0)), "%s населення світу" % _pct(InfGov.pop_share(sim, c0)))]))
+	body.add_child(W._sect("Бюджет"))
+	var tax_o := []
+	for t in [.10, .15, .20, .25, .30]:
+		tax_o.append([t, "%d%%" % roundi(t * 100.0)])
+	var soc_o := []
+	for t in [0.0, .05, .10, .20]:
+		soc_o.append([t, "%d%%" % roundi(t * 100.0)])
+	var rows := Ui.vbox(10)
+	rows.add_child(_ctl("Податок", "Частка вартості, яку виробляють підприємства, що йде до казни. Понад 15% — люди невдоволені.", Ui.seg(tax_o, snappedf(float(X.tax), .05), func(v):
+		X.tax = float(v)
+		w._do({}))))
+	rows.add_child(_ctl("Соціальні програми", "Частка доходів на пенсії, лікарні, школи: піднімає стабільність.", Ui.seg(soc_o, snappedf(float(X.soc), .05), func(v):
+		X.soc = float(v)
+		w._do({}))))
+	var army := Ui.hbox(8, [Ui.num("ціль %s тис." % Ui._f(float(X.army_t), 1), 14),
+		W._btn("−5 тис.", "sm", "minus", func():
+			X.army_t = maxf(0.0, float(X.army_t) - 5.0)
+			w._do({})),
+		W._btn("+5 тис.", "sm", "plus", func():
+			X.army_t = float(X.army_t) + 5.0
+			w._do({})),
+		W._btn("Мобілізація" if not X.mob else "Демобілізація", "sm", "siren", func():
+			X.mob = not X.mob
+			w._do({}), InfWar.at_war_any(sim, c0) or X.mob, "Під час війни: армія росте вдвічі швидше, але люди невдоволені.")])
+	rows.add_child(_ctl("Армія", "Утримання — %s на місяць за тисячу військових; новобранець коштує ще %d місяці утримання. Армія росте на 10%% на місяць." % [_usd(InfGov.ARMY_COST), int(InfGov.RECRUIT)], army))
+	body.add_child(Windows._blk(rows))
+	# the people's mood: what moves it
+	body.add_child(W._sect("Настрої людей"))
+	var lf := InfGov.life(sim, c0)
+	var sanc_n: int = InfDip.sanctions_on(sim, c0).size()
+	var mood := [
+		["home", "Життя в містах", _pct(lf), _q_col(lf), "Як міста забезпечені водою, енергією, їжею й товарами: що більше ваших ліній, то краще.", lf],
+		["coins", "Податок", _pct(float(X.tax)), Ui.BAD if float(X.tax) > InfGov.TAX0 else Ui.GOOD, "Понад 15% знижує стабільність."],
+		["heart", "Соціальні програми", _pct(float(X.soc)), Ui.FG2],
+		["swords", "Втома від війни", "%d" % roundi(float(X.weary)), Ui.BAD if float(X.weary) > 30 else Ui.FG2, "Росте під час війни й від втрат, спадає в мирі.", float(X.weary) / 100.0],
+		["flag", "Окупована земля", _pct(InfWar.occupied_share(sim, c0)), Ui.BAD if InfWar.occupied_share(sim, c0) > 0 else Ui.FG2],
+		["lock", "Санкції проти вас", "%d" % sanc_n, Ui.BAD if sanc_n > 0 else Ui.FG2]]
+	var tr: Array = InfDip.trade_of(sim, c0)
+	var trade := [
+		["up", "Експорт", "%s/добу" % _usd(float(tr[0])), Ui.GOOD, "Що ваші підприємства продали за кордон лініями."],
+		["down", "Імпорт", "%s/добу" % _usd(float(tr[1])), Ui.FG2],
+		["scale", "Мита", "%s/міс." % _usd(float(X.tar_m)), Ui.FG2, "Мито на імпорт від держав без торговельної угоди — до вашої казни."],
+		["road", "Тарифи ваших ліній", "%s/добу" % _usd(float(I.get("fin", {}).get("rev_d", 0.0))), Ui.GOOD, "За кожну одиницю й кілометр, що везуть ваші лінії."]]
+	body.add_child(Windows._grid(2, [_pw()._list("Що впливає на стабільність", "heart", mood), _pw()._list("Гроші держави", "coins", trade)]))
+	body.add_child(Ui.hint("Ваша держава багатшає разом з економікою: що більше підприємств працює, то більший податок. Будуйте лінії від міст до електростанцій, водогонів, шахт і заводів — вони запрацюють. Мережа, що перетинає кордон, — це торгівля: експорт, імпорт і мита.", "bulb"))
+
+
+func _ctl(t: String, d: String, c: Control) -> Control:
+	var dl := Ui.label(d, 11, Ui.MUTED)
+	dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	return Ui.vbox(4, [W._b(t, 13), dl, Ui.hbox(0, [c])])
+
+
+# ====================================================================== «Дипломатія»
+func dip(body: VBoxContainer) -> void:
+	var G := _G()
+	var c0 := _me()
+	if pick >= 0 and pick != c0 and G.st.has(pick):
+		_dip_card(body, pick)
+	# my bloc
+	var b: Variant = InfDip.bloc_of(sim, c0)
+	var bl := Ui.hbox(10)
+	if b == null:
+		bl.add_child(Ui.label("Ви не в блоці.", 13, Ui.FG2))
+		bl.add_child(W._btn("Створити блок", "sm", "handshake", func(): w._do(InfDip.act_bloc_create(sim))))
+	else:
+		var names := []
+		for c in b.mem:
+			names.append(InfGov.nm(sim, int(c)))
+		var lab := Ui.label("Блок «%s»%s: %s" % [b.name, " (ви — лідер)" if int(b.lead) == c0 else "", ", ".join(names)], 13, Ui.FG)
+		lab.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		lab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		bl.add_child(lab)
+		bl.add_child(W._btn("Вийти", "sm", "close", func(): w._do(InfDip.act_bloc_leave(sim))))
+	body.add_child(Windows._blk(bl))
+	body.add_child(W._sect("Держави · %d" % (G.st.size() - 1)))
+	var ids: Array = G.st.keys().filter(func(c): return c != c0 and InfGov.pop(sim, c) > 0)
+	ids.sort_custom(func(a, b2): return InfDip.rel(sim, c0, a) > InfDip.rel(sim, c0, b2))
+	var rows := []
+	var go := []
+	for c in ids:
+		var cc: int = c
+		var X := InfGov.S(sim, c)
+		var r := InfDip.rel(sim, c0, c)
+		var tags := []
+		for t in InfDip.treaties_of(sim, c0):
+			if int(t.a) == c or int(t.b) == c:
+				tags.append(String(InfDip.TR[t.k][0]))
+		if not InfDip.sanctions_by(sim, c0, c).is_empty():
+			tags.append("ваші санкції")
+		if not InfDip.sanctions_by(sim, c, c0).is_empty():
+			tags.append("санкції проти вас")
+		if InfWar.at_war(sim, c0, c):
+			tags.append("ВІЙНА")
+		var bb: Variant = InfDip.bloc_of(sim, c)
+		go.append(func():
+			pick = cc
+			w._do({}))
+		rows.append([Ui.vbox(0, [_flag_name(c), Ui.label("%s%s" % [InfGov.PERS[X.pers][0], (" · блок «%s»" % bb.name) if bb != null else ""], 11, Ui.MUTED)]),
+			Ui.num("%+d" % roundi(r), 13, _rel_col(r)),
+			Ui.num(_usd(InfDip.trade_with(sim, c0, c)), 12, Ui.FG2 if InfDip.trade_with(sim, c0, c) > 0 else Ui.MUTED),
+			Ui.label(", ".join(tags) if tags.size() else "—", 11, Ui.BAD if InfWar.at_war(sim, c0, c) else Ui.FG2)])
+	var tb := _tb([["Держава", 0, false], ["Відносини", 70, true], ["Торгівля/добу", 92, true], ["Між вами", 200, false]], rows)
+	_link_rows(tb, go)
+	body.add_child(tb)
+	body.add_child(Ui.hint("Клік на державу — її картка: угоди, санкції, розвідка, війна. Торгівля йде лініями: мережа, що перетинає кордон, з'єднує ринки обох держав. Торговельна угода знімає мита й дозволяє будувати на землі партнера.", "info"))
+
+
+func _dip_card(body: VBoxContainer, c: int) -> void:
+	var c0 := _me()
+	var X := InfGov.S(sim, c)
+	var s: Dictionary = sim.states[c]
+	var cb := Ui.vbox(10)
+	var r := InfDip.rel(sim, c0, c)
+	cb.add_child(Ui.hbox(12, [Flags.rect(s, 54, 36), Ui.vbox(2, [W._b(String(s.get("full", s.name)), 17),
+		Ui.label("%s — %s" % [InfGov.PERS[X.pers][0], InfGov.PERS[X.pers][2]], 12, Ui.FG2)]),
+		W._btn("Закрити", "sm", "close", func():
+			pick = -1
+			w._do({}))]))
+	var kn := InfGov.known(sim, c)
+	cb.add_child(_stats([
+		_pw()._st("handshake", "Відносини", "%+d" % roundi(r), "довіра до вас: %d" % roundi(InfDip.trust(sim, c0)), "", "good" if r >= 30 else ("bad" if r <= -30 else "")),
+		_pw()._st("trade", "Торгівля з вами", "%s/добу" % _usd(InfDip.trade_with(sim, c0, c)), "мито на ваш експорт: %d%%" % roundi(InfDip.duty(sim, c0, c) * 100.0)),
+		_pw()._st("shield", "Армія", _fog(c, float(X.army), func(v): return "%s тис." % Ui._f(v, 0)), "сила %s" % _fog(c, InfGov.power(sim, c), func(v): return str(roundi(v))) + ("" if kn else " · потрібна розвідка")),
+		_pw()._st("heart", "Стабільність", _fog(c, float(X.stab), func(v): return _pct(v)), "ВВП %s/добу" % _usd(InfGov.gdp_d(sim, c)))]))
+	# the treaties
+	var tl := Ui.vbox(6)
+	for k in InfDip.TR_ORDER:
+		var has := InfDip.has_tr(sim, c0, c, k)
+		var row := Ui.hbox(8, [Ui.icon(InfDip.TR[k][1], 15, Ui.GOOD if has else Ui.MUTED), Ui.label(InfDip.TR[k][0], 13, Ui.FG if has else Ui.FG2)])
+		row.tooltip_text = InfDip.TR[k][2]
+		row.mouse_filter = Control.MOUSE_FILTER_PASS
+		var sp := Control.new()
+		sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(sp)
+		if has:
+			var id := -1
+			for t in InfDip.treaties_of(sim, c0):
+				if t.k == k and (int(t.a) == c or int(t.b) == c):
+					id = int(t.id)
+			row.add_child(W._dng("Розірвати", func(): w._do(InfDip.act_break(sim, id))))
+		else:
+			var ch := InfDip.chance(sim, c0, c, k)
+			var kk: String = k
+			row.add_child(W._btn("Запропонувати · %d%%" % roundi(ch * 100.0), "sm", "send", func(): w._do(InfDip.act_propose(sim, c, kk)), ch > .02 and not InfWar.at_war(sim, c0, c)))
+		tl.add_child(row)
+	# the sanctions
+	var sl := Ui.vbox(6)
+	var mine := InfDip.sanctions_by(sim, c0, c)
+	for x in mine:
+		var id: int = int(x.id)
+		sl.add_child(Ui.hbox(8, [Ui.icon("lock", 15, Ui.WARN), Ui.label(String(InfDip.SANC[x.k][0]) + (" · %s" % InfData.rn(String(x.r)).to_lower() if String(x.r) != "" else "") + (" · вторинні" if x.sec else ""), 13, Ui.FG), W._btn("Зняти", "sm", "check", func(): w._do(InfDip.act_lift(sim, id)))]))
+	var theirs := InfDip.sanctions_by(sim, c, c0)
+	for x in theirs:
+		sl.add_child(Ui.hbox(8, [Ui.icon("alert", 15, Ui.BAD), Ui.label("Проти вас: %s%s" % [String(InfDip.SANC[x.k][0]).to_lower(), (" · %s" % InfData.rn(String(x.r)).to_lower()) if String(x.r) != "" else ""], 13, Ui.BAD)]))
+	var ex := InfDip._main_export(sim, c)
+	var sb := HFlowContainer.new()
+	sb.add_theme_constant_override("h_separation", 6)
+	sb.add_theme_constant_override("v_separation", 6)
+	sb.add_child(W._btn("Ембарго", "sm", "lock", func(): w._do(InfDip.act_sanction(sim, c, "emb")), true, InfDip.SANC.emb[1]))
+	sb.add_child(W._btn("Ембарго з вторинними", "sm", "lock", func(): w._do(InfDip.act_sanction(sim, c, "emb", "", true)), true, "Хто торгує з ними — псує відносини з вами, а сірий обхід через треті держави закрито."))
+	if ex != "":
+		sb.add_child(W._btn("Ембарго: %s" % InfData.rn(ex).to_lower(), "sm", "lock", func(): w._do(InfDip.act_sanction(sim, c, "res", ex)), true, "Заборона купувати в них їхній головний експорт."))
+	sb.add_child(W._btn("Заборона транзиту", "sm", "road", func(): w._do(InfDip.act_sanction(sim, c, "transit")), true, InfDip.SANC.transit[1]))
+	sb.add_child(W._btn("Заморозити активи", "sm", "coins", func(): w._do(InfDip.act_sanction(sim, c, "freeze")), true, InfDip.SANC.freeze[1]))
+	sl.add_child(sb)
+	cb.add_child(Windows._grid(2, [Windows._blk(Ui.vbox(6, [Ui.lbl("Угоди", Ui.FG2), tl])), Windows._blk(Ui.vbox(6, [Ui.lbl("Санкції", Ui.FG2), sl]))]))
+	# pressure, aid, the bloc, war
+	var ol := HFlowContainer.new()
+	ol.add_theme_constant_override("h_separation", 6)
+	ol.add_theme_constant_override("v_separation", 6)
+	for k in InfOps.OPS:
+		var kk: String = k
+		ol.add_child(W._btn("%s · %s" % [InfOps.OPS[k][0], _usd(float(InfOps.OPS[k][3]))], "sm", InfOps.OPS[k][1], func(): w._do(InfOps.act_op(sim, kk, c)), InfGov.cash(sim, c0) >= float(InfOps.OPS[k][3]), "%s Шанс викриття: %d%%." % [InfOps.OPS[k][2], roundi(float(InfOps.OPS[k][4]) * 100.0)]))
+	var aid: float = maxf(2e6, InfGov.revenue(sim, c) * .3)
+	ol.add_child(W._btn("Допомога · %s" % _usd(aid), "sm", "heart", func(): w._do(InfDip.act_aid(sim, c, aid)), InfGov.cash(sim, c0) >= aid, "Гроші їхньому уряду: відносини покращуються."))
+	var mb: Variant = InfDip.bloc_of(sim, c0)
+	if mb != null and int(mb.lead) == c0 and not (mb.mem as Array).has(c):
+		ol.add_child(W._btn("Запросити до блоку", "sm", "users", func(): w._do(InfDip.act_bloc_invite(sim, c))))
+	if not InfWar.at_war(sim, c0, c):
+		ol.add_child(W._dng("Оголосити війну", func(): w._do(InfWar.act_declare(sim, c))))
+	cb.add_child(Windows._blk(Ui.vbox(6, [Ui.lbl("Тиск, допомога, війна", Ui.FG2), ol])))
+	body.add_child(Windows._blk(cb, Ui.LINE_HI))
+
+
+# ====================================================================== «Війни»
+func war(body: VBoxContainer) -> void:
+	var G := _G()
+	var c0 := _me()
+	var X := InfGov.S(sim, c0)
+	var dmg := 0
+	for kind in G.dmg:
+		for ek in G.dmg[kind]:
+			if InfRoads.edges(I, kind).has(ek):
+				dmg += 1
+	body.add_child(_stats([
+		_pw()._st("shield", "Армія", "%s тис." % Ui._f(float(X.army), 1), "ціль %s тис. · %s" % [Ui._f(float(X.army_t), 1), "мобілізація" if X.mob else "мирний час"]),
+		_pw()._st("fist", "Сила", "%d" % roundi(InfGov.power(sim, c0)), "військові × оснащення × постачання × дух"),
+		_pw()._st("fuel", "Постачання", _pct(InfGov.supply(sim, c0)), "пальне й їжа з ваших мереж", "", "good" if InfGov.supply(sim, c0) >= .8 else "warn"),
+		_pw()._st("swords", "Втома від війни", "%d" % roundi(float(X.weary)), "окуповано %s вашої землі" % _pct(InfWar.occupied_share(sim, c0)), "", "bad" if float(X.weary) > 40 else ""),
+		_pw()._st("alert", "Пошкоджені лінії", "%d" % dmg, "відновлюються самі за місяць-два", "", "bad" if dmg > 0 else "")]))
+	if dmg > 0:
+		body.add_child(Ui.hbox(8, [W._btn("Відремонтувати все зараз", "sm", "gear", func():
+			var last := {}
+			for kind in G.dmg.keys():
+				for ek in G.dmg[kind].keys():
+					if InfRoads.edges(I, kind).has(ek):
+						last = InfWar.act_repair(sim, kind, String(ek))
+			w._do(last))]))
+	var mine := InfWar.wars_of(sim, c0)
+	body.add_child(W._sect("Ваші війни · %d" % mine.size()))
+	if mine.is_empty():
+		body.add_child(Ui.label("Ви ні з ким не воюєте.", 13, Ui.FG2))
+	for x in mine:
+		body.add_child(_war_card(x, true))
+	var other: Array = G.wars.filter(func(x): return not mine.has(x))
+	body.add_child(W._sect("Війни у світі · %d" % other.size()))
+	if other.is_empty():
+		body.add_child(Ui.label("У світі мир.", 13, Ui.FG2))
+	for x in other:
+		body.add_child(_war_card(x, false))
+	body.add_child(Ui.hint("Сила армії — військові, оснащення (розвиток держави), постачання пальним і їжею (ваші мережі до міст) і дух (стабільність). Щомісяця сильніший займає трикутники вздовж фронту; міста й підприємства на зайнятій землі працюють на окупанта. Удари по мережах зупиняють лінії й електростанції ворога на місяць-два.", "bulb"))
+
+
+func _war_card(x: Dictionary, mine: bool) -> Control:
+	var c0 := _me()
+	var G := _G()
+	var names := func(a: Array) -> String: return ", ".join(a.map(func(c): return InfGov.nm(sim, int(c))))
+	var v := Ui.vbox(8)
+	var last: Dictionary = x.last
+	var my_a: bool = x.sa.has(c0)
+	var r: float = float(last.get("r", .5))
+	var my_r: float = (r if my_a else 1.0 - r) if mine else r
+	v.add_child(Ui.hbox(10, [Ui.icon("swords", 18, Ui.BAD), W._b("%s  ⟷  %s" % [names.call(x.sa), names.call(x.sb)], 14)]))
+	var held := 0
+	var lost := 0
+	for t in G.occ:
+		var h: int = int(G.occ[t])
+		var o := InfGov.owner(sim, int(t))
+		if x.sa.has(h) and x.sb.has(o):
+			held += 1
+		elif x.sb.has(h) and x.sa.has(o):
+			lost += 1
+	var a_held: int = held if (not mine or my_a) else lost
+	var b_held: int = lost if (not mine or my_a) else held
+	v.add_child(Ui.label("Триває %d міс. · фронт %d трикутників · зайнято: %d / %d · перевага %s" % [int(G.m) - int(x.since), int(last.get("front", 0)), a_held, b_held, _pct(my_r)], 12, Ui.FG2))
+	v.add_child(Windows._meter(my_r, Ui.GOOD if my_r >= .5 else Ui.BAD, 300))
+	if mine:
+		var foe: int = int(x.b) if my_a else int(x.a)
+		var wid: int = int(x.id)
+		var row := HFlowContainer.new()
+		row.add_theme_constant_override("h_separation", 6)
+		row.add_theme_constant_override("v_separation", 6)
+		for k in [["power", "Удар по енергетиці", "bolt"], ["gas", "Удар по газопроводах", "flame"], ["oil", "Удар по нафті", "barrel"], ["road", "Удар по дорогах", "road"]]:
+			var kk: String = k[0]
+			row.add_child(W._btn("%s · %s" % [k[1], _usd(InfWar.STRIKE_COST)], "sm", k[2], func(): w._do(InfWar.act_strike(sim, foe, kk)), InfGov.cash(sim, c0) >= InfWar.STRIKE_COST))
+		v.add_child(row)
+		var pr := HFlowContainer.new()
+		pr.add_theme_constant_override("h_separation", 6)
+		pr.add_theme_constant_override("v_separation", 6)
+		pr.add_child(W._btn("Білий мир", "sm", "handshake", func(): w._do(InfWar.act_peace(sim, wid, "white")), true, "Кордони як до війни: зайняте повертається."))
+		pr.add_child(W._btn("Мир з анексією зайнятого", "sm", "flag", func(): w._do(InfWar.act_peace(sim, wid, "annex")), true, "Кожен залишає собі, що зайняв. Згодяться, лише якщо програють і втомилися."))
+		pr.add_child(W._dng("Капітуляція", func(): w._do(InfWar.act_peace(sim, wid, "cede"))))
+		v.add_child(pr)
+	return Windows._blk(v, Ui.BAD if mine else Ui.LINE)
+
+
+# ====================================================================== «Рішення»
+func cards(body: VBoxContainer) -> void:
+	var G := _G()
+	if G.cards.is_empty():
+		body.add_child(Ui.label("Рішень, що чекають на вас, немає.", 13, Ui.FG2))
+		body.add_child(Ui.hint("Тут з'являються пропозиції угод від інших держав, прохання про допомогу, ультиматуми, біженці на кордоні, вимоги профспілок. Без відповіді за місяць приймається останній варіант.", "info"))
+		return
+	for cd in G.cards:
+		var id: int = int(cd.id)
+		var v := Ui.vbox(8)
+		v.add_child(Ui.hbox(10, [Ui.icon("mail", 18, Ui.ACCENT), W._b(String(cd.t), 15)]))
+		var d := Ui.label(String(cd.d), 13, Ui.FG2)
+		d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		v.add_child(d)
+		v.add_child(Ui.label("Залишилось днів: %d" % maxi(0, int(cd.until) - int(I.day)), 11, Ui.MUTED))
+		var row := Ui.hbox(8)
+		for i in (cd.opts as Array).size():
+			var ii: int = i
+			row.add_child(W._btn(String(cd.opts[i][0]), "pri sm" if i == 0 else "sm", "check" if i == 0 else "close", func(): w._do(InfOps.act_card(sim, id, ii))))
+		v.add_child(row)
+		body.add_child(Windows._blk(v, Ui.LINE_HI))

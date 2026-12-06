@@ -55,11 +55,17 @@ static func set_cls(I: Dictionary, kind: String, ek: String, c: int) -> void:
 		I.ecl[kind][ek] = c
 
 
-## a side's capacity: its class's; a state's old line (the old saves) as the highest
+## a side's capacity: its class's; a state's old line (the old saves) as the highest; «Країна»: a bot's line by
+## its class, a side struck in a war (or by a saboteur) carries next to nothing until mended
 static func cap_of(I: Dictionary, kind: String, ek: String) -> float:
-	if not InfRoads.edges(I, kind).has(ek):
-		return float(CAP[kind][2])
-	return float(CAP[kind][cls_of(I, kind, ek)])
+	var c: float
+	if InfRoads.edges(I, kind).has(ek) or I.get("sown", {}).get(kind, {}).has(ek):
+		c = float(CAP[kind][cls_of(I, kind, ek)])
+	else:
+		c = float(CAP[kind][2])
+	if I.has("gov") and I.gov.dmg.get(kind, {}).has(ek):
+		c *= .02
+	return c
 
 
 ## $ a unit a km
@@ -103,6 +109,19 @@ static func _fresh(sim: Variant, I: Dictionary) -> void:
 static func node_of(sim: Variant, I: Dictionary, m: int) -> Vector2i:
 	_fresh(sim, I)
 	return _mn.get(m, Vector2i(-1, -1))
+
+
+static var _ekm := {}   # ek → its km
+
+
+## a side's km
+static func ekm(sim: Variant, kind: String, ek: String) -> float:
+	var v: Variant = _ekm.get(ek)
+	if v == null:
+		var ab: Array = ends(ek)
+		v = float(InfRoads.step_cost(sim, ab[0], ab[1], kind)[0])
+		_ekm[ek] = v
+	return v
 
 
 static func ends(ek: String) -> Array:
@@ -187,6 +206,9 @@ static func _add(D: Dictionary, kind: String, k: int, r: String, m: int, a: floa
 ## tomorrow, the fares to the corporation (and each side's share of them), the lines' upkeep from it
 static func day(sim: Variant, I: Dictionary) -> void:
 	_fresh(sim, I)
+	if I.has("gov") and int(I.day) % 2 == 1 and I.has("fl_last") and String(I.fl_last.key) == _key:
+		_replay(sim, I)
+		return
 	var S := {}   # kind → group → resource → member → what it made today
 	var U := {}   # … → what its market gave it today (before the lines' limits)
 	for e in I.ents:
@@ -225,8 +247,13 @@ static func day(sim: Variant, I: Dictionary) -> void:
 		for ct in I.cities:
 			if InfSim.kp(I, ct) == k:
 				_add(S, "pass", k, "people", int(ct.id), w * float(ct.pop) / maxf(1e-6, float(pop_k[k])))
-	# matched: in each group, each resource, the nearest along the lines first
-	var TR := {}   # kind → [[from node, to node, user, resource, what its market gave it, km], …]
+	# matched: in each group, each resource, the nearest along the lines first («Країна»: a flow a war or a
+	# sanction stops is not matched — its user goes without it, unless another maker's flow may go)
+	var gov: bool = I.has("gov")
+	var busy: bool = gov and bool(I.gov.get("busy", false))
+	var hot: Dictionary = I.gov.get("hot", {}) if gov else {}
+	var TR := {}   # kind → [[from node, to node, user, resource, what its market gave it, km, maker, grey state], …]
+	var BL := {}   # kind → a user → what was meant for it that no flow could bring
 	for kind in U:
 		var L := []
 		for k in U[kind]:
@@ -264,14 +291,29 @@ static func day(sim: Variant, I: Dictionary) -> void:
 							pairs.append([km, i, j])
 				if pairs.size() > 1:
 					pairs.sort_custom(func(a, b): return a[0] < b[0])
+				var stopped := {}
 				for p in pairs:
 					var x: float = minf(float(src[p[1]][1]), float(dst[p[2]][1]))
 					if x <= 1e-9:
 						continue
+					var gy := -1
+					if gov and busy:
+						var ca := InfGov.cid_of(I, int(src[p[1]][0]))
+						var cb := InfGov.cid_of(I, int(dst[p[2]][0]))
+						if hot.has(ca) or hot.has(cb):
+							gy = InfDip.pass_ok(sim, I, kind, r, ca, cb, path(sim, I, kind, src[p[1]][2], dst[p[2]][2]) if float(p[0]) > 0 else [])
+						if gy == -2:
+							stopped[p[2]] = true
+							continue
 					src[p[1]][1] = float(src[p[1]][1]) - x
 					dst[p[2]][1] = float(dst[p[2]][1]) - x
 					if float(p[0]) > 0:
-						L.append([src[p[1]][2], dst[p[2]][2], int(dst[p[2]][0]), r, x, float(p[0])])
+						L.append([src[p[1]][2], dst[p[2]][2], int(dst[p[2]][0]), r, x, float(p[0]), int(src[p[1]][0]), gy])
+				for j in stopped:
+					if float(dst[j][1]) > 1e-9:
+						if not BL.has(kind):
+							BL[kind] = {}
+						BL[kind][int(dst[j][0])] = float(BL[kind].get(int(dst[j][0]), 0.0)) + float(dst[j][1])
 		TR[kind] = L
 	# the loads, the shares through, the fares
 	var thr_n := {}
@@ -279,20 +321,36 @@ static func day(sim: Variant, I: Dictionary) -> void:
 	var rev := {}
 	var pay := {}   # a user → what it paid today
 	var keep := {}  # kind → the day's flows for the lines' cards: [from node, to node, user, resource, got]
+	var own := {}   # «Країна»: a state → the fares on its lines today
+	var tdd := {}   # «Країна»: "a>b" → the value that crossed from state a to state b today
+	var me := int(I.gov.me) if gov else -1
+	for kind in BL:
+		if not TR.has(kind):
+			TR[kind] = []
 	for kind in TR:
 		var load := {}
 		for t in TR[kind]:
 			for ek in path(sim, I, kind, t[0], t[1]):
 				load[ek] = float(load.get(ek, 0.0)) + float(t[4])
 		var got := {}   # a user → [what was meant for it, what gets through]
+		for m in BL.get(kind, {}):
+			got[m] = [float(BL[kind][m]), 0.0]
 		var F := {}     # ek → [carried today, its fares today, the biggest flow: km at a, at b, how much]
 		var rv := 0.0
 		var kp_ := []
+		var cp := {}    # ek → its capacity today (looked up once a day)
+		var ow := {}    # ek → its owner
 		for t in TR[kind]:
 			var pth: Array = path(sim, I, kind, t[0], t[1])
 			var worst := 1.0
 			for ek in pth:
-				worst = maxf(worst, float(load[ek]) / cap_of(I, kind, ek))
+				var c_: float = cp.get(ek, -1.0)
+				if c_ < 0:
+					c_ = cap_of(I, kind, ek)
+					cp[ek] = c_
+				var q_: float = float(load[ek]) / c_
+				if q_ > worst:
+					worst = q_
 			var g: Array = got.get(t[2], [0.0, 0.0])
 			g[0] += float(t[4])
 			g[1] += float(t[4]) / worst
@@ -300,16 +358,43 @@ static func day(sim: Variant, I: Dictionary) -> void:
 			var real: float = float(t[4]) * thr(I, kind, int(t[2]))   # what reached it today
 			var rt := rate(I, kind, String(t[3]))
 			var fare: float = real * rt * float(t[5])
-			rv += fare
+			if not gov:
+				rv += fare
 			pay[int(t[2])] = float(pay.get(int(t[2]), 0.0)) + fare
 			kp_.append([t[0], t[1], int(t[2]), t[3], real])
-			var d: Dictionary = tree(sim, I, kind, t[0])[0]
+			var d: Dictionary = {}
+			if gov and kind != "pass":   # the trade: what crossed a border, the importer's duty; the grey trade's cut
+				var ca := InfGov.cid_of(I, int(t[6]))
+				var cb := InfGov.cid_of(I, int(t[2]))
+				if ca != cb and ca >= 0 and cb >= 0:
+					var val: float = real * float(I.price.get(String(t[3]), 0.0))
+					var tk := "%d>%d" % [ca, cb]
+					tdd[tk] = float(tdd.get(tk, 0.0)) + val
+					var X: Dictionary = I.gov.st.get(cb, {})
+					if not X.is_empty():
+						X.tar_m = float(X.tar_m) + val * InfDip.duty(sim, ca, cb)
+				if int(t[7]) >= 0:
+					own[int(t[7])] = float(own.get(int(t[7]), 0.0)) + fare * InfDip.GREY
+					if int(t[7]) == me:
+						rv += fare * InfDip.GREY
 			for ek in pth:
-				var ab: Array = ends(String(ek))
 				var f: Array = F.get(ek, [0.0, 0.0, -1.0, -1.0, 0.0])
 				f[0] += real
-				f[1] += real * rt * absf(float(d.get(ab[1], 0.0)) - float(d.get(ab[0], 0.0)))
+				var sh: float = real * rt * ekm(sim, kind, String(ek))
+				f[1] += sh
+				if gov:   # each side's fare to its owner
+					var o: int = ow.get(ek, -2)
+					if o == -2:
+						o = InfGov.edge_owner(I, kind, String(ek))
+						ow[ek] = o
+					if o >= 0:
+						own[o] = float(own.get(o, 0.0)) + sh
+						if o == me:
+							rv += sh
 				if real > float(f[4]):
+					if d.is_empty():
+						d = tree(sim, I, kind, t[0])[0]
+					var ab: Array = ends(String(ek))
 					f[2] = float(d.get(ab[0], 0.0))
 					f[3] = float(d.get(ab[1], 0.0))
 					f[4] = real
@@ -322,10 +407,21 @@ static func day(sim: Variant, I: Dictionary) -> void:
 		# the sides' day, smoothed: [the load (want / capacity), carried, fares, km at a, km at b]
 		var was: Dictionary = I.get("fx", {}).get(kind, {})
 		var nw := {}
-		for ek in InfRoads.edges(I, kind):
+		var eks: Array = InfRoads.edges(I, kind).keys()
+		if gov:   # the bots' lines: those that carry or carried lately
+			for ek in load:
+				if not InfRoads.edges(I, kind).has(ek):
+					eks.append(ek)
+			for ek in was:
+				if not load.has(ek) and not InfRoads.edges(I, kind).has(ek) and float(was[ek][0]) > .005:
+					eks.append(ek)
+		for ek in eks:
 			var o: Array = was.get(ek, [0.0, 0.0, 0.0, -1.0, -1.0])
 			var f: Array = F.get(ek, [0.0, 0.0, -1.0, -1.0, 0.0])
-			var ld: float = float(load.get(ek, 0.0)) / cap_of(I, kind, ek)
+			var c_: float = cp.get(ek, -1.0)
+			if c_ < 0:
+				c_ = cap_of(I, kind, ek)
+			var ld: float = float(load.get(ek, 0.0)) / c_
 			nw[ek] = [lerpf(float(o[0]), ld, SM), lerpf(float(o[1]), float(f[0]), SM), lerpf(float(o[2]), float(f[1]), SM), f[2], f[3]]
 		fx_n[kind] = nw
 	I.thr = thr_n
@@ -350,9 +446,37 @@ static func day(sim: Variant, I: Dictionary) -> void:
 			upk += float(c) if typeof(c) == TYPE_FLOAT else 1e6
 	upk *= InfSim.UPKEEP / 365.0
 	sim.CO.cash = float(sim.CO.cash) + r_all - upk
+	if gov:   # the bots' fares, the trade between the states
+		for c in own:
+			if c != me and I.gov.st.has(c):
+				I.gov.st[c].fare_m = float(I.gov.st[c].fare_m) + float(own[c])
+		InfDip.trade_day(sim, I, tdd)
+		I.fl_last = {"key": _key, "r": r_all, "own": own, "tdd": tdd}
 	I.fin.rev_d = float(I.fin.rev_d) * .9 + r_all * .1
 	I.fin.upk_d = upk
 	I.fin.tot_rev = float(I.fin.tot_rev) + r_all
+	I.fin.tot_upk = float(I.fin.tot_upk) + upk
+
+
+## «Країна»: a day between two of the flows (every other day, for the speed with the bots' networks): the
+## last day's money again — the fares, the bots' and the trade; the loads and the shares through stay
+static func _replay(sim: Variant, I: Dictionary) -> void:
+	var L: Dictionary = I.fl_last
+	var upk := 0.0
+	for kind in InfRoads.ORDER:
+		for k in InfRoads.edges(I, kind):
+			var c: Variant = InfRoads.edges(I, kind)[k]
+			upk += float(c) if typeof(c) == TYPE_FLOAT else 1e6
+	upk *= InfSim.UPKEEP / 365.0
+	sim.CO.cash = float(sim.CO.cash) + float(L.r) - upk
+	var me := int(I.gov.me)
+	for c in L.own:
+		if c != me and I.gov.st.has(c):
+			I.gov.st[c].fare_m = float(I.gov.st[c].fare_m) + float(L.own[c])
+	InfDip.trade_day(sim, I, L.tdd)
+	I.fin.rev_d = float(I.fin.rev_d) * .9 + float(L.r) * .1
+	I.fin.upk_d = upk
+	I.fin.tot_rev = float(I.fin.tot_rev) + float(L.r)
 	I.fin.tot_upk = float(I.fin.tot_upk) + upk
 
 

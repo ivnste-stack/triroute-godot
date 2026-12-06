@@ -757,6 +757,14 @@ func company_colors() -> void:
 				cols.append(Color(.27, .3, .33))
 			set_colors(cols)
 			return
+		"n_rel", "n_def", "n_trade", "n_sanc", "n_war":   # «Країна»: the states coloured by their ties to the player
+			if InfGov.on(sim):
+				set_colors(InfGov.layer_cols(sim, mode))
+				return
+			for c in world.states:
+				cols.append(Color(.42, .45, .49))
+			set_colors(cols)
+			return
 		"grid", "net":   # «Інфраструктура»: a network's layer on the logistics' light land
 			for c in world.states:
 				cols.append(Color(.6, .63, .67) if MapVis.vis("land") else Color(.3, .33, .36))
