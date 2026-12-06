@@ -211,7 +211,7 @@ static func gen(sim: Variant, I: Dictionary, n: int) -> void:
 			rp += rep(I, int(c))
 		x.rew = float(x.rew) * (1.0 + clampf(rp / cs.size(), -5.0, 10.0) * .05)
 		if x.has("est"):   # a line built to order: its price and a margin; the tariffs on it are the profit after
-			x.rew = minf(float(x.rew), float(x.est) * 1.3 + 1e6)
+			x.rew = minf(float(x.rew), float(x.est) * 1.2 + 1e6)
 		x.rew = snappedf(float(x.rew), 10000.0)
 		C.list.append(x)
 		made += 1
@@ -257,7 +257,7 @@ static func _g_link(sim: Variant, I: Dictionary, R: Mulberry) -> Dictionary:
 	return {"key": "link%d%s" % [int(e.id), kind], "cid": int(e.cid), "ent": int(e.id), "net": kind, "who": _ename(I, e),
 		"t": "Мережа «%s» до підприємства %s" % [InfRoads.KINDS[kind][1], InfData.FAC[e.k].n],
 		"d": ("Підприємство стоїть: його продукцію нікуди везти. " if main else "Підприємству бракує: %s. " % p[1][1]) + "Прокладіть %s від міста %s." % [InfRoads.KINDS[kind][0].to_lower(), ct.name],
-		"rew": cost * (.95 + R.next() * .25) + 3e5, "days": 45 + int(R.next() * 60), "hold": 1, "est": cost}
+		"rew": cost * (.9 + R.next() * .25) + 2e5, "days": 45 + int(R.next() * 60), "hold": 1, "est": cost}
 
 
 ## an enterprise short of workers wants them brought from the towns
@@ -349,7 +349,7 @@ static func _g_join(sim: Variant, I: Dictionary, R: Mulberry) -> Dictionary:
 		"who": "Уряд держави %s" % sim.states[int(a.cid)].name,
 		"t": "%s між містами %s і %s" % [InfRoads.KINDS[kind][1], a.name, best.name],
 		"d": "Держава хоче з'єднати свої міста: прокладіть %s, щоб %s і %s були в одній мережі." % [InfRoads.KINDS[kind][0].to_lower(), a.name, best.name],
-		"rew": cost * (1.0 + R.next() * .25) + 5e5, "days": 60 + int(R.next() * 70), "hold": 1, "est": cost}
+		"rew": cost * (.95 + R.next() * .25) + 4e5, "days": 60 + int(R.next() * 70), "hold": 1, "est": cost}
 
 
 ## two governments want a corridor across their border
@@ -376,4 +376,4 @@ static func _g_corridor(sim: Variant, I: Dictionary, R: Mulberry) -> Dictionary:
 		"city": int(a.id), "city2": int(best.id), "net": kind, "who": "Уряди держав %s і %s" % [sa, sb],
 		"t": "Коридор «%s»: %s — %s" % [InfRoads.KINDS[kind][1], a.name, best.name],
 		"d": "%s і %s домовилися про спільну мережу через кордон. Прокладіть %s від міста %s до міста %s. Платять обидві держави." % [sa, sb, InfRoads.KINDS[kind][0].to_lower(), a.name, best.name],
-		"rew": cost * (1.05 + R.next() * .3) + 1e6, "days": 90 + int(R.next() * 90), "hold": 1, "est": cost}
+		"rew": cost * (1.0 + R.next() * .3) + 8e5, "days": 90 + int(R.next() * 90), "hold": 1, "est": cost}
