@@ -1422,23 +1422,13 @@ var _rw: Array = []
 
 
 ## the way from the end to b: «Інфраструктура» the cheapest (InfRoads.route)
-## (the pointer moving: searched again at most every RW_MS, the last way shown meanwhile; a click: at once)
-func _r_way(b: Vector2i, now: bool = false) -> Array:
+func _r_way(b: Vector2i) -> Array:
 	if not InfWorld.on(sim):
 		return PolProd.way_to(sim, _road_at, b)
 	var key := "%s|%s|%s|%d" % [_road_at, b, road_kind, int(InfWorld.of(sim).get("rver", 0))]
 	if key != _rw_key:
-		var t := Time.get_ticks_msec()
-		if b != _rw_want:
-			_rw_want = b
-			_rw_since = t
-		# a long way (its search slow): once the pointer rests on its node
-		if not now and _rw.size() > 1 and _rw[0] == _road_at and (t - _rw_t < RW_MS or (_rw_dt > 8 and t - _rw_since < 110)):
-			return _rw
-		_rw_t = t
 		_rw_key = key
 		_rw = InfRoads.route(sim, _road_at, b, road_kind)
-		_rw_dt = Time.get_ticks_msec() - t
 		_rw_why = ""
 		var st := InfRoads.way(sim, _road_at, b)
 		if _rw != st:   # bent: say why when the straight way meets the sea
@@ -1450,11 +1440,6 @@ func _r_way(b: Vector2i, now: bool = false) -> Array:
 
 
 var _rw_why := ""   # why the way under the pointer is not straight
-var _rw_t := 0      # when it was searched (ms)
-var _rw_dt := 0     # how long that took (ms)
-var _rw_want := Vector2i(-1, -1)   # the node the pointer is on, since when
-var _rw_since := 0
-const RW_MS := 80
 
 
 var _rc_key := ""
@@ -1635,7 +1620,7 @@ func _road_show(q: Variant) -> void:
 func road_to(b: Vector2i) -> bool:
 	if b == _road_at:
 		return false
-	var ns := _r_way(b, true)
+	var ns := _r_way(b)
 	if ns.size() < 2:
 		return false
 	var new_e := []

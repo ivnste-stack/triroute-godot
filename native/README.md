@@ -1,6 +1,6 @@
 # Native module (GDExtension, C++)
 
-Heavy parts of the game in C++: world generation (relief, states, towns, roads, railways, ports, checkpoints); route search later.
+Heavy parts of the game in C++: world generation (relief, states, towns, roads, railways, ports, checkpoints); the way search of «Інфраструктура» on the lattice of half-squares (TRInfPath: the line under the pointer every frame).
 Built with godot-cpp 4.4-stable, runs in Godot 4.4 and newer (the project targets 4.7).
 `src/core/` is plain C++ (no Godot), `src/godot/` binds it to Godot. Built libraries go to `godot/bin/`
 and are committed, so the game opens in Godot without compiling anything.

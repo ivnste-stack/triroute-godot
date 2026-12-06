@@ -80,9 +80,59 @@ static func rnode_round(q: Vector2) -> Vector2i:
 	return Vector2i(roundi(q.x), roundi(q.y))
 
 
+## the native search (TRInfPath, native/src/godot/tr_inf_path.cpp) set up for the world once: the squares'
+## diagonals and every triangle's dearness; null without the native module (then the same in GDScript)
+static var _np: Object = null
+static var _np_w := ""
+static var _np_k := ""
+
+
+static func _nat(sim: Variant) -> Object:
+	if not ClassDB.class_exists("TRInfPath"):
+		return null
+	var w: Dictionary = sim.world_d
+	var wk := "%d|%d|%d|%d" % [int(sim.seed_value), int(w.sqw), int(w.sqh), (w.sql as PackedInt32Array).size()]
+	if _np == null or wk != _np_w:
+		var sql: PackedInt32Array = w.sql
+		var td := PackedFloat32Array()
+		td.resize(sql.size())
+		for t in sql.size():
+			td[t] = -1.0 if sql[t] < 0 else 1.0 + (MOUNT - 1.0) * _mount(sim, t)
+		var sd := PackedInt32Array()
+		for x in w.sqd:
+			sd.append(int(x))
+		_np = ClassDB.instantiate("TRInfPath")
+		_np.setup(int(w.sqw), int(w.sqh), sd, td)
+		_np_w = wk
+		_np_k = ""
+	return _np
+
+
+## … with the sides of the kind searched for (along its own lines the way goes almost free)
+static func _nat_kind(sim: Variant, I: Dictionary, kind: String) -> Object:
+	var np := _nat(sim)
+	if np == null:
+		return null
+	var E := edges(I, kind)
+	var SE := sedges(I, kind)
+	var kk := "%s|%s|%d|%d|%d" % [_np_w, kind, int(I.get("rver", 0)), E.size(), SE.size()]
+	if kk != _np_k:
+		var keys := PackedInt64Array()
+		for D in [E, SE]:
+			for k in D:
+				var v: PackedStringArray = String(k).split(",")
+				keys.append(_ik(Vector2i(int(v[0]), int(v[1])), Vector2i(int(v[2]), int(v[3]))))
+		np.set_own(keys)
+		_np_k = kk
+	return np
+
+
 ## the straight way from a to b along the lattice: each step the one that brings it nearer and keeps nearest
 ## to the line from a to b
 static func way(sim: Variant, a: Vector2i, b: Vector2i) -> Array:
+	var np := _nat(sim)
+	if np != null:
+		return np.way(a, b)
 	var out := [a]
 	var L := Vector2(b - a)
 	var ll := maxf(L.length(), .001)
@@ -236,8 +286,11 @@ static func _gr(sim: Variant, a: Vector2i, b: Vector2i, ik: int) -> Array:
 
 ## a side's km and the dearness of its ground (1 the plain … MOUNT the mountains; -1 the sea)
 static func _ground(sim: Variant, a: Vector2i, b: Vector2i) -> Array:
-	var ts := _tris(sim, a, b)
 	var km: float = Vector2(b - a).length() / PolProd.RF * PolProd.SQ * InfWorld.KM_U
+	var np := _nat(sim)
+	if np != null:
+		return [km, float(np.dear(a, b))]
+	var ts := _tris(sim, a, b)
 	if ts.is_empty():
 		return [km, -1.0]
 	var mt := 0.0
@@ -516,6 +569,10 @@ static func route(sim: Variant, a: Vector2i, b: Vector2i, kind: String) -> Array
 	if a == b:
 		return [a]
 	var I := of(sim)
+	var np := _nat_kind(sim, I, kind)
+	if np != null:   # the native search: the same, a hundred times faster
+		var r: Array = np.route(a, b, SEA_OK.has(kind), SEA, 40, HW)
+		return r if r.size() else way(sim, a, b)
 	var O := _occ(sim, I)
 	var bit := 1 << ORDER.find(kind)
 	var sea := SEA_OK.has(kind)
