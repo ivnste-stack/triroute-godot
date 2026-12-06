@@ -25,6 +25,7 @@ const RATE := {"road": .0006, "power": .0045, "water": .015, "gas": .003, "oil":
 const R_MIN := .09
 const R_MAX := 1.8
 const PASS_RATE := .2
+const V_CAP := .35   # a flow's whole fare: at most this share of the price of what it carries
 const SM := .3   # the smoothing of a line's day
 
 
@@ -357,6 +358,8 @@ static func day(sim: Variant, I: Dictionary) -> void:
 			got[t[2]] = g
 			var real: float = float(t[4]) * thr(I, kind, int(t[2]))   # what reached it today
 			var rt := rate(I, kind, String(t[3]))
+			if kind != "pass" and float(t[5]) > 0:   # a long way: the fare no more than V_CAP of what the unit is worth
+				rt = minf(rt, V_CAP * float(I.price.get(String(t[3]), 0.0)) / float(t[5]))
 			var fare: float = real * rt * float(t[5])
 			if not gov:
 				rv += fare
