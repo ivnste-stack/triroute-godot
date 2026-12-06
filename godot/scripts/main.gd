@@ -748,7 +748,7 @@ func _process(delta: float) -> void:
 	if map != null and map.camera != null:
 		var fo := get_viewport().gui_get_focus_owner()
 		if editor == null:   # the left button drags the map everywhere but in the editor's brushes and while a road is laid
-			map.camera.left_locked = map_ui != null and map_ui.road_on
+			map.camera.left_locked = map_ui != null and map_ui.road_on and not InfWorld.on(session.sim)   # «Інфраструктура»: a click lays a line, a drag moves the map
 		map.camera.keys_on = ((hud != null and hud.visible) or (arc_ui != null and arc_ui.visible) or editor != null) and not modals.is_open() and not (fo is LineEdit or fo is TextEdit)
 	if _live_n % 6 == 0 and win.visible and session != null and session.sim != null:
 		Windows.tick_trips(session.sim, get_tree())
@@ -2356,6 +2356,18 @@ func _on_act(res: Dictionary) -> void:
 			_toggle_window("")
 		map_ui.show_inf("ent" if ent else "city", id)
 		map.camera.look_at_point(Vector2(o.x, o.z + .15), 3.0)
+		return
+	if res.has("inf_state"):   # «Інфраструктура»: a state from «Держави»: its card there, the map over it
+		var c: int = int(res.inf_state)
+		InfWin.picked = c
+		map._mat.set_shader_parameter("sel", c)
+		var cen: Vector2 = InfWorld.of(session.sim).get("cen", {}).get(c, Vector2.ZERO)
+		if cen != Vector2.ZERO:
+			map.camera.look_at_point(cen, 7.0)
+		_win_day = -1
+		if win.visible:
+			_win_tick(true)
+			_restore_scroll(0)   # its card stands at the top
 		return
 	if res.get("lic"):
 		_licence_view()

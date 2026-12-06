@@ -520,7 +520,9 @@ func _on_click(mp: Vector2) -> void:
 		course.click(mp)
 		return
 	if InfWorld.on(sim):   # «Інфраструктура»: an enterprise, a settlement, a state
-		if road_on:   # laying a road: the left button is the road tool's (_unhandled_input)
+		if road_on:   # laying a line: a click (not a drag — that moves the map) lays it there, or takes one down
+			_road_press(mp, Input.is_key_pressed(KEY_SHIFT))
+			_road_paint = false
 			return
 		var ih: Variant = map.infl.hit(mp)
 		if ih != null:
@@ -1470,12 +1472,12 @@ func road_start(n: Vector2i, kind: String = "") -> void:
 	if InfWorld.on(sim):
 		var K: Array = InfRoads.KINDS[road_kind]
 		ic = K[4]
-		lab = Ui.label("%s: наведи, куди вести, — клік прокладе по сторонах трикутників; затисни й веди — піде за курсором." % K[0], 13)
+		lab = Ui.label("%s: наведи, куди вести, — клік прокладе по сторонах трикутників. Затисни ліву кнопку й тягни — рухається мапа." % K[0], 13)
 		lab2 = Ui.label("Несе %s. Лінія до міста вмикає підприємство; між містами — об'єднує їхні мережі. Shift + клік — продовжити з іншої точки лінії, міста чи підприємства." % K[5], 12, Ui.FG2)
 		if road_del:
 			ic = "trash"
-			lab = Ui.label("%s — розбирання: наведи на свою лінію, клік розбере її відрізок між містами, підприємствами чи розгалуженнями." % K[0], 13)
-			lab2 = Ui.label("Повертається %d%% вартості. Державні лінії не розбираються. Підприємства, які живила лінія, відключаться." % roundi(InfRoads.SALVAGE * 100), 12, Ui.FG2)
+			lab = Ui.label("%s — розбирання: наведи на лінію, клік розбере її відрізок між містами, підприємствами чи розгалуженнями." % K[0], 13)
+			lab2 = Ui.label("Ваша лінія повертає %d%% вартості, державна — нічого. Підприємства й міста, які вона живила, відключаться." % roundi(InfRoads.SALVAGE * 100), 12, Ui.FG2)
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 4)
 		for k in InfRoads.ORDER:
@@ -1491,7 +1493,7 @@ func road_start(n: Vector2i, kind: String = "") -> void:
 	var tools: Array = [Ui.icon(ic, 16, Ui.ACCENT), Ui.vbox(2, [lab, lab2, _road_lab])]
 	if InfWorld.on(sim):
 		var del := W._btn("Будувати" if road_del else "Розібрати", "sm", "road" if road_del else "trash", func(): _road_del_set(not road_del))
-		del.tooltip_text = "Повернутися до прокладання" if road_del else "Розібрати свою лінію цієї мережі"
+		del.tooltip_text = "Повернутися до прокладання" if road_del else "Розібрати лінію цієї мережі (свою чи державну)"
 		tools.append(del)
 	if not road_del:
 		tools.append(undo)
@@ -1744,7 +1746,7 @@ func _road_drag(mp: Vector2) -> void:
 
 
 func _unhandled_input(e: InputEvent) -> void:
-	if not road_on or sim == null:
+	if not road_on or sim == null or InfWorld.on(sim):   # «Інфраструктура»: the left button drags the map, a click lays (_on_click)
 		return
 	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
 		get_viewport().set_input_as_handled()

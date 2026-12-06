@@ -237,9 +237,11 @@ static func act_unstep(sim: Variant, a: Vector2i, b: Vector2i, refund: float, ki
 const SALVAGE := .25   # what a line taken down gives back of what it cost (the scrap, the pipes and the wires)
 
 
-## the player's line of the kind nearest the point q (in the lattice's node units), within r of it: [a, b] or []
+## the line of the kind (the player's or a state's) nearest the point q (in the lattice's node units), within r of
+## it: [a, b] or []
 static func own_near(sim: Variant, I: Dictionary, q: Vector2, kind: String, r: float = 1.2) -> Array:
 	var E := edges(I, kind)
+	var SE := sedges(I, kind)
 	var c := PolProd.rnode_round(q)
 	var best: Array = []
 	var bd := r
@@ -249,7 +251,7 @@ static func own_near(sim: Variant, I: Dictionary, q: Vector2, kind: String, r: f
 			var a := c + Vector2i(dx, dy)
 			for b in PolProd.nbrs(sim, a):
 				var k := PolProd._ek(a, b)
-				if seen.has(k) or not E.has(k):
+				if seen.has(k) or not (E.has(k) or SE.has(k)):
 					continue
 				seen[k] = true
 				var d := Geometry2D.get_closest_point_to_segment(q, Vector2(a), Vector2(b)).distance_to(q)
@@ -259,13 +261,14 @@ static func own_near(sim: Variant, I: Dictionary, q: Vector2, kind: String, r: f
 	return best
 
 
-## the stretch of the player's line a side is on: on along it both ways through the nodes where it only goes on
-## (not a town, an enterprise or a fork), in order
+## the stretch of the line a side is on: on along it both ways through the nodes where it only goes on (not a
+## town, an enterprise or a fork), in order
 static func stretch(sim: Variant, I: Dictionary, a: Vector2i, b: Vector2i, kind: String) -> Array:
 	var E := edges(I, kind)
+	var SE := sedges(I, kind)
 	var H := hubs(sim, I)
 	var own_nb := func(n: Vector2i) -> Array:
-		return PolProd.nbrs(sim, n).filter(func(o): return E.has(PolProd._ek(n, o)))
+		return PolProd.nbrs(sim, n).filter(func(o): var k := PolProd._ek(n, o); return E.has(k) or SE.has(k))
 	var out: Array = [a, b]
 	for dir in 2:
 		var prev: Vector2i = out[1] if dir == 0 else out[out.size() - 2]
@@ -297,19 +300,22 @@ static func salvage(I: Dictionary, nodes: Array, kind: String) -> float:
 	return v * SALVAGE
 
 
-## the player's line taken down along a run of nodes: a share of its cost back, the networks it joined apart
+## a line taken down along a run of nodes (the player's: a share of its cost back; a state's old one: nothing),
+## the networks it joined apart
 static func act_demolish(sim: Variant, nodes: Array, kind: String) -> Dictionary:
 	var I := of(sim)
 	var E := edges(I, kind)
+	var SE := sedges(I, kind)
 	var back := salvage(I, nodes, kind)
 	var n := 0
 	var km := 0.0
 	for i in range(1, nodes.size()):
-		if E.erase(PolProd._ek(nodes[i - 1], nodes[i])):
+		var k := PolProd._ek(nodes[i - 1], nodes[i])
+		if E.erase(k) or SE.erase(k):
 			n += 1
 			km += float(step_cost(sim, nodes[i - 1], nodes[i], kind)[0])
 	if n == 0:
-		return {"tone": "warn", "t": "Нічого розбирати", "d": "Тут немає вашої лінії цієї мережі"}
+		return {"tone": "warn", "t": "Нічого розбирати", "d": "Тут немає лінії цієї мережі"}
 	sim.CO.cash = float(sim.CO.cash) + back
 	var was := _linked(I)
 	relink(sim)

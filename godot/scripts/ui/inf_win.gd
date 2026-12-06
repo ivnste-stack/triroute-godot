@@ -273,6 +273,15 @@ func _ctr_card(x: Dictionary, mine: bool) -> Control:
 	return Windows._blk(v, Ui.ACCENT if mine else Ui.LINE)
 
 
+## a square button with an icon only (its name shows under the pointer)
+func _sq_btn(ic: String, tip: String, on: bool, cb: Callable) -> Button:
+	var b := Windows._btn("", "pri sm" if on else "sm", ic, cb, true, tip)
+	b.custom_minimum_size = Vector2(40, 38)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	return b
+
+
 # ====================================================================== «Економіка світу»
 func econ(body: VBoxContainer) -> void:
 	var out := 0.0
@@ -288,18 +297,19 @@ func econ(body: VBoxContainer) -> void:
 		_pw()._st("globe", "Міжнародна торгівля", _usd(trade), "на добу між державами"),
 		_pw()._st("factory", "Працюють на повну", "%s з %s" % [Ui.grp(int(n.ok)), Ui.grp(I.ents.size())], "підприємств"),
 		_pw()._st("alert", "Зупинено", Ui.grp(int(n.stop) + int(n.off)), "дефіцит: %s" % Ui.grp(int(n.short)), "", "bad" if int(n.stop) + int(n.off) > 0 else "")]))
-	# the classes to pick
-	var fl := HFlowContainer.new()
+	# the classes to pick: square icons in an even grid, the name in the tooltip
+	var fl := GridContainer.new()
+	fl.columns = 9
 	fl.add_theme_constant_override("h_separation", 6)
 	fl.add_theme_constant_override("v_separation", 6)
-	fl.add_child(Windows._btn("Усі ресурси", "pri sm" if res_cls < 0 else "sm", "box", func():
+	fl.add_child(_sq_btn("box", "Усі ресурси", res_cls < 0, func():
 		res_cls = -1
 		w._do({})))
 	for i in InfData.CLS.size():
 		var ci: int = i
 		if not InfData.RES.values().any(func(x): return int(x[1]) == ci):
 			continue
-		fl.add_child(Windows._btn(InfData.CLS[i][0], "pri sm" if res_cls == i else "sm", InfData.CLS[i][2], func():
+		fl.add_child(_sq_btn(InfData.CLS[i][2], InfData.CLS[i][0], res_cls == i, func():
 			res_cls = ci
 			w._do({})))
 	body.add_child(fl)
@@ -321,12 +331,7 @@ func econ(body: VBoxContainer) -> void:
 			Ui.num("%s %s" % [InfData.num(float(f[0])), R[2]], 13), Ui.num("%s %s" % [InfData.num(float(f[1])), R[2]], 13),
 			Ui.num(("+" if bal >= 0 else "−") + InfData.num(absf(bal)), 13, Ui.GOOD if bal >= 0 else Ui.BAD), Ui.num(days, 13, Ui.FG2),
 			Ui.num("—" if float(R[3]) <= 0 else ("$%s %s" % [InfData.num(pr), ("▲" if ch > .02 else ("▼" if ch < -.02 else ""))]), 13, Ui.BAD if ch > .02 else (Ui.GOOD if ch < -.02 else Ui.FG2))])
-	body.add_child(_tb([["Ресурс", 0, false], ["Виробл.", 78, true], ["Спожив.", 78, true], ["Баланс", 62, true], ["Запаси", 50, true], ["Ціна", 62, true]], rows))
-	body.add_child(W._sect("Перевірки генератора світу"))
-	var crow := []
-	for x in InfWorld.check(sim):
-		crow.append([Ui.hbox(8, [Ui.icon("check" if x[1] else "alert", 15, Ui.GOOD if x[1] else Ui.WARN), Ui.label(x[0], 13, Ui.FG)]), InfCard._wrap(x[2])])
-	body.add_child(_tb([["Перевірка", 180, false], ["Результат", 0, false]], crow))
+	body.add_child(_tb([["Ресурс", 0, false], ["Виробл.", 78, true], ["Спожив.", 78, true], ["Баланс", 62, true], ["Запаси", 50, true], ["Ціна", 74, true]], rows))
 
 
 # ====================================================================== «Підприємства»
@@ -525,19 +530,21 @@ func states(body: VBoxContainer) -> void:
 		_state_card(body, picked)
 	body.add_child(W._sect("Держави · %d" % ids.size()))
 	var rows := []
+	var go := []
 	for c in ids:
 		var cc: int = c
 		var S := Polity.of(sim, c)
-		var nm := _clickable(Ui.vbox(0, [_flag_name(c), Ui.label(Polity.SPEC[S.spec][0], 11, Ui.MUTED)]), func():
-			picked = -1 if picked == cc else cc
-			w._do({}))
+		var nm := Ui.vbox(0, [_flag_name(c), Ui.label(Polity.SPEC[S.spec][0], 11, Ui.MUTED)])
+		go.append(func(): w._do({"inf_state": cc}))   # the whole row: the state's card and the map over it
 		var cells := [nm, Ui.num(Ui.people(float(pop.get(c, 0.0))), 13), Ui.num(_usd(float(I.c[c].get("out_d", 0.0))), 13)]
 		for r in ["power", "water_p", "heat"]:
 			var q := InfSim.ratio(I, c, r)
 			cells.append(Ui.num(_pct(q), 13, _q_col(q)))
 		cells.append(Ui.num("%d%%" % roundi(float(I.c[c].tariff) * 100.0), 13, Ui.FG2))
 		rows.append(cells)
-	body.add_child(_tb([["Держава", 0, false], ["Населення", 74, true], ["Випуск/добу", 84, true], ["Енерг.", 46, true], ["Вода", 42, true], ["Тепло", 44, true], ["Мито", 40, true]], rows))
+	var tb := _tb([["Держава", 0, false], ["Населення", 74, true], ["Випуск/добу", 84, true], ["Енерг.", 46, true], ["Вода", 42, true], ["Тепло", 44, true], ["Мито", 40, true]], rows)
+	_link_rows(tb, go)
+	body.add_child(tb)
 
 
 func _state_card(body: VBoxContainer, cid: int) -> void:
