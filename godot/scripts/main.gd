@@ -193,6 +193,7 @@ func _ready() -> void:
 	_bb.copy_mode = BackBufferCopy.COPY_MODE_VIEWPORT if Ui.blur else BackBufferCopy.COPY_MODE_DISABLED
 	_ui.add_child(_bb)
 	map_ui = MapUi.new()
+	NetWin.mu = map_ui
 	map_ui.visible = false
 	map_ui.acted.connect(_on_act)
 	map_ui.open_window.connect(func(id): if hud.open_window != id: _toggle_window(id))
@@ -561,7 +562,7 @@ func _new_game_dialog() -> void:
 			"nat": "Країна: ви — уряд однієї держави й будівельник її мереж. Податки, армія й стабільність; дипломатія, торговельні угоди й блоки; торгівля йде вашими й чужими лініями — санкції й війни її зупиняють. Усі інші держави — боти з характерами: будують свої мережі, торгують, тиснуть і воюють.",
 			"inf": "Інфраструктура: ви — міжнародна інфраструктурна корпорація. Світ живе власною економікою: шахти, заводи, електростанції, ферми й міста п'яти рівнів пов'язані ланцюжками ресурсів, держави торгують тим, чого їм бракує. Знаходьте дефіцити — їх усуватимуть ваші мережі: дороги й залізниці, ЛЕП, водопроводи, трубопроводи й зв'язок.",
 			"arcade": "Аркада: одна країна, столиця — головний хаб. Замовлення йдуть з міст у хаб і з хабу в місто призначення. Прокладайте маршрути, ставте на них машини й розширюйте хаби, щоб жодне місто не почервоніло від затримок. Міста приєднуються одне за одним, замовлень дедалі більше.",
-			"alt": "Альтернативний баланс — мережа терміналів: вантаж чекає у відправника, ви забираєте його кільцевими рейсами, збираєте на складах хабів і везете магістралями (своєю технікою чи партнерами), консолідуючи багато вантажів в одному рейсі. Хаби мають склад, пропускну здатність, модулі для потягів, суден і літаків; рейси можна поставити на розклад."}.get(_ng.mode, "")
+			"alt": "Альтернативний баланс — мережа терміналів і відкритий світ: уся мапа доступна одразу, а міжнародної ліцензії немає — у кожній країні, де хочете працювати, оформлюєте дозвіл. Біржа показує замовлення з усього світу або, коли клацнете на країну, лише звідти. Вантаж чекає у відправника, ви забираєте його кільцевими рейсами, збираєте на складах хабів і везете магістралями (своєю технікою чи партнерами), консолідуючи багато вантажів в одному рейсі. Хаби мають склад, пропускну здатність, модулі для потягів, суден і літаків; рейси можна поставити на розклад."}.get(_ng.mode, "")
 	var nat_box := Ui.vbox(10)
 	c.add_child(field.call("Режим", Ui.seg([["classic", "Класичний"], ["mm", "Мультимодальний (тест)"], ["alt", "Альтернативний баланс"], ["inf", "Інфраструктура"], ["nat", "Країна"], ["arcade", "Аркада"]], _ng.mode, func(v):
 		_ng.mode = v
@@ -819,6 +820,16 @@ func _process_t(delta: float) -> void:
 			_win_tick()
 		if InfGov.on(sim):
 			_nat_tick(sim)
+		if sim.alt():   # «Альтернативний баланс»: the board follows the country picked on the map
+			var cty: int = map_ui.sel_c if map_ui.insp_open() else -1
+			if cty != NetWin.cty:
+				NetWin.cty = cty
+				if cty >= 0:
+					sim.net_fill_cty(cty)
+					map_ui.refresh()
+				if win.visible and hud.open_window == "coJobs":
+					_win_tick(true)
+					_restore_scroll(0)
 		while sim.toasts.size():
 			var t: Dictionary = sim.toasts.pop_front()
 			toasts.push(t.tone, t.t, t.d)
@@ -1317,7 +1328,16 @@ func _on_world(w: Dictionary) -> void:
 		if _args.has("place"):
 			map_ui.show_place(session.sim.CO.hq if _args.place == "hq" else int(_args.place))
 		if _args.has("country"):
-			map_ui.show_country(int(_args.country))
+			var cc := int(_args.country)
+			if _args.country == "nb":   # test: the nearest foreign country (its card, the board filtered by it)
+				var hp: Dictionary = session.sim.hq_p()
+				var bd := 1e9
+				for p in session.sim.PL:
+					var dd := Vector2(p.x - hp.x, p.z - hp.z).length()
+					if p.cid != hp.cid and p.land == hp.land and dd < bd:
+						bd = dd
+						cc = p.cid
+			map_ui.show_country(cc)
 		if _args.has("win"):
 			_toggle_window(_args.win)
 			if _args.has("countryhubs"):   # test: the cities of a country, from «Відкрити хаб у країні»
@@ -2118,7 +2138,7 @@ func _licence_view() -> void:
 		map.set_zones(PolProd.zone_bytes(sim), int(sim.world_d.sqw), int(sim.world_d.sqh))
 	map.inc_base.visible = not pol   # «Держава»: no road situations, weather or pirates on the map
 	map.inc_top.visible = not pol
-	if sim.CO.get("tier", 1) < 5 and not pol:   # «Держава»: the whole world open
+	if sim.CO.get("tier", 1) < 5 and not pol and not sim.alt():   # «Держава», «Альтернативний баланс»: the whole world open
 		for p in sim.PL:
 			if sim.co_scope(p):
 				cids[p.cid] = true

@@ -1965,6 +1965,8 @@ func _build_insp(keep: bool = false) -> void:
 		v.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		kv.add_child(v)
 	B.add_child(W._blk(kv))
+	if sim.alt() and CO.tier >= 1:
+		_wp_sect(B, k)
 	if sp != null:
 		_biz_insp(B, sp)
 	# your hubs here
@@ -1997,6 +1999,30 @@ func _build_insp(keep: bool = false) -> void:
 	_fit_insp.call_deferred()
 	get_tree().process_frame.connect(_fit_insp, CONNECT_ONE_SHOT)   # again once wrapped text has its size
 	get_viewport().update_mouse_cursor_state()
+
+
+## «Альтернативний баланс»: the permit to work in the country, and the board with its orders
+func _wp_sect(B: VBoxContainer, k: int) -> void:
+	var CO := sim.CO
+	B.add_child(W._sect("Дозвіл на роботу"))
+	if CO.hq != null and sim.PL[CO.hq].cid == k:
+		B.add_child(W._icl("check", "Ваша країна: працюєте без дозволу", Ui.GOOD))
+	elif sim.wp_ok(k):
+		B.add_child(W._icl("check", "Дозвіл є: замовлення звідси й сюди, хаби тут", Ui.GOOD))
+	elif sim.wp_wait(k):
+		B.add_child(W._icl("doc", "Документи на розгляді: ще %s" % Ui.days(maxf(0, CO.wp[str(k)].d - sim.day)), Ui.WARN))
+	else:
+		var c := sim.wp_cost(k)
+		B.add_child(W._note("Без дозволу не можна брати замовлення, що починаються або закінчуються тут, і відкривати хаби. Транзитом проїжджати можна."))
+		var why := "Поки триває конфлікт, дозволи тут не видають." if sim.in_conf(k) else ("Бракує грошей." if CO.cash < c else "Реєстрація, місцевий агент і застава. Оформлення триває %s." % Ui.days(sim.wp_days(k)))
+		var b := W._btn("Оформити дозвіл · %s · %s" % [Ui.usd(c), Ui.days(sim.wp_days(k))], "pri sm", "doc", func(): acted.emit(sim.act_wp(k)),
+			CO.cash >= c and not sim.in_conf(k), W._tip("Дозвіл на роботу", why))
+		b.size_flags_horizontal = Control.SIZE_FILL
+		B.add_child(b)
+	var n: int = CO.board.filter(func(x): return not x.get("taken") and sim.PL[x.from].cid == k).size()
+	var jb := W._btn("Біржа: замовлення звідси" + (" · %d" % n if n else ""), "sm", "box", func(): open_window.emit("coJobs"))
+	jb.size_flags_horizontal = Control.SIZE_FILL
+	B.add_child(jb)
 
 
 ## #insp: 330 wide at the right edge, never past the screen
@@ -2118,6 +2144,10 @@ func _place_row(p: Dictionary) -> PanelContainer:
 			right = W._btn(Ui.usd(cost * D.HUB_UP[h.lvl]), "sm", "up", func(): acted.emit(sim.act_hub_up(pid)))
 		else:
 			right = Ui.pill(sim.hub_lv(4), "good")
+	elif can and not sim.wp_ok(p.cid):
+		right = Ui.pill("", "", "lock")
+		right.tooltip_text = W._tip("Потрібен дозвіл", "Хаб тут — після дозволу на роботу в країні: розділ «Дозвіл на роботу» вище.")
+		right.mouse_filter = Control.MOUSE_FILTER_STOP
 	elif can:
 		right = _hub_btns(p)
 	else:

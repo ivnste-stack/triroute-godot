@@ -856,7 +856,9 @@ func _process_t(delta: float) -> void:
 	_put(_kpi_vals[4], [[str(CO.veh.size())]])
 	_put(_kpi_vals[5], [[str(CO.hubs.size())]])
 	_put(_kpi_vals[6], [[str(staff)]])
-	_put(_kpi_vals[7], [["%d/%d" % [int(studio.get("lic", CO.tier)), GameData.LIC.size() - 1]]])
+	var la: int = 1 if CO.get("alt", false) else 0   # «Альтернативний баланс»: no third licence
+	var lt := int(studio.get("lic", CO.tier))
+	_put(_kpi_vals[7], [["%d/%d" % [lt - (la if lt >= 4 else 0), GameData.LIC.size() - 1 - la]]])
 	# the bottom bar
 	_speed_state()
 	var fr := session.fraction()

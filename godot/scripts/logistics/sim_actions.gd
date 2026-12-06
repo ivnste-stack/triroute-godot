@@ -300,9 +300,9 @@ func act_recand(id: String) -> Dictionary:
 # ---------- licences, permits, upgrades ----------
 ## coLicOK: the conditions of the next licence: {ok, r: [[met, what, have]…]}
 func lic_ok() -> Dictionary:
-	if CO.tier + 1 >= D.LIC.size():
+	if lic_nx() >= D.LIC.size():
 		return {"ok": false, "r": []}
-	var n: Dictionary = D.LIC[CO.tier + 1]
+	var n: Dictionary = D.LIC[lic_nx()]
 	var r := []
 	var f: bool = CO.get("fast", false)   # the fast progress: a fifth of the deliveries, a lower rating
 	var rat: float = maxf(3.0, n.rat - .5) if f and n.rat > 0 else float(n.rat)
@@ -318,15 +318,85 @@ func lic_ok() -> Dictionary:
 
 
 func act_lic() -> Dictionary:
-	if CO.tier + 1 >= D.LIC.size() or not lic_ok().ok:
+	if lic_nx() >= D.LIC.size() or not lic_ok().ok:
 		return {}
-	var n: Dictionary = D.LIC[CO.tier + 1]
+	var n: Dictionary = D.LIC[lic_nx()]
 	CO.cash -= n.cost
-	CO.tier += 1
+	CO.tier = lic_nx()
 	if CO.tier == 2:
 		co_tender_offers()
 	co_news("good", "doc", "%s отримала ліцензію «%s»" % [CO.name, n.n])
 	return {"tone": "good", "t": n.n, "d": n.d, "lic": true}
+
+
+## the next licence: in «Альтернативний баланс» there is no «Міжнародні перевезення» — the whole map is open and
+## each country wants its own permit to work (cp_*), so after the second licence comes the fourth
+func lic_nx() -> int:
+	return 4 if CO.tier + 1 == 3 and CO.get("alt", false) else CO.tier + 1
+
+
+## a licence shown in the game: there the third one is skipped, what it opened comes with the fourth
+func lic_skip(i: int) -> bool:
+	return i == 3 and CO.get("alt", false)
+
+
+func lic_n(i: int) -> String:
+	return D.LIC[4 if lic_skip(i) else i].n
+
+
+# ---------- permits to work in a country («Альтернативний баланс») ----------
+## CO.wp: {cid: {"st": "wait" | "ok", "d": the day it is ready}}. The home country needs none. Without it the
+## company takes no orders that start or end there and has no hubs there; the trucks may pass through.
+func wp_ok(cid: int) -> bool:
+	if not CO.get("alt", false) or CO.hq == null or cid == PL[CO.hq].cid:
+		return true
+	return CO.get("wp", {}).get(str(cid), {}).get("st", "") == "ok"
+
+
+func wp_wait(cid: int) -> bool:
+	return CO.get("wp", {}).get(str(cid), {}).get("st", "") == "wait"
+
+
+## the fee: registration, a local agent, the deposit — dearer in a rich, big or unsafe country
+func wp_cost(cid: int) -> float:
+	var n := 0
+	for p in PL:
+		if p.cid == cid:
+			n += 1
+	return JS.round_js((3500 + 700 * sqrt(float(n))) * price_k(cid) * (1 + co_risk(cid) * .6) / 500.0) * 500.0
+
+
+## the days of the paperwork: longer where the bureaucracy is heavy and on another continent
+func wp_days(cid: int) -> int:
+	var d := 4 + int(round(bur(cid) / 10.0)) + int(round((100 - float(states[cid].stability)) / 25.0))
+	if CO.hq != null and PL[CO.hq].land != _cty_land(cid):
+		d += 3
+	return d
+
+
+func _cty_land(cid: int) -> int:
+	for p in PL:
+		if p.cid == cid:
+			return p.land
+	return -1
+
+
+func act_wp(cid: int) -> Dictionary:
+	if wp_ok(cid) or wp_wait(cid):
+		return {}
+	if in_conf(cid):
+		return _toast("warn", "Країна у стані конфлікту", "Поки триває конфлікт, дозволи там не видають")
+	var c := wp_cost(cid)
+	if CO.cash < c:
+		return _toast("warn", "Бракує грошей", "Дозвіл на роботу коштує " + usd_s(c))
+	CO.cash -= c
+	CO.m.other += c
+	if not CO.has("wp"):
+		CO.wp = {}
+	var n := wp_days(cid)
+	CO.wp[str(cid)] = {"st": "wait", "d": day + n}
+	co_news("", "doc", "%s подала документи на дозвіл на роботу в країні %s" % [CO.name, states[cid].name])
+	return _toast("good", "Документи подано", "%s · дозвіл буде за %s" % [states[cid].name, _days(n)])
 
 
 func act_perm(id: String) -> Dictionary:
@@ -382,6 +452,8 @@ func act_hub(pid: int, rent: Variant = null) -> Dictionary:
 	var p: Dictionary = PL[pid]
 	if hub_at(pid) != null or not co_scope(p):
 		return {}
+	if not wp_ok(p.cid):
+		return _toast("warn", "Потрібен дозвіл на роботу", "%s: оформіть його в картці країни" % states[p.cid].name)
 	var ab: bool = hub_abroad(p) if rent == null else bool(rent)
 	var c := hub_rent_deposit(p) if ab else hub_cost(p)
 	if CO.cash < c:
@@ -651,7 +723,7 @@ func act_sandbox() -> Dictionary:
 		var best: Variant = null
 		var bd := 1e9
 		for p in PL:
-			if mode_ok(m, p) and co_scope(p) and hub_at(p.id) == null:
+			if mode_ok(m, p) and co_scope(p) and wp_ok(p.cid) and hub_at(p.id) == null:
 				var d := Vector2(p.x - hq.x, p.z - hq.z).length() + (0.0 if p.cid == me else 3.0)
 				if d < bd:
 					bd = d

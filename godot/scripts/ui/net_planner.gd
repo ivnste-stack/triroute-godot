@@ -534,7 +534,7 @@ func _panel_build() -> void:
 	for q in ms.size():   # no station, port or airport where the next point would start from
 		if ms[q] != "road" and not sim.net_multi_ok():   # other kinds of transport come with the licence
 			mb[q].disabled = true
-			mb[q].tooltip_text = "%s — з ліцензії «%s»" % [MODE_N[ms[q]], D.LIC[3].n]
+			mb[q].tooltip_text = "%s — з ліцензії «%s»" % [MODE_N[ms[q]], sim.lic_n(3)]
 		elif not sim.node_ok(ms[q], lt):
 			mb[q].disabled = true
 			mb[q].tooltip_text = "У %s немає %s" % [lt.name, {"rail": "залізничної станції", "sea": "порту", "air": "аеропорту"}.get(ms[q], "дороги")]
@@ -554,7 +554,7 @@ func _panel_build() -> void:
 	dd.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	B.add_child(dd)
 	if st.vid < 0 and not sim.net_part_ok(st.m):   # nobody free and no partners yet
-		B.add_child(Ui.margin(Ui.hint("[b]Вільної техніки немає.[/b] Дочекайтеся, поки повернеться машина, або купіть ще одну в «Автопарку». Партнери-перевізники — з ліцензії «%s»." % D.LIC[2 if st.m == "road" else 3].n, "truck", Ui.WARN), 0, 6, 0, 0))
+		B.add_child(Ui.margin(Ui.hint("[b]Вільної техніки немає.[/b] Дочекайтеся, поки повернеться машина, або купіть ще одну в «Автопарку». Партнери-перевізники — з ліцензії «%s»." % sim.lic_n(2 if st.m == "road" else 3), "truck", Ui.WARN), 0, 6, 0, 0))
 	elif st.vid < 0:   # partners know the market: they keep most of the pay for their part of the way
 		B.add_child(Ui.margin(Ui.hint("[b]Своєї техніки тут немає.[/b] Партнер бере за бронювання й тонни: один вантаж коштує більше, ніж платить замовник, повна машина чи потяг багатьох — десь половину. Найбільший заробіток — на власній техніці." if cars.size() == 1 else "[b]Партнер.[/b] Бере за бронювання й тонни: один вантаж коштує більше, ніж платить замовник, повна машина чи потяг багатьох — десь половину. Найбільший заробіток — на власній техніці.", "handshake", Ui.WARN), 0, 6, 0, 0))
 	st.planned = st.way.size() > 0

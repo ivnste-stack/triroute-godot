@@ -53,7 +53,7 @@ func net_init() -> void:
 	CO.staff.driver += 1
 	# a fuller board from the first day: consolidation needs freight
 	var i := 0
-	while i < 60 and CO.board.size() < co_board_max():
+	while i < 90 and CO.board.size() < co_board_max():
 		var k: Variant = co_gen()
 		if k != null:
 			CO.board.append(k)
@@ -77,6 +77,23 @@ func net_multi_ok() -> bool:
 
 func alt() -> bool:
 	return CO.get("alt", false)
+
+
+## «Альтернативний баланс»: the whole map is open from the start (the permits of each country instead of the
+## international licence)
+func co_scope(p: Dictionary) -> bool:
+	return true if alt() and CO.tier >= 1 else super.co_scope(p)
+
+
+## the paperwork done: the permits whose day came (once a day)
+func wp_day() -> void:
+	for key in CO.get("wp", {}):
+		var x: Dictionary = CO.wp[key]
+		if x.st == "wait" and day >= x.d:
+			x.st = "ok"
+			var nm: String = states[int(key)].name
+			co_news("good", "doc", "%s отримала дозвіл на роботу в країні %s" % [CO.name, nm])
+			toasts.append(_toast("good", "Дозвіл на роботу: " + nm, "Тепер можна брати замовлення звідти й туди та відкривати там хаби"))
 
 
 ## the terminal of a hub (created with the hub; gone with it)
@@ -240,11 +257,12 @@ func _co_gen() -> Variant:
 	return net_gen()
 
 
-## the orders on the board still open (the ones taken stay shown, marked, but take no place)
+## the orders on the board still open (the ones taken stay shown, marked, but take no place; the extra ones of a
+## picked country neither)
 func net_board_n() -> int:
 	var n := 0
 	for k in CO.board:
-		if not k.get("taken"):
+		if not k.get("taken") and not k.has("cty"):
 			n += 1
 	return n
 
@@ -259,7 +277,39 @@ func co_board_max() -> int:
 	for h in CO.hubs:
 		s += h.lvl
 		mods += _T(h.pid).mods.size()
-	return 14 + CO.tier * 3 + s * 3 + mods * 2 + int(JS.round_js(msk("cco") * 6))
+	return 30 + CO.tier * 4 + s * 3 + mods * 2 + int(JS.round_js(msk("cco") * 6))
+
+
+## the orders that fill the world board (the ones of a country the player looks at come on top of it)
+func board_cnt() -> int:
+	if not alt():
+		return super.board_cnt()
+	return CO.board.filter(func(k): return not k.has("cty")).size()
+
+
+## the orders of one country (the board filtered by a click on it): once a day the shippers there put up some
+## more of their own, so a country is never empty when the player looks at it
+const NET_CTY_N := 8
+const NET_MINE := .65   # the share of the world board from the countries the company works in
+
+
+func net_fill_cty(cid: int) -> void:
+	if not alt() or CO.tier < 1 or cid < 0 or cid >= states.size():
+		return
+	var fd: Dictionary = CO.net.get("cfill", {})
+	CO.net.cfill = fd
+	if fd.get(str(cid), -1) == day:
+		return
+	fd[str(cid)] = day
+	var have: int = CO.board.filter(func(k): return not k.get("taken") and PL[k.from].cid == cid).size()
+	var i := 0
+	while have < NET_CTY_N and i < NET_CTY_N * 4:
+		i += 1
+		var k: Variant = net_gen(cid)
+		if k != null:
+			k.cty = cid
+			CO.board.append(k)
+			have += 1
 
 
 ## the cheapest way partners would carry it on their own: what the shipper expects to pay (and how long)
@@ -334,10 +384,10 @@ func _hub_d(p: Dictionary) -> float:
 
 ## an order of the alternative balance: from a town of the licence to another, no kind of transport fixed;
 ## shippers near the company's hubs order more; small parcels, middle loads and some bulk for rail and sea
-func net_gen() -> Variant:
+func net_gen(only: int = -1) -> Variant:
 	# special freight of the industries: a refinery's fuel by tanker trucks to the port (from the tankers'
 	# licence), shiploads between continents that only a ship can take (from the sea licence)
-	var sp := R.next()
+	var sp := R.next() if only < 0 else 1.0
 	if CO.tier >= 2 and sp < .12:
 		var kr: Variant = _gen_refinery()
 		if kr != null:
@@ -349,29 +399,43 @@ func net_gen() -> Variant:
 	var pool := PL.filter(func(p): return co_scope(p) and not in_conf(p.cid))
 	if pool.size() < 2:
 		return null
+	# the world board: most of it from the countries where the company may work (home, the permits), the rest
+	# from anywhere in the world; a picked country: its own
+	var mine := false
+	var src: Array = pool
+	var early := clampf(1.0 - (day - float(CO.net.get("d0", -1e9))) / NET_EARLY, 0, 1)
+	if only >= 0:
+		src = pool.filter(func(p): return p.cid == only)
+	elif R.next() < NET_MINE + .15 * early:
+		src = pool.filter(func(p): return wp_ok(p.cid))
+		mine = true
+	if src.is_empty():
+		return null
 	var tw := 0.0
 	var ws := []
 	# the first month: the shippers around the headquarters order much more, and mostly to their neighbours —
-	# freight for the first rounds while the company has two trucks
-	var early := clampf(1.0 - (day - float(CO.net.get("d0", -1e9))) / NET_EARLY, 0, 1)
-	for p in pool:
+	# freight for the first rounds while the company has two trucks (early, above)
+	for p in src:
 		var d := _hub_d(p)
 		var w: float = (sqrt(p.pop) + .15) * (1 + 2.5 * exp(-d * d / 3.0) + early * 8.0 * exp(-d * d / 1.5)) * (2.2 if p.type == "cap" else 1.0)
 		tw += w
 		ws.append(w)
 	var r0 := R.next() * tw
-	var A: Dictionary = pool[0]
-	for i in pool.size():
+	var A: Dictionary = src[0]
+	for i in src.size():
 		r0 -= ws[i]
 		if r0 <= 0:
-			A = pool[i]
+			A = src[i]
 			break
 	# where to: the licence opens longer hauls — another state on the land (trains pay there), another continent
 	# (ships and planes); the classic shares at the start
 	var far := R.next()
 	var p_cty: float = .55 if CO.tier < 3 else .4
 	var p_land: float = .85 if CO.tier < 5 else .68
-	var cand := pool.filter(func(p): return p.id != A.id and (p.cid == A.cid if far < p_cty else (p.land == A.land and p.cid != A.cid if far < p_land else p.land != A.land)))
+	var dst: Array = pool.filter(func(p): return wp_ok(p.cid)) if mine and R.next() < .8 else pool   # and mostly to them
+	var cand := dst.filter(func(p): return p.id != A.id and (p.cid == A.cid if far < p_cty else (p.land == A.land and p.cid != A.cid if far < p_land else p.land != A.land)))
+	if cand.is_empty():
+		cand = dst.filter(func(p): return p.id != A.id)
 	if cand.is_empty():
 		cand = pool.filter(func(p): return p.id != A.id)
 	var t2 := 0.0
@@ -463,6 +527,9 @@ func net_accept(k: Dictionary) -> Dictionary:
 	var nd := perm_need(cargo_i.get(k.cg), "sea" if k.get("sea") else "road").filter(func(x): return not perm_ok(x))
 	if nd.size():
 		return _toast("warn", "Потрібен дозвіл", perm_i[nd[0]].n)
+	for cid in [PL[k.from].cid, PL[k.to].cid]:
+		if not wp_ok(cid):
+			return _toast("warn", "Потрібен дозвіл на роботу: " + states[cid].name, "Оформіть його в картці країни (клацніть на неї на мапі)")
 	k.taken = 1   # the card stays on the board, marked «Вантаж прийнято», until the offer would have expired
 	_take(k)
 	co_news("good", "box", "%s прийняла вантаж «%s»: %s → %s" % [CO.name, cargo_i[k.cg].n.to_lower(), PL[k.from].name, PL[k.to].name])
@@ -679,7 +746,7 @@ static func _drop_at(stops: Array, i: int, to: int) -> int:
 ## a leg's route: through the road or rail points the player put on it (via), or the usual one; on the road,
 ## around the toll motorways and/or the heavy-vehicle bans when the player asked (av: "toll", "ban", "toll,ban")
 func net_leg_route(m: String, a: int, b: int, via: Array, av: String = "") -> Variant:
-	if m == "road" and CO.tier < 3 and via.is_empty() and PL[a].cid == PL[b].cid:
+	if m == "road" and CO.tier < 3 and not alt() and via.is_empty() and PL[a].cid == PL[b].cid:
 		# without the international licence the road stays at home: around a foreign state (an enclave) on the way
 		var r0: Variant = co_route(m, a, b)
 		if r0 == null or gen.crossings(r0.p, CO_DU).is_empty():
@@ -743,7 +810,7 @@ func net_calc(spec: Dictionary) -> Dictionary:
 	var m: String = D.VT[v.t].mode if own else spec.m
 	var T: Dictionary = D.VT[v.t] if own else D.VT[NET_VT[m]]
 	if not own and not net_part_ok(m):
-		res.why = "Партнери-перевізники — з ліцензії «%s»" % D.LIC[2 if m == "road" else 3].n
+		res.why = "Партнери-перевізники — з ліцензії «%s»" % lic_n(2 if m == "road" else 3)
 		return res
 	if own:
 		if v.st != "idle" or (v.get("resv") and v.resv != "net:%d" % spec.get("rid", -9)) or v.loc != stops[0]:
@@ -832,7 +899,7 @@ func net_calc(spec: Dictionary) -> Dictionary:
 				res.why = "Немає маршруту %s → %s" % [PL[a].name, PL[b].name]
 				return res
 			# without the international licence a run may not leave the country, not even in transit
-			if CO.tier < 3 and (m == "road" or m == "rail"):
+			if CO.tier < 3 and not alt() and (m == "road" or m == "rail"):
 				var home: int = hq_p().cid
 				var out: Variant = PL[a] if PL[a].cid != home else (PL[b] if PL[b].cid != home else null)
 				if out != null or gen.crossings(r.p, CO_DU).size():
@@ -1753,6 +1820,7 @@ func co_day_begin() -> Dictionary:
 	elif CO.has("pol"):   # «Держава»: the player's settlements live by the day
 		PolProd.day(self)
 	if alt() and not over:
+		wp_day()
 		net_day()
 	return st
 

@@ -3,7 +3,7 @@ extends RefCounted
 ## A simple player of the alternative balance (SimNet) for the tests and the command line (--netbot): takes the
 ## orders a way pays for, sends a round with every free road vehicle of a hub, hauls by the next step of what
 ## waits in the warehouses (own vehicles, else partners when there is enough or it is urgent), a partner for
-## what waits too long; buys trucks, a licence and new hubs when it can.
+## what waits too long; buys trucks, a licence, permits to work abroad and new hubs when it can.
 
 const D = preload("res://scripts/logistics/game_data.gd")
 
@@ -78,6 +78,19 @@ static func policy(sim: Sim, grow: bool = true) -> Dictionary:
 			need += int(D.VT[v.t].get("crew", 1))
 		if CO.staff.driver < need:
 			sim.act_hire("driver", need - CO.staff.driver)
+	# the open world: a permit for the country most orders on the board go to or come from
+	if int(sim.day) % 15 == 5 and CO.cash > 30000 and CO.get("alt", false):
+		var cnt := {}
+		for k in CO.board:
+			for cid in [sim.PL[k.from].cid, sim.PL[k.to].cid]:
+				if not sim.wp_ok(cid) and not sim.wp_wait(cid):
+					cnt[cid] = cnt.get(cid, 0) + 1
+		var best := -1
+		for cid in cnt:
+			if best < 0 or cnt[cid] > cnt[best]:
+				best = cid
+		if best >= 0 and CO.cash > sim.wp_cost(best) * 2:
+			sim.act_wp(best)
 	if int(sim.day) % 30 == 15 and CO.cash > 60000 and CO.hubs.size() < 4 + int(sim.day / 120):
 		var H: Dictionary = sim.PL[CO.hq]
 		var c2: Array = sim.PL.filter(func(p): return p.cid == H.cid and sim.hub_at(p.id) == null and sim._hub_d(p) > 2.5)

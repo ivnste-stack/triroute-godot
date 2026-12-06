@@ -11,6 +11,8 @@ const MODE_N := {"road": "Авто", "rail": "Залізниця", "sea": "Мо�
 
 var w: Windows
 var sim: Sim
+static var cty := -1           # «Альтернативний баланс»: the country picked on the map — only its orders on the board
+static var mu: Node = null     # the map's interface (the country card)
 
 
 func _init(w_: Windows) -> void:
@@ -71,12 +73,26 @@ func board(body: VBoxContainer) -> void:
 		Windows._stat("Вантажів у мережі", str(CO.net.cs.size()), "чекають %d · склад %d · їдуть %d" % [st.get("wait", 0), st.get("ready", 0) + st.get("proc", 0), st.get("move", 0)],
 			Windows._tip("Вантажі в мережі", "Чекають у відправника, лежать на складах терміналів, їдуть у рейсах.")),
 		Windows._stat("Рейсів", str(CO.net.runs.size()), "ліній за розкладом: %d" % CO.net.lines.size())]))
-	body.add_child(Ui.hint("[b]Альтернативний баланс: мережа терміналів.[/b] «Взяти в роботу» — і вантаж чекає у відправника. Забирайте його кільцевими рейсами з хабів, збирайте на складах, везіть магістралями (своєю технікою або партнерами) і розвозьте по містах. Чим більше вантажів в одному рейсі, тим дешевше кожен: це і є прибуток. Вікна «Прийняті вантажі» й «Термінали» — ваші склади, рейси й лінії.", "layers"))
-	body.add_child(Windows._sect("Біржа вантажів"))
-	if CO.board.is_empty():
+	body.add_child(Ui.hint("[b]Альтернативний баланс: мережа терміналів.[/b] Уся мапа відкрита, але в кожній країні, крім своєї, потрібен дозвіл на роботу — оформлюється в картці країни. «Взяти в роботу» — і вантаж чекає у відправника. Забирайте його кільцевими рейсами з хабів, збирайте на складах, везіть магістралями (своєю технікою або партнерами) і розвозьте по містах. Чим більше вантажів в одному рейсі, тим дешевше кожен: це і є прибуток.", "layers"))
+	var bd: Array
+	if cty >= 0 and cty < sim.states.size():
+		sim.net_fill_cty(cty)
+		var nm: String = sim.states[cty].name
+		var all := Windows._btn("Весь світ", "sm", "globe", func(): if mu != null: mu.close_insp())
+		var hd := Ui.hbox(8, [Windows._sect("Замовлення з країни " + nm), all])
+		hd.get_child(0).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		body.add_child(hd)
+		if not sim.wp_ok(cty):
+			body.add_child(Ui.hint(("Документи на дозвіл у країні %s уже на розгляді: ще %s. Поки що ці замовлення взяти не можна." % [nm, Ui.days(maxf(0, CO.wp[str(cty)].d - sim.day))]) if sim.wp_wait(cty)
+				else "[b]Дозволу на роботу в країні %s немає.[/b] Оформіть його в картці країни праворуч (%s, %s) — без нього ці замовлення взяти не можна." % [nm, Ui.usd(sim.wp_cost(cty)), Ui.days(sim.wp_days(cty))], "doc", Ui.WARN))
+		bd = CO.board.filter(func(k): return sim.PL[k.from].cid == cty)
+	else:
+		body.add_child(Windows._sect("Біржа вантажів · весь світ"))
+		body.add_child(Windows._note("Клацніть на країну на мапі — і тут будуть лише замовлення звідти."))
+		bd = CO.board.duplicate()
+	if bd.is_empty():
 		body.add_child(Windows._note("Нових замовлень поки немає — вони з'являються щодня."))
 		return
-	var bd: Array = CO.board.duplicate()
 	bd.sort_custom(func(a, b): return a.id > b.id)
 	var n: int = maxi(w.st.bmore, 15)
 	var v := Ui.vbox(8)
@@ -145,6 +161,14 @@ func card(k: Dictionary) -> PanelContainer:
 		pills.add_child(mp)
 	for id in sim.perm_need(cg, "sea" if k.get("sea") else "road"):
 		pills.add_child(Ui.pill(sim.perm_i[id].n.split(":")[0], "good" if sim.perm_ok(id) else "bad", sim.perm_i[id].ic))
+	var no_cp := []   # the countries of its ends where the company has no permit to work
+	for cid in [A.cid, B.cid]:
+		if not sim.wp_ok(cid) and not no_cp.has(cid):
+			no_cp.append(cid)
+	for cid in no_cp:
+		var np := Ui.pill(("Дозвіл оформлюється: " if sim.wp_wait(cid) else "Потрібен дозвіл: ") + sim.states[cid].name, "warn" if sim.wp_wait(cid) else "bad", "doc")
+		np.tooltip_text = Windows._tip("Дозвіл на роботу", "Замовлення, що починаються або закінчуються в іншій країні, — лише з дозволом на роботу там. Оформіть його в картці країни: клацніть на неї на мапі.")
+		pills.add_child(np)
 	if P == null:
 		pills.add_child(Ui.pill("Шляху немає", "bad", "alert"))
 	pills.add_child(Ui.pill("%d дн. на біржі" % maxi(0, int(k.exp - sim.day)), "", "info"))
@@ -153,7 +177,7 @@ func card(k: Dictionary) -> PanelContainer:
 		var card := Windows._blk(Ui.vbox(8, [Ui.hbox(10, [mi, info, Ui.vbox(2, [pay, dl])]), pills, Windows._card_rule(), Ui.hbox(8, [w._show_btn(k), _ask_btn(k), tb])]))
 		card.modulate.a = .7
 		return card
-	var bs := Ui.hbox(8, [w._show_btn(k), _ask_btn(k), Windows._btn("Взяти в роботу", "pri sm", "box", func(): w._do(sim.net_accept(k)), P != null,
+	var bs := Ui.hbox(8, [w._show_btn(k), _ask_btn(k), Windows._btn("Взяти в роботу", "pri sm", "box", func(): w._do(sim.net_accept(k)), P != null and no_cp.is_empty(),
 		Windows._tip("Взяти в роботу", "Замовник чекає, що ви заберете вантаж у місті %s і доставите в %s за %s. Далі — у вікні «Прийняті вантажі»." % [A.name, B.name, Ui.days(k.dlDays)]))])
 	return Windows._blk(Ui.vbox(8, [Ui.hbox(10, [mi, info, Ui.vbox(2, [pay, dl])]), pills, Windows._card_rule(), bs]))
 
@@ -754,7 +778,7 @@ func _carriers(a: int, m: String, partner: bool) -> Array:
 
 ## nobody to send: no free vehicle of the kind here, and partners not open yet
 func _no_carrier(box: VBoxContainer, m: String) -> void:
-	box.add_child(Ui.hint("[b]Вільної техніки немає.[/b] Дочекайтеся, поки повернеться машина, або купіть ще одну в «Автопарку». Партнери-перевізники — з ліцензії «%s»." % D.LIC[2 if m == "road" else 3].n, "truck", Ui.WARN))
+	box.add_child(Ui.hint("[b]Вільної техніки немає.[/b] Дочекайтеся, поки повернеться машина, або купіть ще одну в «Автопарку». Партнери-перевізники — з ліцензії «%s»." % sim.lic_n(2 if m == "road" else 3), "truck", Ui.WARN))
 
 
 func _dialog_fill(box: VBoxContainer, st: Dictionary, done: Callable, redraw: Callable) -> void:

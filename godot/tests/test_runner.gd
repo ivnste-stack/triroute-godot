@@ -15,6 +15,9 @@ static func run_all() -> Dictionary:
 		if name.begins_with("test_") and name.ends_with(".gd") and not files.has(name):
 			files.append(name)
 	files.sort()
+	var only := OS.get_environment("TESTS")   # TESTS=net,save: only the files whose names have one of these
+	if only != "":
+		files = files.filter(func(f): return Array(only.split(",")).any(func(x): return x in f))
 	for f in files:
 		var script: Variant = load("res://tests/" + f)
 		if not (script is GDScript) or not script.can_instantiate():

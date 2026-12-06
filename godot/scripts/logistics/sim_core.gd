@@ -37,6 +37,7 @@ var blk := false                # BLK: routes are blocked (closed borders, weath
 var over := false               # G.over: bankrupt
 var neighbors: Array = []       # G.C[i].geo.neighbors
 var news: Array = []            # coNews: [tone, icon, text], newest last
+var toasts: Array = []          # what the interface should pop up: {tone, t, d}
 
 
 ## A new game on the world made by gen.generate(seed) (states, board and textures already built there).
@@ -243,6 +244,11 @@ func spd_k() -> float:
 
 func hand_k() -> float:
 	return .4
+
+
+## the orders on the board that count against co_board_max
+func board_cnt() -> int:
+	return CO.board.size()
 
 
 func co_board_max() -> int:
@@ -2773,7 +2779,7 @@ func _board0(st: Dictionary) -> void:
 	st.mx = co_board_max()
 	st.i = 0
 	st.a = -1
-	st.stage = "pool" if CO.board.size() < st.mx else "board"
+	st.stage = "pool" if board_cnt() < st.mx else "board"
 
 
 ## the cities orders come from, counted once for the day (no randomness in it: the same as counting it at the
@@ -2789,7 +2795,7 @@ func _board_pool() -> void:
 func _board1(st: Dictionary) -> bool:
 	if st.a < 0:   # a new attempt
 		var mx: int = st.mx
-		if not (st.i < maxi(3, int(ceil(mx / 5.0))) and CO.board.size() < mx):
+		if not (st.i < maxi(3, int(ceil(mx / 5.0))) and board_cnt() < mx):
 			_gen_pre = {}
 			return false
 		st.i += 1

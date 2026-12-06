@@ -350,7 +350,7 @@ func lp_block(LP: Dictionary, C: Dictionary) -> Variant:
 		if nd.size():
 			return "Потрібна ліцензія «%s»" % perm_i[nd[0]].n
 		# without the international licence a route may not leave your country, not even in transit
-		if CO.tier < 3 and (L.m == "road" or L.m == "rail"):
+		if CO.tier < 3 and not alt() and (L.m == "road" or L.m == "rail"):
 			var home: int = hq_p().cid
 			var out: Variant = null
 			for pid in [L.a, L.b]:
@@ -849,7 +849,6 @@ func sr_hit(j: Dictionary) -> Variant:
 	return null
 
 
-var toasts: Array = []          # what the interface should pop up: {tone, t, d}
 
 const SR_T := {"road": "truck", "rail": "train", "sea": "ship", "air": "plane"}
 

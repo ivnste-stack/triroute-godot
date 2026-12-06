@@ -521,7 +521,7 @@ func advice() -> Array:
 	if CO.morale < 40:
 		A.append(["warn", "Моральний дух %.0f/100 — ризик страйку й аварій. Підніміть зарплати або найміть HR-директора." % CO.morale])
 	if sim.lic_ok().ok:
-		A.append(["good", "Можна отримати ліцензію [b]«%s»[/b]!" % D.LIC[CO.tier + 1].n])
+		A.append(["good", "Можна отримати ліцензію [b]«%s»[/b]!" % D.LIC[sim.lic_nx()].n])
 	if CO.tier >= 1 and not CO.veh.any(func(v): return D.VT[v.t].mode == "road"):
 		A.append(["warn", "Ліцензія дозволяє міжміські рейси, але у вас немає фургона чи вантажівки."])
 	if CO.tier >= 1 and CO.hubs.size() < 2:
@@ -569,13 +569,13 @@ func _home(body: VBoxContainer) -> void:
 	var lv := Ui.vbox(6)
 	for i in D.LIC.size():
 		var l: Dictionary = D.LIC[i]
-		if l.get("hide"):
+		if l.get("hide") or sim.lic_skip(i):
 			continue
 		var got: bool = i <= CO.tier
 		var cur: bool = i == CO.tier
-		var nx: bool = i == CO.tier + 1
+		var nx: bool = i == sim.lic_nx()
 		var pill_t: String = "Поточна" if cur else ("Отримано" if got else ("Наступна" if nx else "%.1f★ · %s" % [(maxf(3.0, l.rat - .5) if CO.get("fast", false) and l.rat > 0 else l.rat), Ui.usd(l.cost)]))
-		var head := Ui.hbox(10, [_tt("%d. %s" % [i, l.n], l.d, "check" if got else "lock", Ui.GOOD if got else (Ui.WARN if nx else Ui.MUTED)),
+		var head := Ui.hbox(10, [_tt("%d. %s" % [i - (1 if i >= 4 and sim.lic_skip(3) else 0), l.n], l.d, "check" if got else "lock", Ui.GOOD if got else (Ui.WARN if nx else Ui.MUTED)),
 			Ui.pill(pill_t, "acc" if cur else ("good" if got else ("warn" if nx else "")))])
 		var v := Ui.vbox(10, [head])
 		if nx:
@@ -632,7 +632,7 @@ func _perm_sect(body: VBoxContainer) -> void:
 		if ok:
 			right = Ui.pill("діє ще %d дн." % left, "warn" if left < 31 else "good")
 		elif lock:
-			right = Ui.pill("Ліцензія «%s»" % D.LIC[p.tier].n, "", "lock")
+			right = Ui.pill("Ліцензія «%s»" % sim.lic_n(p.tier), "", "lock")
 		elif P != null:
 			right = Ui.pill("сплила", "bad")
 		var c := Ui.vbox(8, [Ui.hbox(10, [_tt(p.n, p.d, p.ic, Ui.GOOD if ok else (Ui.MUTED if lock else Ui.ACCENT)), right])])
@@ -1440,7 +1440,7 @@ func _buy_row(t: String) -> PanelContainer:
 	price.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	var act: Control
 	if lock:
-		act = Ui.pill("Ліцензія «%s»" % D.LIC[T.tier].n, "", "lock")
+		act = Ui.pill("Ліцензія «%s»" % sim.lic_n(T.tier), "", "lock")
 	else:
 		var tt: String = t
 		act = _btn("Купити", "pri sm" if CO.cash >= T.cost else "sm", "plus", func(): _do(sim.act_buy(tt)), CO.cash >= T.cost)
@@ -1475,7 +1475,7 @@ func _upg_sect(body: VBoxContainer, ff: String) -> void:
 		var v := Ui.vbox(6, [head, _note(u.d)])
 		if not got:
 			if lock:
-				v.add_child(Ui.hbox(0, [Ui.pill("Ліцензія «%s»" % D.LIC[u.tier].n, "", "lock")]))
+				v.add_child(Ui.hbox(0, [Ui.pill("Ліцензія «%s»" % sim.lic_n(u.tier), "", "lock")]))
 			else:
 				var id: String = u.id
 				v.add_child(Ui.hbox(0, [_btn("Впровадити · " + Ui.usd(c), "pri sm" if CO.cash >= c else "sm", "plus", func(): _do(sim.act_upg(id)), CO.cash >= c)]))
@@ -1544,7 +1544,7 @@ func _net(body: VBoxContainer) -> void:
 	# the countries within the licence where a hub can still be opened: a click lists their cities
 	var by := {}
 	for p in sim.PL:
-		if sim.hub_at(p.id) == null and sim.co_scope(p):
+		if sim.hub_at(p.id) == null and sim.co_scope(p) and sim.wp_ok(p.cid):
 			if not by.has(p.cid):
 				by[p.cid] = []
 			by[p.cid].append(p)
@@ -1582,7 +1582,7 @@ func _net(body: VBoxContainer) -> void:
 func country_hub_list(cid: int, done: Callable) -> Control:
 	var CO := sim.CO
 	var v := Ui.vbox(10)
-	var recs: Array = sim.PL.filter(func(p): return p.cid == cid and sim.hub_at(p.id) == null and sim.co_scope(p))
+	var recs: Array = sim.PL.filter(func(p): return p.cid == cid and sim.hub_at(p.id) == null and sim.co_scope(p) and sim.wp_ok(p.cid))
 	recs.sort_custom(func(a, b): return a.pop > b.pop)
 	if recs.is_empty():
 		v.add_child(_note("У цій країні немає міст, де можна відкрити хаб."))
