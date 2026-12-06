@@ -83,13 +83,6 @@ func _link_rows(tb: Control, acts: Array) -> void:
 			cb.call())
 
 
-## a note in a narrow column: wraps, the window keeps its width
-static func _note_w(t: String) -> Label:
-	var l := InfCard._wrap(t)
-	l.custom_minimum_size.x = 140
-	return l
-
-
 ## a table that keeps the window's width: every line of text in a cell gives way (… at its end) and the wrapped
 ## ones take the column's width, so the columns stay in line
 static func _tb(heads: Array, rows: Array, empty: String = "") -> VBoxContainer:
@@ -133,7 +126,7 @@ static func _st_tip(e: Dictionary) -> Control:
 	if why != "":
 		p.tooltip_text = why
 		p.set_meta("tip", true)
-		p.mouse_default_cursor_shape = Control.CURSOR_HELP
+		p.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND   # as the row it is in
 	return Ui.hbox(0, [p])
 
 
@@ -491,12 +484,11 @@ func city(body: VBoxContainer) -> void:
 		var q: float = clampf(sup / maxf(1.0, dem), 0.0, 1.0) if dem >= 1.0 else 1.0
 		var C: Array = InfData.CLS[cl]
 		lrows.append([Ui.hbox(8, [Ui.icon(C[2], 16, Color(C[3])), Ui.label(C[0], 13, Ui.FG)]), Ui.num(Ui.grp(roundi(have)), 13),
-			Ui.num(Ui.grp(roundi(dem)), 13, Ui.FG2), Ui.num(_pct(q) if dem >= 1.0 else "—", 13, _q_col(q) if dem >= 1.0 else Ui.MUTED),
-			_note_w("безробітні переїдуть туди, де є робота" if sup > dem * 1.05 + 1.0 else ("бракує — приїдуть з інших міст" if dem > sup + 1.0 else ""))])
+			Ui.num(Ui.grp(roundi(dem)), 13, Ui.FG2), Ui.num(_pct(q) if dem >= 1.0 else "—", 13, _q_col(q) if dem >= 1.0 else Ui.MUTED)])
 	if lrows.size():
 		body.add_child(W._sect("Фахівці"))
 		body.add_child(Ui.hint("Фахівці живуть у містах і працюють там, куди можуть доїхати: у своєму місті або в містах і на підприємствах, з'єднаних вашим пасажирським маршрутом. Щомісяця частина безробітних переїжджає туди, де їм бракує рук, — спершу у своїй державі, потім з інших.", "users"))
-		body.add_child(_tb([["Галузь", 0, false], ["Живуть", 64, true], ["Місць", 64, true], ["Зайнят.", 56, true], ["", 140, false]], lrows))
+		body.add_child(_tb([["Галузь", 0, false], ["Живуть", 64, true], ["Місць", 64, true], ["Зайнят.", 64, true]], lrows))
 	# its enterprises: inside the town (not on the map) and around it
 	for part in [["Підприємства в місті · %d", inside], ["Підприємства поруч · %d", near]]:
 		var list: Array = part[1]
