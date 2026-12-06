@@ -126,7 +126,14 @@ static func init(sim: Variant) -> void:
 	_snap(sim, I)
 	InfRoads.relink(sim)   # no lines at the start: the towns live on their own (InfSim.BASE), the player joins them
 	InfSim.prime(sim)
-	InfSim.day(sim)   # a first day worked out: the towns' provision is known from the start
+	# the first days worked out before the game: the generator's full stores settle to what the towns' own
+	# sources keep up, so the game starts from the world as it goes on (not a fall in its first month)
+	I.warm = true
+	for i in InfSim.WARM:
+		InfSim.sm_a = 1.0 if i == InfSim.WARM - 1 else .1
+		InfSim.day(sim)
+	InfSim.sm_a = .1
+	I.erase("warm")
 	I.day = 0
 	for c in I.c:
 		I.c[c].erase("dem")

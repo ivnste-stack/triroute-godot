@@ -21,10 +21,10 @@ const CLS_N := {"road": ["Дорога", "Шосе", "Автомагістрал
 ## the units of what a network carries
 const UNIT := {"road": "т", "power": "МВт", "water": "тис. м³", "gas": "тис. м³", "oil": "т", "net": "Гбіт/с", "pass": "люд."}
 ## the fare: a share of the price of a unit, a km (the roads: within R_MIN … R_MAX $ a tonne-km); people: PASS_RATE a km
-const RATE := {"road": .0002, "power": .0009, "water": .003, "gas": .0006, "oil": .0003, "net": .0008}
-const R_MIN := .03
-const R_MAX := .6
-const PASS_RATE := .04
+const RATE := {"road": .0006, "power": .0045, "water": .015, "gas": .003, "oil": .0012, "net": .0024}
+const R_MIN := .09
+const R_MAX := 1.8
+const PASS_RATE := .2
 const SM := .3   # the smoothing of a line's day
 
 

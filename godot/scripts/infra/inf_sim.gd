@@ -41,7 +41,7 @@ const KM_ := 1000000      # a group's key: its network's number × KM_ + its roo
 const EN_ := 500000
 ## what a settlement gets with no network of the player's: its own wells, gardens and small works give it this
 ## share of what it needs (and its factories of what they need) — the rest only the player's lines bring
-const BASE := .2
+const BASE := .5
 const GROW := .05         # a month: a settlement's growth with everything it needs (none on its own sources alone)
 const E_GROW := .03       # a month: an enterprise out of town that sells all it makes grows its capacity …
 const E_MAX := 3.0        # … up to this many times what it was built with
@@ -58,6 +58,10 @@ const WK_LEAVE := .97
 const MIG := .2           # the share of the idle specialists (or of the shortage) that moves in a month
 ## the player's money: the fares of what the lines carry (InfFlow); the upkeep of the lines, a year, of what they cost
 const UPKEEP := .03
+## the share of today in the smoothed numbers (1: the warm-up's last day sets them, InfWorld.init)
+static var sm_a := .1
+## the days the world works out before the game starts: the stores settle from the generator's full ones
+const WARM := 10
 
 
 ## the passenger group an enterprise or a settlement is in (a platform's people fly from its town)
@@ -329,7 +333,7 @@ static func day(sim: Variant) -> void:
 	InfFlow.day(sim, I)              # the lines: the flows, their loads, the fares and the upkeep
 	if I.has("gov"):
 		InfGov.day(sim)              # «Країна»: the damaged lines mend, the cards wait
-	else:
+	elif not I.has("warm"):
 		InfCtr.day(sim)              # the contracts: the board, the progress, the rewards
 	I.ver = int(I.ver) + 1
 
@@ -859,7 +863,7 @@ static func _consume(sim: Variant, I: Dictionary) -> void:
 				continue   # a need this settlement only develops by: not a basic one yet
 			grp[g] = minf(float(grp.get(g, 1.0)), float(got[r]))
 		for g in grp:
-			ct.sat[g] = float(ct.sat[g]) * .9 + float(grp[g]) * .1 if ct.sat.has(g) else float(grp[g])
+			ct.sat[g] = float(ct.sat[g]) * (1.0 - sm_a) + float(grp[g]) * sm_a if ct.sat.has(g) else float(grp[g])
 		ct.got = got
 		for r in InfData.OUT_CITY:
 			var o: float = float(InfData.OUT_CITY[r]) * float(ct.pop)
@@ -987,10 +991,10 @@ static func _finance(sim: Variant, I: Dictionary) -> void:
 			val[c] += a0 * float(I.price.get(r, 0.0))
 			var s: Array = fs.get(r, [0.0, 0.0, 0.0, 0.0])
 			var dc: Array = dcc.get(r, [0.0, 0.0, 0.0, 0.0])
-			s[0] = float(s[0]) * .9 + a0 * .1
-			s[1] = float(s[1]) * .9 + a1 * .1
-			s[2] = float(s[2]) * .9 + float(a[2]) * .1
-			s[3] = float(s[3]) * .9 + float(a[3]) * .1
+			s[0] = float(s[0]) * (1.0 - sm_a) + a0 * sm_a
+			s[1] = float(s[1]) * (1.0 - sm_a) + a1 * sm_a
+			s[2] = float(s[2]) * (1.0 - sm_a) + float(a[2]) * sm_a
+			s[3] = float(s[3]) * (1.0 - sm_a) + float(a[3]) * sm_a
 			dc[0] += a0
 			dc[1] += a1
 			dc[2] += float(a[2])
@@ -1009,9 +1013,9 @@ static func _finance(sim: Variant, I: Dictionary) -> void:
 		for r in day_c[c]:
 			var s: Array = I.cfl_s[c].get(r, [0.0, 0.0, 0.0, 0.0])
 			for i in 4:
-				s[i] = float(s[i]) * .9 + float(day_c[c][r][i]) * .1
+				s[i] = float(s[i]) * (1.0 - sm_a) + float(day_c[c][r][i]) * sm_a
 			I.cfl_s[c][r] = s
-		I.c[c].out_d = float(I.c[c].get("out_d", val[c])) * .9 + float(val[c]) * .1
+		I.c[c].out_d = float(I.c[c].get("out_d", val[c])) * (1.0 - sm_a) + float(val[c]) * sm_a
 
 
 static func _ent(I: Dictionary, id: int) -> Dictionary:
@@ -1058,10 +1062,14 @@ static func _develop(sim: Variant, I: Dictionary) -> void:
 		for c in I.m:
 			st += float(I.m[c].get(r, 0.0))
 		var days: float = st / maxf(1.0, float(w[1]))
-		var k: float = 1.0
-		if days < 4:
+		var k: float = 1.0   # the markets' stocks in days of use: short — dearer, overfull — cheaper, by steps
+		if days < 2:
+			k = 1.08
+		elif days < 5:
 			k = 1.04
-		elif days > 25:
+		elif days > 40:
+			k = .94
+		elif days > 20:
 			k = .97
 		I.price[r] = clampf(float(I.price[r]) * k, float(InfData.RES[r][3]) * .5, float(InfData.RES[r][3]) * 2.5)
 	_migrate(sim, I)

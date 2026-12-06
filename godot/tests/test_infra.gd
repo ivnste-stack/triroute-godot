@@ -99,7 +99,7 @@ func test_infra_world_runs() -> String:
 	for ct in I.cities:
 		base += float(ct.sat.get("energy", 1.0)) / I.cities.size()
 		basic += float(ct.sat.get("base", 1.0)) / I.cities.size()
-	if basic < InfSim.BASE * .7 or basic > .6:
+	if basic < InfSim.BASE * .7 or basic > InfSim.BASE + .15:
 		return "on their own small sources the settlements should be poorly provided, not %d%%" % roundi(basic * 100)
 	print("       on their own sources: energy %d%%, basic needs %d%%" % [roundi(base * 100), roundi(basic * 100)])
 	# every enterprise joined to the nearest settlement by every network, all the settlements of the world joined
