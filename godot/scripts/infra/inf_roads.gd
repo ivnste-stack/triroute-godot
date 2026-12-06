@@ -188,7 +188,8 @@ static func ent_node(sim: Variant, e: Dictionary) -> Vector2i:
 	return node_at(sim, float(e.x), float(e.z))
 
 
-## the states' own old networks of a kind (built with the world; the player neither pays for them nor takes them up)
+## the states' own old networks of a kind: only in the saves from before the empty start (the world now starts with
+## no lines: every one is the player's to lay); the player pays nothing for them, takes them down for nothing
 static func sedges(I: Dictionary, kind: String = "road") -> Dictionary:
 	if not I.has("lat2"):
 		_halve(I)
@@ -697,109 +698,3 @@ static func _pop(h: Array) -> Array:
 			h[i] = t
 			i = m
 	return top
-
-
-## a state's way of a kind between two nodes: straight, or bent through a point off to a side (1, 2, 3 squares
-## either way) where the straight one would take sides other networks have; [] when none is free
-static func _sway(sim: Variant, I: Dictionary, a: Vector2i, b: Vector2i, kind: String) -> Array:
-	var d := Vector2(b - a)
-	var nv := d.orthogonal().normalized()
-	for k in [0, 1, -1, 2, -2, 3, -3, 4, -4, 6, -6]:   # off to a side by half-squares
-		var ns: Array
-		if k == 0:
-			ns = way(sim, a, b)
-		else:
-			var m := rnode_round(Vector2(a) + d / 2.0 + nv * k)
-			var p1: Array = way(sim, a, m)
-			var p2: Array = way(sim, m, b)
-			if p1[p1.size() - 1] != m:
-				continue
-			ns = p1 + p2.slice(1)
-		if ns.size() < 2 or ns[ns.size() - 1] != b:
-			continue
-		var ok := true
-		for i in range(1, ns.size()):
-			if float(step_cost(sim, ns[i - 1], ns[i], kind)[1]) < 0:
-				ok = false
-				break
-		if ok:
-			return ns
-	return []
-
-
-# ====================================================================== the states' own networks
-## the share of a state's settlements joined to their neighbours by its old lines, by how developed it is
-## (dev 0 … 1): [at dev 0, more at dev 1]
-const S_LINK := {"road": [.8, .2], "power": [.45, .5], "net": [.3, .6], "gas": [.1, .45], "pass": [.15, .4]}
-const S_ENT := [.25, .5]   # the enterprises out of town its old lines reach
-const S_MAX := 14          # the longest a state's line between two of its settlements, in the lattice's steps
-
-
-## the networks every state has from the start: its towns joined to their nearest neighbours by roads (nearly
-## always), by power lines, cables, gas mains and buses (the more developed, the more); some of its enterprises
-## out of town linked to their town with what they need. What is not there the player builds.
-static func state_build(sim: Variant) -> void:
-	var I := of(sim)
-	var R := Mulberry.new((int(sim.seed_value) * 7919 + 0x5a) & 0xFFFFFFFF)
-	I.snets = {}
-	for kind in ORDER:
-		I.snets[kind] = {}
-	var dev := func(c: int) -> float: return clampf(float(sim.states[c].dev), 0.0, 1.0)
-	var done := {}
-	for ct in I.cities:
-		var near := []
-		for o in I.cities:
-			if int(o.cid) == int(ct.cid) and int(o.id) != int(ct.id):
-				near.append([Vector2(float(o.x) - float(ct.x), float(o.z) - float(ct.z)).length(), o])
-		near.sort_custom(func(p, q): return p[0] < q[0])
-		for i in mini(2, near.size()):
-			var o: Dictionary = near[i][1]
-			var pk := "%d-%d" % [mini(int(ct.id), int(o.id)), maxi(int(ct.id), int(o.id))]
-			if done.has(pk) or (i == 1 and R.next() < .5):
-				continue
-			done[pk] = true
-			var a := city_node(sim, ct)
-			var b := city_node(sim, o)
-			if PolProd.way_to(sim, a, b).size() > S_MAX + 1:
-				continue
-			var d: float = dev.call(int(ct.cid))
-			for kind in S_LINK:
-				if R.next() < float(S_LINK[kind][0]) + float(S_LINK[kind][1]) * d:
-					_slay(sim, I, _sway(sim, I, a, b, kind), kind)
-	for e in I.ents:
-		if e.get("in", false):
-			continue
-		if R.next() >= S_ENT[0] + S_ENT[1] * dev.call(int(e.cid)) * (.5 if e.k == "oil_rig" else 1.0):
-			continue
-		var a := city_node(sim, I.cities[int(e.city)])
-		var b := ent_node(sim, e)
-		var r0: String = InfData.FAC[e.k].out.keys()[0]
-		var ks := []
-		for nd in needs(e):
-			if nd[0] == InfSim.net_of(r0) or R.next() < .7:   # its main good's network always, the rest mostly
-				ks.append(nd[0])
-		if e.k == "oil_rig":
-			ks = ["oil"]
-		for kind in ks:
-			_slay(sim, I, _sway(sim, I, a, b, kind), kind)
-	relink(sim)
-
-
-## a state's line along the nodes, where the ground lets this kind go
-static func _slay(sim: Variant, I: Dictionary, ns: Array, kind: String) -> void:
-	if ns.size() < 2:
-		return
-	for i in range(1, ns.size()):
-		if float(step_cost(sim, ns[i - 1], ns[i], kind)[1]) < 0:
-			return
-	var O := _occ(sim, I)   # kept as it goes
-	var bit := 1 << ORDER.find(kind)
-	var E := sedges(I, kind)
-	for i in range(1, ns.size()):
-		E[PolProd._ek(ns[i - 1], ns[i])] = true
-		var ik := _ik(ns[i - 1], ns[i])
-		O[ik] = int(O.get(ik, 0)) | bit
-	var cnt := 0
-	for k in ORDER:
-		cnt += edges(I, k).size() + sedges(I, k).size()
-	_oc_key = "%d|%d|%d" % [int(sim.seed_value), int(I.get("rver", 0)), cnt]

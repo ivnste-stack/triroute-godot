@@ -120,6 +120,11 @@ static func ent(mu: Node, sim: Variant, id: int) -> bool:
 		B.add_child(_road_btn(mu, sim, InfRoads.ent_node(sim, e), "Прокласти мережу звідси", first))
 		if float(e.get("toll", 0.0)) > 0:
 			B.add_child(_wrap("Платить вам тариф: %s на добу." % Ui.usd(float(e.toll)), 12, Ui.GOOD))
+	var lim: String = str(e.get("lim", ""))
+	var lack: String = lim.trim_prefix("raw:") if lim.begins_with("raw:") else {"pw": "power", "wt": "water_t"}.get(lim, "")
+	if lack != "" and InfData.RES.has(lack):
+		B.add_child(W._sect("Звідки взяти: %s" % InfData.rn(lack).to_lower()))
+		_sources(mu, I, B, e, lack)
 	_ctrs(mu, I, InfCtr.about(I, "ent", int(e.id)))
 	if F.has("d"):
 		B.add_child(_wrap(F.d))
@@ -208,7 +213,7 @@ static func city(mu: Node, sim: Variant, id: int) -> bool:
 		_chip("heart", "Здоров'я", _pct(float(ct.health)), _q_col(float(ct.health)))]))
 	var nxt: int = int(ct.lvl) + 1
 	if nxt < InfData.LVL.size():
-		B.add_child(_wrap("Рівень «%s» — від %s жителів. Місто росте, коли воно забезпечене всім базовим." % [InfData.LVL[nxt][0], Ui.people(float(InfData.LVL[nxt][1]))], 12, Ui.MUTED))
+		B.add_child(_wrap("Рівень «%s» — від %s жителів. Місто росте, коли ваші мережі дають йому більше, ніж %d%% потреб від місцевих джерел: що краще забезпечене, то швидше." % [InfData.LVL[nxt][0], Ui.people(float(InfData.LVL[nxt][1])), roundi(InfSim.BASE * 100)], 12, Ui.MUTED))
 	# the groups of needs and what their shortage does
 	B.add_child(W._sect("Забезпечення"))
 	var bad := []
@@ -221,6 +226,7 @@ static func city(mu: Node, sim: Variant, id: int) -> bool:
 			bad.append(gk)
 	for gk in bad:
 		B.add_child(Ui.hint("%s: %s." % [InfData.SHORT_N[gk], InfData.SHORT[gk].to_lower()], "alert", Ui.WARN if float(ct.sat[gk]) >= .6 else Ui.BAD))
+	where_from(mu, I, B, ct)
 	# every need, a day
 	B.add_child(W._sect("Потреби на добу"))
 	var nd: Dictionary = ct.get("nd", InfWorld.city_need(sim, ct))
@@ -240,6 +246,62 @@ static func city(mu: Node, sim: Variant, id: int) -> bool:
 	_ent_list(mu, B, "Підприємства в місті · %d", mine.filter(func(e): return e.get("in", false)))
 	_ent_list(mu, B, "Підприємства поруч · %d", mine.filter(func(e): return not e.get("in", false)))
 	return true
+
+
+## where a settlement gets what it lacks most: the nearest who make it, joined to it or not (the card, «Місто»)
+static func where_from(mu: Node, I: Dictionary, B: VBoxContainer, ct: Dictionary) -> void:
+	var lacks := []
+	var cg: Dictionary = ct.get("got", {})
+	for r in ct.get("nd", {}):
+		if int(ct.lvl) < int(InfData.NEED[r][1]) or InfSim.net_of(r) == "local" or float(cg.get(r, 1.0)) >= .9:
+			continue
+		lacks.append([float(cg.get(r, 1.0)), r])
+	lacks.sort_custom(func(p, q): return p[0] < q[0])
+	if lacks.is_empty():
+		return
+	B.add_child(W._sect("Звідки взяти"))
+	B.add_child(_wrap("Найближчі виробники того, чого місту бракує найбільше. З'єднайте їх із містом мережею — місто отримає більше й почне рости.", 12, Ui.MUTED))
+	for x in lacks.slice(0, 4):
+		var r: String = x[1]
+		var K: Array = InfRoads.KINDS.get(InfSim.net_of(r), InfRoads.KINDS.road)
+		B.add_child(Ui.margin(Ui.hbox(6, [Ui.icon(K[4], 13, Color(K[3])), Ui.label("%s · %s, мережа «%s»" % [InfData.rn(r), _pct(float(x[0])), K[1]], 12, Ui.FG)]), 0, 6, 0, 0))
+		_sources(mu, I, B, ct, r, 2)
+
+
+## the nearest enterprises that make r for o (a settlement or an enterprise): how far, whether o's network of r's
+## kind already joins them; a click shows one on the map
+static func _sources(mu: Node, I: Dictionary, B: VBoxContainer, o: Dictionary, r: String, n: int = 3) -> void:
+	var k := InfSim.kof(o, r)
+	var L := []
+	for e in I.ents:
+		if e == o or not InfData.FAC[e.k].out.has(r) or (o.has("pop") and e.get("in", false) and int(e.city) == int(o.id)):
+			continue   # (a settlement's own factories are already its)
+		L.append([Vector2(float(e.x) - float(o.x), float(e.z) - float(o.z)).length() * InfWorld.KM_U, e])
+	L.sort_custom(func(p, q): return p[0] < q[0])
+	if L.is_empty():
+		B.add_child(_wrap("Ніхто у світі цього не виробляє.", 12, Ui.MUTED))
+		return
+	for x in L.slice(0, n):
+		var e: Dictionary = x[1]
+		var joined: bool = k >= 0 and InfSim.kof(e, r) == k
+		var nm := Ui.vbox(0, [Ui.label(InfData.FAC[e.k].n, 13, Ui.FG2), Ui.label(("у місті %s" if e.get("in", false) else "біля міста %s") % I.cities[int(e.city)].name, 11, Ui.MUTED)])
+		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var tail := "з'єднано" if joined else ("стоїть" if e.st in ["off", "stop"] else "не з'єднано")
+		var rt := Ui.vbox(0, [Ui.num("%s км" % Ui.grp(roundi(float(x[0]))), 12, Ui.FG2), Ui.label(tail, 11, Ui.GOOD if joined else (Ui.BAD if e.st in ["off", "stop"] else Ui.WARN))])
+		rt.alignment = BoxContainer.ALIGNMENT_CENTER
+		for c in rt.get_children():
+			c.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		var row := Ui.margin(Ui.hbox(9, [Ui.icon(InfData.CLS[int(e.c)][2], 15, Color(InfData.CLS[int(e.c)][3])), nm, rt]), 4, 3, 0, 3)
+		row.tooltip_text = InfSim.why(e) if e.st != "ok" else "Працює"
+		row.mouse_filter = Control.MOUSE_FILTER_STOP
+		row.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		for c in [nm, rt]:
+			InfWin._ignore(c)
+			c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var eid: int = int(e.id)
+		row.gui_input.connect(func(ev): if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			mu.acted.emit({"inf_ent": eid}))
+		B.add_child(row)
 
 
 static func _ent_list(mu: Node, B: VBoxContainer, head: String, list: Array) -> void:

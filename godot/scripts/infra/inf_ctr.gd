@@ -323,7 +323,7 @@ static func _g_utility(sim: Variant, I: Dictionary, R: Mulberry) -> Dictionary:
 	var r: String = p[1]
 	return {"key": "util%d%s" % [int(ct.id), r], "cid": int(ct.cid), "city": int(ct.id), "r": r, "who": "Уряд держави %s" % sim.states[int(ct.cid)].name,
 		"t": "%s: забезпечити %s" % [ct.name, UTIL[r]],
-		"d": "Місто живе на старих мережах. Під'єднайте його мережею «%s» до тих, хто це виробляє, щоб забезпечення трималося на 90%% місяць." % InfRoads.KINDS[NET_UTIL[r]][1],
+		"d": "Місто живе на місцевих джерелах. Під'єднайте його мережею «%s» до тих, хто це виробляє, щоб забезпечення трималося на 90%% місяць." % InfRoads.KINDS[NET_UTIL[r]][1],
 		"rew": clampf(float(ct.pop) * 1.2e7, 3e6, 9e7) * (1.0 + R.next() * .4), "days": 100 + int(R.next() * 80), "hold": 30, "net": NET_UTIL[r]}
 
 

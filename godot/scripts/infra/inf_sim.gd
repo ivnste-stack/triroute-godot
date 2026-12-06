@@ -12,7 +12,8 @@ extends RefCounted
 ##   7. the people: what the settlements consume and give off (the waste, the sewage);
 ##   8. finance: the value made, by country;
 ##   9. the world's development (a month): the settlements grow or their people leave, the prices move.
-## The states have their old networks from the start (InfRoads.state_build); those the player builds join more. What a step
+## The map starts empty: no lines, every town a market of its own living on its local sources and trade (BASE) — it
+## grows only once the player's networks bring it what it needs. What a step
 ## needs from a later one it takes from the previous day (the plants need power, the power plants coal, the
 ## coal mines power…). Electricity, heat, water and the internet are not stored: a day's is the day's.
 
@@ -40,6 +41,7 @@ const EN_ := 500000
 ## what a settlement gets with no network of the player's: its old networks and the trade it has give it about this
 ## share of what it needs (and its factories of what they need)
 const BASE := .6
+const GROW := .02         # a month: a settlement's growth with everything it needs (none on its own sources alone)
 ## an enterprise out of town with no power line or water main: its own diesel generator, its own well
 const AUTO := {"power": .5, "water_t": .5, "water_p": .5}
 ## the workers: specialists of each class of industry (InfData.CLS) live in the settlements (ct.lab). An enterprise
@@ -1040,6 +1042,12 @@ static func _develop(sim: Variant, I: Dictionary) -> void:
 	_migrate(sim, I)
 	# the settlements: grow when they live well, lose people when the basics fail for long
 	var moved := {}
+	var joined := {}   # the settlements a line of the player's joins to someone: only they grow
+	for kind in I.get("lk", {}):
+		for pr in I.lk[kind]:
+			if int(pr[0]) != int(pr[1]):
+				joined[int(pr[0])] = true
+				joined[int(pr[1])] = true
 	for ct in I.cities:
 		var b: float = minf(float(ct.sat.get("base", 1.0)), float(ct.sat.get("energy", 1.0)))
 		var lvl0: int = int(ct.lvl)
@@ -1047,10 +1055,14 @@ static func _develop(sim: Variant, I: Dictionary) -> void:
 		if b < BASE - .05:   # worse than the old networks give: people leave
 			g = -.004 * (BASE - b) / BASE - .001
 			moved[int(ct.cid)] = float(moved.get(int(ct.cid), 0.0)) - float(ct.pop) * g
-		elif float(ct.life) > .9 and float(ct.health) > .85:
-			g = .0012
-		elif float(ct.life) > .75:
-			g = .0005
+		elif joined.has(int(ct.id)):   # each of its needs the networks bring over what its own sources give: it grows by their average
+			var up := 0.0
+			var n := 0
+			for r in ct.get("got", {}):
+				if int(ct.lvl) >= int(InfData.NEED[r][1]):
+					up += clampf((float(ct.got[r]) - BASE) / (1.0 - BASE), 0.0, 1.0)
+					n += 1
+			g = GROW * up / maxi(1, n) * (.5 + .5 * float(ct.health))
 		ct.grow = g
 		ct.pop = maxf(.002, float(ct.pop) * (1.0 + g))
 		ct.lvl = InfData.lvl_of(float(ct.pop))

@@ -447,12 +447,12 @@ func city(body: VBoxContainer) -> void:
 	var g: float = float(ct.get("grow", 0.0)) * 12.0
 	body.add_child(_stats([
 		_pw()._st("users", "Населення", Ui.people(float(ct.pop)), L[0].to_lower()),
-		_pw()._st("chart", "Зміна за рік", "%s%.1f%%" % ["+" if g >= 0 else "−", absf(g) * 100.0], "росте, коли забезпечене всім базовим", "", "good" if g > 0 else ("bad" if g < 0 else "")),
+		_pw()._st("chart", "Зміна за рік", "%s%.1f%%" % ["+" if g >= 0 else "−", absf(g) * 100.0], "росте з вашими мережами", "", "good" if g > 0 else ("bad" if g < 0 else "")),
 		_pw()._st("heart", "Здоров'я", _pct(float(ct.health)), "забруднення %s" % _pct(float(ct.pol)), "", "" if float(ct.health) >= .85 else "warn"),
 		_pw()._st("factory", "Підприємства", "%d" % mine.size(), "у місті %d · поруч %d" % [inside.size(), near.size()])]))
 	var nxt: int = int(ct.lvl) + 1
 	if nxt < InfData.LVL.size():
-		body.add_child(Ui.hint("Рівень «%s» — від %s жителів. Без ваших мереж старі мережі й торгівля дають місту близько %d%% потреб; ваші дороги, ЛЕП, водогони й трубопроводи підіймають забезпеченість до повної." % [InfData.LVL[nxt][0], Ui.people(float(InfData.LVL[nxt][1])), roundi(InfSim.BASE * 100)], "bulb"))
+		body.add_child(Ui.hint("Рівень «%s» — від %s жителів. Без ваших мереж місцеві джерела й торгівля дають місту близько %d%% потреб — воно тримається, але не росте. Щойно ваша лінія з'єднає його з виробниками, кожна потреба понад %d%% пришвидшує ріст." % [InfData.LVL[nxt][0], Ui.people(float(InfData.LVL[nxt][1])), roundi(InfSim.BASE * 100), roundi(InfSim.BASE * 100)], "bulb"))
 	# the provision and the needs side by side
 	var prov := Ui.vbox(2)
 	prov.add_child(W._sect("Забезпечення"))
@@ -471,6 +471,7 @@ func city(body: VBoxContainer) -> void:
 			"%s %s" % [InfData.num(float(nd[r])), InfData.unit(r)], "%s: отримує %s потреби" % [InfData.rn(r), _pct(q)], _q_col(q) if not opt else Ui.FG2))
 	body.add_child(prov)   # one under the other: the window is narrow
 	body.add_child(needs)
+	InfCard.where_from(mu, I, body, ct)
 	# its specialists: who lives here and how many work for them there are in its passenger group
 	var SD: Array = I.get("wk_sd", [{}, {}])
 	var kq := InfSim.kp(I, ct)

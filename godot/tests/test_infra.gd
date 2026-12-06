@@ -52,13 +52,14 @@ func test_infra_world_runs() -> String:
 	var out: Array = I.ents.filter(func(e): return not e.get("in", false))
 	if out.size() > 400:
 		return "%d enterprises out of town: too many marks on the map" % out.size()
-	# the states' old networks: some of the enterprises out of town on them, the rest off; the workers leave those
+	# the map starts empty: no lines, so no enterprise out of town is on a network; the workers leave those
 	# no passenger route joins to a town
 	sim.co_day_begin()
-	var on: Array = out.filter(func(e): return int(e.g) >= 0)
-	var sh: float = float(on.size()) / out.size()
-	if sh < .2 or sh > .9:
-		return "the states' networks reach %d%% of the enterprises out of town: they should reach some, not all" % roundi(sh * 100)
+	for kd in InfRoads.KINDS:
+		if not InfRoads.edges(I, kd).is_empty():
+			return "the map should start with no lines, the %s network has %d" % [kd, InfRoads.edges(I, kd).size()]
+	if out.any(func(e): return int(e.g) >= 0):
+		return "an enterprise out of town is on a network with no lines built"
 	if out.any(func(e): return int(e.g) < 0 and e.st != "off"):
 		return "an enterprise works out of town with no connection"
 	var lone: Array = out.filter(func(e): return e.k != "oil_rig" and not I.ckeys.has(InfSim.kp(I, e)))
@@ -90,7 +91,7 @@ func test_infra_world_runs() -> String:
 		out1 += float(I.c[c].get("out_d", 0.0))
 	if out1 < out0 * .4:
 		return "the world's output falls apart on its own: $%dM → $%dM a day" % [roundi(out0 / 1e6), roundi(out1 / 1e6)]
-	print("       the states' networks reach %d%% out of town; the world makes $%dM → $%dM a day" % [roundi(sh * 100), roundi(out0 / 1e6), roundi(out1 / 1e6)])
+	print("       an empty map; the world makes $%dM → $%dM a day" % [roundi(out0 / 1e6), roundi(out1 / 1e6)])
 	if I.cities.any(func(ct): return ct.st == "off"):
 		return "a settlement is grey: a settlement always has its own economy"
 	var base := 0.0

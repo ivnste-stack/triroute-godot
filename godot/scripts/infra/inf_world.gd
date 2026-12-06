@@ -122,7 +122,7 @@ static func init(sim: Variant) -> void:
 	_pumps(sim, I, R)
 	_villages_near_work(sim, I, R)
 	_snap(sim, I)
-	InfRoads.state_build(sim)   # the states' own old networks (and the groups they make)
+	InfRoads.relink(sim)   # no lines at the start: the towns live on their own (InfSim.BASE), the player joins them
 	InfSim.prime(sim)
 	InfSim.day(sim)   # a first day worked out: the towns' provision is known from the start
 	I.day = 0

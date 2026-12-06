@@ -1495,7 +1495,7 @@ func road_start(n: Vector2i, kind: String = "") -> void:
 		if road_del:
 			ic = "trash"
 			lab = Ui.label("%s — розбирання: наведи на лінію, клік розбере її відрізок між містами, підприємствами чи розгалуженнями." % K[0], 13)
-			lab2 = Ui.label("Ваша лінія повертає %d%% вартості, державна — нічого. Підприємства й міста, які вона живила, відключаться." % roundi(InfRoads.SALVAGE * 100), 12, Ui.FG2)
+			lab2 = Ui.label("Лінія повертає %d%% вартості. Підприємства й міста, які вона живила, відключаться." % roundi(InfRoads.SALVAGE * 100), 12, Ui.FG2)
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 4)
 		for k in InfRoads.ORDER:
