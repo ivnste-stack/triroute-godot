@@ -259,7 +259,7 @@ const STATE := {"ok": ["Працює", "#5bd492"], "short": ["Дефіцит", "
 const IN_CITY := {"mach_plant": true, "auto_plant": true, "rail_plant": true, "air_plant": true, "pharma": true,
 	"concrete_plant": true, "grain_mill": true, "food_plant": true,
 	"textile": true, "garment": true, "furniture": true, "goods_plant": true, "comp_plant": true, "elec_plant": true,
-	"eleq_plant": true, "cable_plant": true, "optic_plant": true, "boiler": true, "treatment": true,
+	"eleq_plant": true, "cable_plant": true, "optic_plant": true, "boiler": true, "chp": true, "treatment": true,
 	"datacenter": true}
 
 

@@ -25,6 +25,8 @@ const WAYS := {"steel": [["steel_bf", .7], ["steel_eaf", .3]], "fertilizer": [["
 ## the classes the world's industry gathers in a few states for (the rest — food, building materials, wood, farms —
 ## every state makes for itself as far as its land lets it)
 const CONC := [1, 2, 3, 4, 9, 10]
+## … and those every state has its own of (the power stations, the water)
+const LOCAL_C := [11, 12]
 ## the plants run at about this share of their capacity (worn equipment, a missed delivery): the plan is sized for it
 const EFF := .9
 ## the vehicles the states' own fleets wear out (t a day a million people): the transport the player does not run
@@ -394,8 +396,10 @@ static func _plan(sim: Variant, I: Dictionary, R: Mulberry) -> Dictionary:
 				zz += float(ct.z)
 				cnt += 1
 		var sun := sun_at(sim, zz / maxi(1, cnt))
-		var m := {"coal_tpp": (1.2 if deps_by_rich(deps_by, c, ["coal"]) > 0 else .3), "gas_tpp": (1.0 if deps_by_rich(deps_by, c, ["gas"]) > 0 else .4),
-			"npp": (.8 if dev > .6 else .1), "hpp": clampf(float(g.mount) * 3.0, 0.0, .9), "solar": sun * sun * .5, "wind": clampf(float(g.coast) * 1.2, .05, .6)}
+		# the power stations burn what the state's own ground gives (a short line from the mine): the coal ones only
+		# with coal of its own, the gas ones with gas; without either the sun, the wind and the rivers
+		var m := {"coal_tpp": (1.2 if deps_by_rich(deps_by, c, ["coal"]) > 0 else 0.0), "gas_tpp": (1.0 if deps_by_rich(deps_by, c, ["gas"]) > 0 else 0.0),
+			"npp": (.5 if dev > .7 else 0.0), "hpp": clampf(float(g.mount) * 3.0, 0.0, .9), "solar": .2 + sun * sun * .5, "wind": clampf(float(g.coast) * 1.2, .15, .6)}
 		var s := 0.0
 		for k in m:
 			s += m[k]
@@ -531,9 +535,11 @@ static func _plan(sim: Variant, I: Dictionary, R: Mulberry) -> Dictionary:
 static func _place(sim: Variant, I: Dictionary, R: Mulberry, plan: Dictionary) -> void:
 	var L := land(sim)
 	var cyc: Array = plan.cyc
-	# out of town few and big: each kind at one site in a state, and only in the quarter of the states that
-	# make the most of it (at least one), with the world's whole capacity of it; the rest of the world reaches
-	# them by the player's networks
+	# out of town: the power stations and the water in every state that needs them, by its towns; the other
+	# basics (the mines and quarries, the farms and forests, the building materials) in the half of the states that
+	# make the most of each — short chains the player joins with short lines; the industry the world gathers
+	# (CONC: oil, metals, machinery, chemistry, light, electronics) only in the quarter of them. Each with the
+	# world's whole capacity of it
 	var keep := {}
 	var by_k := {}
 	for c in cyc.size():
@@ -545,7 +551,8 @@ static func _place(sim: Variant, I: Dictionary, R: Mulberry, plan: Dictionary) -
 	for k in by_k:
 		var cs: Array = by_k[k]
 		cs.sort_custom(func(a, b): return float(cyc[a][k]) > float(cyc[b][k]))
-		var kept: Array = cs.slice(0, maxi(1, int(ceil(cs.size() * .25))))
+		var cl: int = int(InfData.FAC[k].c)
+		var kept: Array = cs.slice(0, maxi(1, int(ceil(cs.size() * (1.0 if cl in LOCAL_C else (.25 if cl in CONC else .5))))))
 		var tot := 0.0
 		var ks := 0.0
 		for c in cs:
@@ -737,7 +744,7 @@ static func _spot(sim: Variant, I: Dictionary, R: Mulberry, c: int, k: String, c
 	var tot := 0.0
 	for ct in cities:
 		tot += sqrt(float(ct.pop))
-	for _try in 40:
+	for _try in 80:
 		var x := R.next() * tot
 		var pick: Dictionary = cities[0]
 		for ct in cities:
@@ -746,7 +753,7 @@ static func _spot(sim: Variant, I: Dictionary, R: Mulberry, c: int, k: String, c
 				pick = ct
 				break
 		var a := R.next() * TAU
-		var rr := .1 + R.next() * .22
+		var rr := .1 + R.next() * (.22 + _try * .01)   # further out when the near places are taken
 		var p := Vector2(pick.x + cos(a) * rr, pick.z + sin(a) * rr)
 		if _free(I, p.x, p.y, .07) and PolProd.tri_at(sim, p.x, p.y) >= 0 and int(sim.world_d.sql[PolProd.tri_at(sim, p.x, p.y)]) == c:
 			return p

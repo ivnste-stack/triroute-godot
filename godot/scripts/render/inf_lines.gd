@@ -69,9 +69,10 @@ func build(sides: Array, flow: Dictionary, xz: Callable, hubs: Dictionary) -> vo
 		for s in m:
 			var kind: String = ks[s][0]
 			var km := InfLayer.flow_km(flow.get(kind, {}), sd[0], sd[1])
-			var da := km.x
-			var db := km.y
-			var code := (1.0 if ks[s][1] else 0.0) + 2.0 * s + 32.0 * m
+			var da: float = km[0]
+			var db: float = km[1]
+			var lb := clampi(int(float(km[3]) * 4.0), 0, 7)   # the load in quarters of the capacity: 4 and over — overloaded
+			var code := (1.0 if ks[s][1] else 0.0) + 2.0 * s + 32.0 * m + 2048.0 * clampi(int(km[2]), 0, 3) + 8192.0 * lb
 			if m > 1 and ha != hb:
 				# side by side from the hub for most of the way, then together into the other end
 				var t := MERGE if ha else 1.0 - MERGE

@@ -148,11 +148,11 @@ func corp(body: VBoxContainer) -> void:
 		_pw()._st("factory", "Підприємства світу", Ui.grp(I.ents.size()), "працюють %s" % Ui.grp(int(n.ok))),
 		_pw()._st("alert", "Потребують інфраструктури", Ui.grp(int(n.short) + int(n.stop) + int(n.off)), "дефіцит, зупинені й не підключені", "", "warn" if int(n.short) + int(n.stop) > 0 else ""),
 		_pw()._st("users", "Населення світу", Ui.people(I.cities.reduce(func(a, c): return a + float(c.pop), 0.0)), "%d поселень" % I.cities.size())]))
-	body.add_child(Ui.hint("Корпорація не володіє заводами: вона будує мережі, що з'єднують підприємства, міста й держави. Хто отримує ресурси лише завдяки вашій лінії, платить вам тариф — частку вартості того, що вона несе; пасажирський маршрут — проїзд кожного працівника. Утримання ліній — %d%% їхньої вартості на рік. Ще один дохід — контракти: підприємства й держави платять за мережі, які їм потрібні." % roundi(InfSim.UPKEEP * 100), "bulb"))
+	body.add_child(Ui.hint("Корпорація не володіє заводами: вона будує лінії, що з'єднують виробників зі споживачами. Хто отримав щось вашою лінією, платить за кожну одиницю й кожен кілометр: що далі й що цінніше, то більше. Лінія має пропускну здатність свого класу — перевантажена везе лише частину. Утримання ліній — %d%% їхньої вартості на рік. Ще один дохід — контракти." % roundi(InfSim.UPKEEP * 100), "bulb"))
 	var fin: Dictionary = I.get("fin", {})
 	var C := InfCtr.of(I)
 	body.add_child(_stats([
-		_pw()._st("chart", "Тарифи", "%s/добу" % _usd(float(fin.get("rev_d", 0.0))), "усього %s" % _usd(float(fin.get("tot_rev", 0.0))), "", "good" if float(fin.get("rev_d", 0.0)) > 0 else ""),
+		_pw()._st("chart", "Перевезення", "%s/добу" % _usd(float(fin.get("rev_d", 0.0))), "усього %s" % _usd(float(fin.get("tot_rev", 0.0))), "", "good" if float(fin.get("rev_d", 0.0)) > 0 else ""),
 		_pw()._st("gear", "Утримання", "%s/добу" % _usd(float(fin.get("upk_d", 0.0))), "усього %s" % _usd(float(fin.get("tot_upk", 0.0)))),
 		_pw()._st("briefcase", "Контракти", _usd(float(C.earned)), "виконано %d · зірвано %d" % [int(C.done), int(C.fail)]),
 		_pw()._st("road", "Вкладено в мережі", _usd(float(I.get("spent_nets", 0.0))), "за весь час")]))
@@ -169,12 +169,65 @@ func corp(body: VBoxContainer) -> void:
 			var c: Variant = InfRoads.edges(I, kind)[ek]
 			cost += float(c) if typeof(c) == TYPE_FLOAT else float(sc[1])
 		var rv: float = float(fin.get("rev", {}).get(kind, 0.0))
-		var np: int = I.get("toll", {}).get(kind, []).size()
+		var over := 0
+		for ek in InfRoads.edges(I, kind):
+			if float(InfFlow.fx(I, kind, String(ek))[0]) > 1.0:
+				over += 1
 		rows.append([Ui.hbox(8, [Ui.icon(K[4], 16, Color(K[3])), Ui.vbox(0, [Windows._b(K[1], 13), Ui.label(K[5], 11, Ui.MUTED)])]),
-			Ui.num("%s км" % Ui.grp(roundi(km)), 12, Ui.FG2 if km > 0 else Ui.MUTED), Ui.num("%d" % np, 12, Ui.FG2),
+			Ui.num("%s км" % Ui.grp(roundi(km)), 12, Ui.FG2 if km > 0 else Ui.MUTED), Ui.num("%d" % over if over > 0 else "—", 12, Ui.BAD if over > 0 else Ui.MUTED),
 			Ui.num("%s" % _usd(rv), 12, Ui.GOOD if rv > 0 else Ui.MUTED), Ui.num(_usd(cost * InfSim.UPKEEP / 365.0), 12, Ui.FG2)])
-	body.add_child(_tb([["Мережа", 0, false], ["Довжина", 76, true], ["Платять", 60, true], ["Тариф/добу", 84, true], ["Утрим./добу", 84, true]], rows))
-	body.add_child(Ui.hint("«Платять» — міста й підприємства, які отримують ресурси лише вашими лініями. Лінія, що дублює державну, тарифу не дає: ведіть мережі туди, куди державні не доходять.", "info"))
+	body.add_child(_tb([["Мережа", 0, false], ["Довжина", 76, true], ["Перевант.", 66, true], ["Дохід/добу", 84, true], ["Утрим./добу", 84, true]], rows))
+	body.add_child(Ui.hint("«Перевант.» — ділянки, де попит більший за пропускну здатність. Кожна лінія окремо — у вікні «Лінії».", "info"))
+
+
+# ====================================================================== «Лінії»
+## every line of the player's (cut at the towns, the enterprises and the forks): what it carries, its load, what
+## it earns and costs; the overloaded first, then the most profitable
+func lines(body: VBoxContainer) -> void:
+	var L := []
+	for kind in InfRoads.ORDER:
+		for sg in InfFlow.segs(sim, I, kind):
+			L.append([kind, sg, InfFlow.seg_info(sim, I, kind, sg)])
+	L.sort_custom(func(a, b):
+		var oa: bool = float(a[2].load) > 1.0
+		var ob: bool = float(b[2].load) > 1.0
+		if oa != ob:
+			return oa
+		return float(a[2].rev) - float(a[2].upk) > float(b[2].rev) - float(b[2].upk))
+	var rev := 0.0
+	var upk := 0.0
+	var over := 0
+	for x in L:
+		rev += float(x[2].rev)
+		upk += float(x[2].upk)
+		if float(x[2].load) > 1.0:
+			over += 1
+	body.add_child(_stats([
+		_pw()._st("road", "Ліній", "%d" % L.size(), "між містами, підприємствами й розвилками"),
+		_pw()._st("alert", "Перевантажені", "%d" % over, "попит більший за пропускну здатність", "", "warn" if over > 0 else ""),
+		_pw()._st("coins", "Дохід", "%s/добу" % _usd(rev), "за перевезене", "", "good" if rev > 0 else ""),
+		_pw()._st("chart", "Прибуток", "%s/добу" % _usd(rev - upk), "після утримання %s/добу" % _usd(upk), "", "good" if rev > upk else ("bad" if rev < upk else ""))]))
+	if L.is_empty():
+		body.add_child(Ui.hint("Ліній ще немає. З'єднайте місто з найближчим виробником того, чого йому бракує (вікно міста, «Звідки взяти»): вода, енергія, їжа, будматеріали. Кожна лінія заробляє на тому, що везе.", "bulb"))
+		return
+	var rows := []
+	var go := []
+	for x in L.slice(0, 200):
+		var kind: String = x[0]
+		var inf: Dictionary = x[2]
+		var K: Array = InfRoads.KINDS[kind]
+		var ld: float = float(inf.load)
+		var pr: float = float(inf.rev) - float(inf.upk)
+		var ek: String = x[1].e[0]
+		go.append(func(): w._do({"inf_line": [kind, ek]}))
+		rows.append([Ui.hbox(8, [Ui.icon(K[4], 16, Color(K[3])), Ui.vbox(0, [Windows._b(inf.name, 13), Ui.label("%s · %s" % [InfFlow.CLS_N[kind][int(inf.cls)], "%d км" % roundi(float(inf.km))], 11, Ui.MUTED)])]),
+			Ui.num(_pct(ld), 12, Ui.BAD if ld > 1.0 else (Ui.WARN if ld > .8 else (Ui.FG2 if ld > .01 else Ui.MUTED))),
+			Ui.num(_usd(float(inf.rev)), 12, Ui.GOOD if float(inf.rev) > 0 else Ui.MUTED),
+			Ui.num(_usd(pr), 12, Ui.GOOD if pr > 0 else Ui.BAD)])
+	var tb := _tb([["Лінія", 0, false], ["Завант.", 60, true], ["Дохід/добу", 84, true], ["Прибуток", 84, true]], rows)
+	_link_rows(tb, go)
+	body.add_child(tb)
+	body.add_child(Ui.hint("«Завант.» — попит на лінію відносно її пропускної здатності: понад 100% частина не доходить. Клік — картка лінії: що везе, для кого, підвищення класу.", "info"))
 
 
 # ====================================================================== «Контракти»
@@ -452,7 +505,7 @@ func city(body: VBoxContainer) -> void:
 		_pw()._st("factory", "Підприємства", "%d" % mine.size(), "у місті %d · поруч %d" % [inside.size(), near.size()])]))
 	var nxt: int = int(ct.lvl) + 1
 	if nxt < InfData.LVL.size():
-		body.add_child(Ui.hint("Рівень «%s» — від %s жителів. Без ваших мереж місцеві джерела й торгівля дають місту близько %d%% потреб — воно тримається, але не росте. Щойно ваша лінія з'єднає його з виробниками, кожна потреба понад %d%% пришвидшує ріст." % [InfData.LVL[nxt][0], Ui.people(float(InfData.LVL[nxt][1])), roundi(InfSim.BASE * 100), roundi(InfSim.BASE * 100)], "bulb"))
+		body.add_child(Ui.hint("Рівень «%s» — від %s жителів. Без ваших ліній власні дрібні джерела дають місту лише %d%% потреб — воно тримається, але не росте. Що більше потреб привозять ваші лінії, то швидше воно росте, а з ним і попит: лінії, що вистачали, згодом доведеться підвищувати." % [InfData.LVL[nxt][0], Ui.people(float(InfData.LVL[nxt][1])), roundi(InfSim.BASE * 100)], "bulb"))
 	# the provision and the needs side by side
 	var prov := Ui.vbox(2)
 	prov.add_child(W._sect("Забезпечення"))

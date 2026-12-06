@@ -888,6 +888,49 @@ func _on_world(w: Dictionary) -> void:
 				sm.co_day_begin()
 			map.camera.look_at_point(Vector2((rig.x + ct.x) / 2.0, (rig.z + ct.z) / 2.0), float(_args.infrig))
 			map_ui.show_inf("ent", int(rig.id))
+		if _args.has("infplay") and InfWorld.on(session.sim):   # test: a town joined to the nearest makers of what it needs (and their workers), 40 days on; the busiest line's card
+			var sm := session.sim
+			var I := InfWorld.of(sm)
+			sm.CO.cash = 4e8
+			var big: Array = I.cities.filter(func(c): return int(c.lvl) == 2)
+			var ct: Dictionary = big[int(_args.infplay) % big.size()]
+			var a := InfRoads.city_node(sm, ct)
+			var done := {}
+			for r in ct.nd:
+				var nk := InfSim.net_of(r)
+				if nk == "local":
+					continue
+				var best: Dictionary = {}
+				var bd := INF
+				for e in I.ents:
+					if not e.get("in", false) and InfData.FAC[e.k].out.has(r):
+						var d := Vector2(e.x - ct.x, e.z - ct.z).length()
+						if d < bd:
+							bd = d
+							best = e
+				if best.is_empty() or bd * InfWorld.KM_U > 250:
+					continue
+				var b := InfRoads.ent_node(sm, best)
+				for k2 in [nk, "pass"]:
+					if not done.has("%s|%s" % [b, k2]):
+						done["%s|%s" % [b, k2]] = true
+						InfRoads.act_run(sm, InfRoads.route(sm, a, b, k2), k2)
+			for d in 40:
+				sm.co_day_begin()
+				if d % 30 == 29:
+					sm.co_month()
+			var top := ["", "", -1.0]
+			for kind in InfRoads.ORDER:
+				if kind == "pass":
+					continue
+				for sg in InfFlow.segs(sm, I, kind):
+					var inf := InfFlow.seg_info(sm, I, kind, sg)
+					if float(inf.rev) > float(top[2]):
+						top = [kind, sg.e[0], float(inf.rev)]
+			map.camera.look_at_point(Vector2(ct.x, ct.z + .1), float(_args.get("infzoom", 4)))
+			if top[0] != "":
+				MapVis.set_inf_net(String(top[0]))
+				map_ui.show_inf_line(String(top[0]), String(top[1]))
 		if _args.has("infroad") and InfWorld.on(session.sim):   # test: roads from a big town to the enterprises near it, the tool on
 			var sm := session.sim
 			var I := InfWorld.of(sm)
@@ -920,6 +963,13 @@ func _on_world(w: Dictionary) -> void:
 			if _args.has("infcity"):   # test: the settlement's window
 				map_ui.road_stop()
 				map_ui.show_inf("city", int(ct.id))
+			if _args.has("infline"):   # test: a line's card (of the kind given), its network's layer
+				map_ui.road_stop()
+				var lk := String(_args.infline)
+				var E := InfRoads.edges(I, lk)
+				if E.size():
+					MapVis.set_inf_net(lk)
+					map_ui.show_inf_line(lk, String(E.keys()[0]))
 			if _args.has("night"):   # test: deep night, the towns' lights
 				Settings.set_value("daynight", true)
 				map.night_hour = 23.0
@@ -2145,7 +2195,7 @@ func _decision(spec: Dictionary) -> Dictionary:
 
 
 # ---------- windows ----------
-const WIN_HEAD := {"infCorp": ["org", "Корпорація"], "infWorld": ["chart", "Економіка світу"], "infEnts": ["factory", "Підприємства"], "infCities": ["home", "Міста"],
+const WIN_HEAD := {"infCorp": ["org", "Корпорація"], "infLines": ["road", "Лінії"], "infWorld": ["chart", "Економіка світу"], "infEnts": ["factory", "Підприємства"], "infCities": ["home", "Міста"],
 	"infStates": ["flag", "Держави"], "infCity": ["home", "Місто"], "infCtr": ["briefcase", "Контракти"], "infNews": ["news", "Новини"], "polState": ["flag", "Держава"], "polWorld": ["org", "Світ"], "polEcon": ["factory", "Економіка"], "polMarket": ["chart", "Світовий ринок"], "polDip": ["handshake", "Дипломатія"], "polAlly": ["shield", "Альянси"], "polArmy": ["fist", "Армія"], "polWar": ["swords", "Війни"], "polTech": ["atom", "Технології"], "polNews": ["news", "Новини світу"], "polProd": ["gear", "Виробництво"], "coHome": ["briefcase", "Компанія"], "coJobs": ["box", "Біржа вантажів"], "coTrips": ["road", "Рейси в дорозі"], "coFleet": ["truck", "Автопарк"],
 	"coNet": ["globe", "Мережа хабів"], "coStaff": ["users", "Персонал і менеджмент"], "coFin": ["coins", "Фінанси"], "news": ["news", "Стрічка новин"],
 	"coCargo": ["check", "Прийняті вантажі"]}
@@ -2356,6 +2406,16 @@ func _on_act(res: Dictionary) -> void:
 			_toggle_window("")
 		map_ui.show_inf("ent" if ent else "city", id)
 		map.camera.look_at_point(Vector2(o.x, o.z + .15), 3.0)
+		return
+	if res.has("inf_line"):   # «Інфраструктура»: a line from «Лінії»: its card, its network's layer, the map over it
+		var L: Array = res.inf_line
+		MapVis.set_inf_net(String(L[0]))
+		map_ui.show_inf_line(String(L[0]), String(L[1]))
+		var ab: Array = InfFlow.ends(String(L[1]))
+		var p := (PolProd.rnode_xz(session.sim, ab[0]) + PolProd.rnode_xz(session.sim, ab[1])) / 2.0
+		if win.visible:
+			_toggle_window("")
+		map.camera.look_at_point(p + Vector2(0, .1), 3.0)
 		return
 	if res.has("inf_state"):   # «Інфраструктура»: a state from «Держави»: its card there, the map over it
 		var c: int = int(res.inf_state)

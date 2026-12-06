@@ -83,6 +83,65 @@ static func _wrap(t: String, size: int = 12, col: Color = Ui.FG2) -> Label:
 	return l
 
 
+# ====================================================================== a line
+## a line of the player's (a stretch between towns, enterprises and forks): its class, what it carries and for
+## whom, its load, what it earns and costs; raising its class, taking it down
+static func line(mu: Node, sim: Variant, kind: String, ek: String) -> bool:
+	var I := InfWorld.of(sim)
+	var si := InfFlow.seg_of(sim, I, kind, ek)
+	if si < 0:
+		return false
+	var sg: Dictionary = InfFlow.segs(sim, I, kind)[si]
+	var inf := InfFlow.seg_info(sim, I, kind, sg)
+	var K: Array = InfRoads.KINDS[kind]
+	var cl: int = int(inf.cls)
+	mu._pol_head(inf.name, "%s · %s · %d км" % [K[0], InfFlow.CLS_N[kind][cl], roundi(float(inf.km))], K[4], Color(K[3]))
+	var B: VBoxContainer = mu._insp_body
+	var ld: float = float(inf.load)
+	var lc: Color = Ui.BAD if ld > 1.0 else (Ui.WARN if ld > .8 else Ui.GOOD)
+	var lt := "Перевантажена: попит %d%% пропускної здатності — частина не доходить" % roundi(ld * 100) if ld > 1.0 else ("Майже повна: %d%%" % roundi(ld * 100) if ld > .8 else ("Завантажена на %d%%" % roundi(ld * 100) if ld > .01 else "Нічого не везе"))
+	B.add_child(_pill(lt, lc))
+	var u: String = InfFlow.UNIT[kind]
+	B.add_child(_chips([_chip("chart", "Везе/добу", "%s %s" % [InfData.num(float(inf.carried)), u]),
+		_chip("scale", "Може", "%s %s" % [InfData.num(float(inf.cap)), u]),
+		_chip("coins", "Дохід/добу", Ui.usd(float(inf.rev)), Ui.GOOD if float(inf.rev) > float(inf.upk) else Ui.FG)]))
+	B.add_child(_row("gear", "Утримання", 0.0, "%s/добу" % Ui.usd(float(inf.upk)), "%d%% вартості лінії на рік" % roundi(InfSim.UPKEEP * 100), Ui.FG2))
+	var pr: float = float(inf.rev) - float(inf.upk)
+	B.add_child(_row("chart", "Прибуток", 0.0, "%s/добу" % Ui.usd(pr), "", Ui.GOOD if pr > 0 else Ui.BAD))
+	if cl < 2:   # the next class: its capacity and what raising the whole line costs
+		B.add_child(W._sect("Підвищити клас"))
+		for c in range(cl + 1, 3):
+			var cc: int = c
+			var cost := InfRoads.raise_cost(sim, kind, sg.e, c)
+			var b := W._btn("%s · до %s %s/добу · %s" % [InfFlow.CLS_N[kind][c], InfData.num(float(InfFlow.CAP[kind][c])), u, Ui.usd(cost)], "pri sm" if c == cl + 1 and ld > .8 else "sm", "up",
+				func():
+					mu.acted.emit(InfRoads.act_raise(sim, kind, sg.e, cc))
+					mu._build_pol.call_deferred(), cost <= float(sim.CO.cash))
+			b.tooltip_text = "Платите різницю між класами по всій довжині лінії" if cost <= float(sim.CO.cash) else "Бракує грошей"
+			B.add_child(b)
+	var fl := InfFlow.seg_flows(sim, I, kind, sg)
+	B.add_child(W._sect("Що везе"))
+	if fl.is_empty():
+		B.add_child(_wrap("Поки нічого: на одному кінці має бути той, хто виробляє, на другому — той, кому це потрібно (місто чи підприємство).", 12, Ui.MUTED))
+	for f in fl.slice(0, 8):
+		var r: String = f[0]
+		var nm := "Працівники" if r == "people" else InfData.rn(r)
+		var ic: String = "users" if r == "people" else InfData.CLS[InfData.RES[r][1]][2]
+		var l := Ui.label("%s → %s" % [f[1] if f[1] != "" else "?", f[2] if f[2] != "" else "?"], 11, Ui.MUTED)
+		l.clip_text = true
+		l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var nl := Ui.label(nm, 13, Ui.FG2)
+		nl.clip_text = true
+		nl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		var col := Ui.vbox(0, [nl, l])
+		col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var v := Ui.num("%s %s" % [InfData.num(float(f[3])), u if r != "people" else "люд."], 13, Ui.FG)
+		B.add_child(Ui.margin(Ui.hbox(9, [Ui.icon(ic, 15, Ui.MUTED), col, v]), 0, 3, 0, 3))
+	B.add_child(Ui.hint("Платять ті, кому лінія довезла: за кожну одиницю й кожен кілометр. Перевантажена лінія везе лише частину — підвищте клас або прокладіть другу лінію в обхід.", "bulb"))
+	return true
+
+
 # ====================================================================== an enterprise
 static func ent(mu: Node, sim: Variant, id: int) -> bool:
 	var I := InfWorld.of(sim)
@@ -114,12 +173,12 @@ static func ent(mu: Node, sim: Variant, id: int) -> bool:
 			nm.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 			nm.tooltip_text = nm.text
 			nm.mouse_filter = Control.MOUSE_FILTER_PASS
-			var paid: bool = I.get("toll", {}).get(q[0], []).has(InfSim.EN_ + int(e.id))
-			var tail := ("ваша мережа" if paid else "мережа держави") if ok else ("власний генератор: 50%" if q[0] == "power" else ("власна свердловина: 50%" if q[0] == "water" else ("лише місцеві: %d%%" % roundi(float(e.get("wkl", .5)) * 100) if q[0] == "pass" else "немає")))
+			var th: float = InfFlow.thr(I, q[0], InfSim.EN_ + int(e.id))
+			var tail := ("з'єднано" if th >= .98 else "лінія перевантажена: %d%%" % roundi(th * 100)) if ok else ("власний генератор: 50%" if q[0] == "power" else ("власна свердловина: 50%" if q[0] == "water" else ("лише місцеві: %d%%" % roundi(float(e.get("wkl", .5)) * 100) if q[0] == "pass" else "немає")))
 			B.add_child(Ui.margin(Ui.hbox(9, [Ui.icon(K[4], 15, Color(K[3])), nm, Ui.label(tail, 12, Ui.GOOD if ok else (Ui.WARN if q[0] in ["power", "water", "pass"] else Ui.BAD))]), 0, 3, 0, 3))
 		B.add_child(_road_btn(mu, sim, InfRoads.ent_node(sim, e), "Прокласти мережу звідси", first))
 		if float(e.get("toll", 0.0)) > 0:
-			B.add_child(_wrap("Платить вам тариф: %s на добу." % Ui.usd(float(e.toll)), 12, Ui.GOOD))
+			B.add_child(_wrap("Платить за перевезення вашими лініями: %s на добу." % Ui.usd(float(e.toll)), 12, Ui.GOOD))
 	var lim: String = str(e.get("lim", ""))
 	var lack: String = lim.trim_prefix("raw:") if lim.begins_with("raw:") else {"pw": "power", "wt": "water_t"}.get(lim, "")
 	if lack != "" and InfData.RES.has(lack):
@@ -205,7 +264,7 @@ static func city(mu: Node, sim: Variant, id: int) -> bool:
 	B.add_child(_state_pill(ct.get("st", "ok")))
 	B.add_child(_road_btn(mu, sim, InfRoads.city_node(sim, ct), "Прокласти мережу з міста"))
 	if float(ct.get("toll", 0.0)) > 0:
-		B.add_child(_wrap("Платить вам тариф: %s на добу — отримує ресурси вашими мережами." % Ui.usd(float(ct.toll)), 12, Ui.GOOD))
+		B.add_child(_wrap("Платить за перевезення вашими лініями: %s на добу." % Ui.usd(float(ct.toll)), 12, Ui.GOOD))
 	_ctrs(mu, I, InfCtr.of(I).list.filter(func(x): return x.st in ["offer", "taken"] and (x.get("city", -1) == id or x.get("city2", -1) == id)))
 	var g: float = float(ct.get("grow", 0.0)) * 12.0
 	B.add_child(_chips([_chip("users", "Населення", Ui.people(float(ct.pop))),
@@ -213,7 +272,7 @@ static func city(mu: Node, sim: Variant, id: int) -> bool:
 		_chip("heart", "Здоров'я", _pct(float(ct.health)), _q_col(float(ct.health)))]))
 	var nxt: int = int(ct.lvl) + 1
 	if nxt < InfData.LVL.size():
-		B.add_child(_wrap("Рівень «%s» — від %s жителів. Місто росте, коли ваші мережі дають йому більше, ніж %d%% потреб від місцевих джерел: що краще забезпечене, то швидше." % [InfData.LVL[nxt][0], Ui.people(float(InfData.LVL[nxt][1])), roundi(InfSim.BASE * 100)], 12, Ui.MUTED))
+		B.add_child(_wrap("Рівень «%s» — від %s жителів. Без ваших ліній місто має лише %d%% потреб від власних дрібних джерел і не росте. Що більше потреб привозять ваші лінії, то швидше воно росте." % [InfData.LVL[nxt][0], Ui.people(float(InfData.LVL[nxt][1])), roundi(InfSim.BASE * 100)], 12, Ui.MUTED))
 	# the groups of needs and what their shortage does
 	B.add_child(W._sect("Забезпечення"))
 	var bad := []

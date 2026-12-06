@@ -41,7 +41,7 @@ func test_infra_world_runs() -> String:
 			if seen.has(key):
 				return "two %s in one town" % InfData.FAC[e.k].n
 			seen[key] = true
-			if InfData.FAC[e.k].out.has("power"):
+			if InfData.FAC[e.k].out.has("power") and e.k != "chp":   # a CHP heats its town: it stands in it
 				return "a power station inside a town: %s" % InfData.FAC[e.k].n
 		elif e.k == "oil_rig":
 			var t := PolProd.tri_at(sim, e.x, e.z)
@@ -50,7 +50,7 @@ func test_infra_world_runs() -> String:
 	if not I.ents.any(func(e): return e.k == "oil_rig"):
 		return "no oil platform off any shore"
 	var out: Array = I.ents.filter(func(e): return not e.get("in", false))
-	if out.size() > 400:
+	if out.size() > 800:   # the basics in every state or every other one: short chains by the towns
 		return "%d enterprises out of town: too many marks on the map" % out.size()
 	# the map starts empty: no lines, so no enterprise out of town is on a network; the workers leave those
 	# no passenger route joins to a town
@@ -92,16 +92,16 @@ func test_infra_world_runs() -> String:
 	if out1 < out0 * .4:
 		return "the world's output falls apart on its own: $%dM → $%dM a day" % [roundi(out0 / 1e6), roundi(out1 / 1e6)]
 	print("       an empty map; the world makes $%dM → $%dM a day" % [roundi(out0 / 1e6), roundi(out1 / 1e6)])
-	if I.cities.any(func(ct): return ct.st == "off"):
-		return "a settlement is grey: a settlement always has its own economy"
+	if I.cities.any(func(ct): return ct.st != "off"):
+		return "a settlement is on a network with no lines built"
 	var base := 0.0
 	var basic := 0.0
 	for ct in I.cities:
 		base += float(ct.sat.get("energy", 1.0)) / I.cities.size()
 		basic += float(ct.sat.get("base", 1.0)) / I.cities.size()
-	if basic < .45 or basic > .85:
-		return "on the old networks the settlements should be provided middling, not %d%%" % roundi(basic * 100)
-	print("       the old networks: energy %d%%, basic needs %d%%" % [roundi(base * 100), roundi(basic * 100)])
+	if basic < InfSim.BASE * .7 or basic > .6:
+		return "on their own small sources the settlements should be poorly provided, not %d%%" % roundi(basic * 100)
+	print("       on their own sources: energy %d%%, basic needs %d%%" % [roundi(base * 100), roundi(basic * 100)])
 	# every enterprise joined to the nearest settlement by every network, all the settlements of the world joined
 	for nk in InfSim.NETS:
 		if nk == "local":
@@ -222,8 +222,7 @@ func test_infra_road_connects() -> String:
 	return ""
 
 
-## the contracts and the tariffs: a line to order pays its reward, the enterprise it reaches pays the tariff;
-## a contract not done in its days costs a fine
+## the contracts: a line to order pays its reward; a contract not done in its days costs a fine
 func test_infra_contracts_pay() -> String:
 	if not ClassDB.class_exists("TRWorldGen"):
 		return "no native module"
@@ -265,14 +264,10 @@ func test_infra_contracts_pay() -> String:
 		return "the contract is not done with its line laid: %s" % x.get("pt", "")
 	if float(sim.CO.cash) - cash < float(x.rew) * .9:
 		return "the reward %s was not paid: the cash went %s → %s" % [x.rew, cash, sim.CO.cash]
-	if not I.toll.get(x.net, []).has(InfSim.EN_ + int(e.id)):
-		return "the enterprise reached by the player's line alone does not pay the tariff"
 	if InfCtr.rep(I, int(x.cid)) <= 0:
 		return "the done contract did not raise the corporation's name"
 	for d in 10:
 		sim.co_day_begin()
-	if x.net != "pass" and float(I.fin.tot_rev) <= 0 and e.st != "off" and float(e.f) > 0:
-		return "the line brings no tariff"
 	# a contract not done: the fine
 	var y: Dictionary = {}
 	for o in InfCtr.offers(I):
@@ -291,5 +286,63 @@ func test_infra_contracts_pay() -> String:
 		return "a contract past its days is not failed"
 	if float(I.fin.rev_d) - float(I.fin.upk_d) + c0 - float(sim.CO.cash) < float(y.rew) * InfCtr.FINE * .9:
 		return "no fine for a failed contract"
-	print("       a contract «%s» paid %s; tariffs %s so far; a failed one fined %s" % [x.t, Ui.usd(float(x.rew)), Ui.usd(float(I.fin.tot_rev)), Ui.usd(float(y.rew) * InfCtr.FINE)])
+	print("       a contract «%s» paid %s; fares %s so far; a failed one fined %s" % [x.t, Ui.usd(float(x.rew)), Ui.usd(float(I.fin.tot_rev)), Ui.usd(float(y.rew) * InfCtr.FINE)])
+	return ""
+
+
+## the lines carry from whom to whom, as much as their class lets: a water main of the lowest class from a big
+## state's pumping station to its biggest town is overloaded — the town gets only a part, the fares come in by the
+## kilometre; the main raised to the highest class lets it all through; the town on the network grows
+func test_infra_line_capacity() -> String:
+	if not ClassDB.class_exists("TRWorldGen"):
+		return "no native module"
+	var sim := _game(777)
+	var I := InfWorld.of(sim)
+	sim.CO.cash = 1e11
+	var pump: Dictionary = {}
+	for e in I.ents:
+		if e.k == "pump" and (pump.is_empty() or float(e.cap) > float(pump.cap)):
+			pump = e
+	if pump.is_empty():
+		return "no pumping station"
+	var big: Dictionary = {}
+	for ct in I.cities:
+		if int(ct.cid) == int(pump.cid) and (big.is_empty() or float(ct.pop) > float(big.pop)):
+			big = ct
+	var ns := InfRoads.route(sim, InfRoads.city_node(sim, big), InfRoads.ent_node(sim, pump), "water")
+	var r := InfRoads.act_run(sim, ns, "water", 0)
+	if r.get("tone", "") == "warn":
+		return "the water main cannot be laid: %s" % r.d
+	for d in 6:
+		sim.co_day_begin()
+	var L := InfFlow.segs(sim, I, "water")
+	if L.is_empty():
+		return "no line of the water main"
+	var worst := 0.0
+	for sg in L:
+		worst = maxf(worst, float(InfFlow.seg_info(sim, I, "water", sg).load))
+	var th := InfFlow.thr(I, "water", int(big.id))
+	if worst <= 1.0 or th >= .99:
+		return "the lowest class main is not overloaded (load %d%%, %d%% through) — the pump makes %s a day" % [roundi(worst * 100), roundi(th * 100), roundi(float(pump.cap) * float(pump.f))]
+	if float(I.fin.tot_rev) <= 0 or float(big.get("toll", 0.0)) <= 0:
+		return "the water that got through brings no fares"
+	var fl := InfFlow.seg_flows(sim, I, "water", L[0])
+	if fl.is_empty() or fl[0][0] != "water_p":
+		return "the main's card does not say it carries drinking water: %s" % [fl]
+	var got0: float = float(big.got.get("water_p", 0.0))
+	for sg in L:
+		InfRoads.act_raise(sim, "water", sg.e, 2)
+	for d in 8:
+		sim.co_day_begin()
+	var th2 := InfFlow.thr(I, "water", int(big.id))
+	if th2 < .99:
+		return "the main raised to the highest class still lets through %d%%" % roundi(th2 * 100)
+	if float(big.got.get("water_p", 0.0)) <= got0 + .01:
+		return "the town gets no more water with the main raised: %.2f → %.2f" % [got0, float(big.got.get("water_p", 0.0))]
+	for d in 22:
+		sim.co_day_begin()
+	sim.co_month()
+	if float(big.grow) <= 0:
+		return "the town on the network does not grow"
+	print("       a water main of %d km: %d%% through at the lowest class, %d%% at the highest; drinking water %d%% → %d%%; fares %s a day; the town +%.1f%% a month" % [roundi(float(InfFlow.seg_info(sim, I, "water", L[0]).km)), roundi(th * 100), roundi(th2 * 100), roundi(got0 * 100), roundi(float(big.got.water_p) * 100), Ui.usd(float(I.fin.rev_d)), float(big.grow) * 100])
 	return ""

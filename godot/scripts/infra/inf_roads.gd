@@ -300,24 +300,31 @@ static func _ground(sim: Variant, a: Vector2i, b: Vector2i) -> Array:
 	return [km, 1.0 + (MOUNT - 1.0) * mt]
 
 
-## what a run along the lattice would cost and whether it can be laid: [new steps, km, $, why not]
-static func check(sim: Variant, nodes: Array, kind: String = "road") -> Array:
+## what a run along the lattice would cost and whether it can be laid: [new or raised steps, km, $, why not].
+## A class over the one a side of the player's has raises it: the difference paid
+static func check(sim: Variant, nodes: Array, kind: String = "road", cls: int = 0) -> Array:
 	var I := of(sim)
 	if nodes.size() < 2:
 		return [0, 0.0, 0.0, "Наведіть на точку, куди вести лінію"]
 	var n := 0
 	var km := 0.0
 	var cost := 0.0
+	var E := edges(I, kind)
 	for i in range(1, nodes.size()):
 		if not is_step(sim, nodes[i - 1], nodes[i]):
 			return [0, 0.0, 0.0, "Лінія йде лише по сторонах трикутників сітки"]
 		var sc := step_cost(sim, nodes[i - 1], nodes[i], kind)
 		if float(sc[1]) < 0:
 			return [0, 0.0, 0.0, "Морем ідуть лише нафто- й газопроводи (по дну)"]
+		var ek := PolProd._ek(nodes[i - 1], nodes[i])
 		if not has_edge(I, nodes[i - 1], nodes[i], kind):
 			n += 1
 			km += float(sc[0])
-			cost += float(sc[1])
+			cost += float(sc[1]) * float(InfFlow.CLS_K[cls])
+		elif E.has(ek) and InfFlow.cls_of(I, kind, ek) < cls:
+			n += 1
+			km += float(sc[0])
+			cost += maxf(0.0, float(sc[1]) * float(InfFlow.CLS_K[cls]) - float(E[ek]))
 	if n == 0:
 		return [0, 0.0, 0.0, "Тут вона вже є"]
 	if float(sim.CO.cash) < cost:
@@ -325,29 +332,92 @@ static func check(sim: Variant, nodes: Array, kind: String = "road") -> Array:
 	return [n, km, cost, ""]
 
 
-static func act_run(sim: Variant, nodes: Array, kind: String = "road") -> Dictionary:
-	var ck := check(sim, nodes, kind)
+## a run laid (of a class: the sides of the player's of a lower one on it raised to it); the result's "new": the
+## sides laid, "up": [side, its class, its price] of those raised (for the undo)
+static func act_run(sim: Variant, nodes: Array, kind: String = "road", cls: int = 0) -> Dictionary:
+	var ck := check(sim, nodes, kind, cls)
 	if ck[3] != "":
 		return {"tone": "warn", "t": "Не прокладено", "d": ck[3]}
 	var I := of(sim)
 	var E := edges(I, kind)
+	var nw := []
+	var up := []
 	for i in range(1, nodes.size()):
+		var ek := PolProd._ek(nodes[i - 1], nodes[i])
+		var price := float(step_cost(sim, nodes[i - 1], nodes[i], kind)[1]) * float(InfFlow.CLS_K[cls])   # its price: the upkeep goes by it
 		if not has_edge(I, nodes[i - 1], nodes[i], kind):
-			E[PolProd._ek(nodes[i - 1], nodes[i])] = float(step_cost(sim, nodes[i - 1], nodes[i], kind)[1])   # its price: the upkeep goes by it
+			E[ek] = price
+			InfFlow.set_cls(I, kind, ek, cls)
+			nw.append(ek)
+		elif E.has(ek) and InfFlow.cls_of(I, kind, ek) < cls:
+			up.append([ek, InfFlow.cls_of(I, kind, ek), float(E[ek])])
+			E[ek] = maxf(price, float(E[ek]))
+			InfFlow.set_cls(I, kind, ek, cls)
 	sim.CO.cash = float(sim.CO.cash) - float(ck[2])
 	I.spent_nets = float(I.get("spent_nets", 0.0)) + float(ck[2])
 	var was := _linked(I)
 	relink(sim)
 	var now := _linked(I)
 	if now > was:
-		return {"tone": "good", "t": "Підключено: %d" % (now - was), "d": "%s з'єднала підприємства з мережею міста — вони запрацюють." % KINDS[kind][1], "cost": float(ck[2])}
-	return {"tone": "", "t": "", "d": "", "cost": float(ck[2])}
+		return {"tone": "good", "t": "Підключено: %d" % (now - was), "d": "%s з'єднала підприємства з мережею міста — вони запрацюють." % KINDS[kind][1], "cost": float(ck[2]), "new": nw, "up": up}
+	return {"tone": "", "t": "", "d": "", "cost": float(ck[2]), "new": nw, "up": up}
+
+
+## a run undone: its new sides taken up and the raised ones lowered back, the money for them all returned
+static func act_undo(sim: Variant, kind: String, nw: Array, up: Array) -> void:
+	var I := of(sim)
+	var E := edges(I, kind)
+	var back := 0.0
+	for ek in nw:
+		back += float(E.get(ek, 0.0))
+		E.erase(ek)
+		InfFlow.set_cls(I, kind, ek, 0)
+	for u in up:
+		if E.has(u[0]):
+			back += maxf(0.0, float(E[u[0]]) - float(u[2]))
+			E[u[0]] = float(u[2])
+			InfFlow.set_cls(I, kind, u[0], int(u[1]))
+	sim.CO.cash = float(sim.CO.cash) + back
+	I.spent_nets = maxf(0.0, float(I.get("spent_nets", 0.0)) - back)
+	relink(sim)
+
+
+## a line's sides raised to a class, the difference paid
+static func act_raise(sim: Variant, kind: String, eks: Array, cls: int) -> Dictionary:
+	var I := of(sim)
+	var E := edges(I, kind)
+	var cost := raise_cost(sim, kind, eks, cls)
+	if cost <= 0:
+		return {"tone": "warn", "t": "Нічого підвищувати", "d": "Лінія вже такого класу"}
+	if float(sim.CO.cash) < cost:
+		return {"tone": "warn", "t": "Бракує грошей", "d": "Потрібно %s" % Ui.usd(cost)}
+	for ek in eks:
+		if E.has(ek) and InfFlow.cls_of(I, kind, ek) < cls:
+			var ab: Array = InfFlow.ends(ek)
+			E[ek] = maxf(float(step_cost(sim, ab[0], ab[1], kind)[1]) * float(InfFlow.CLS_K[cls]), float(E[ek]))
+			InfFlow.set_cls(I, kind, ek, cls)
+	sim.CO.cash = float(sim.CO.cash) - cost
+	I.spent_nets = float(I.get("spent_nets", 0.0)) + cost
+	relink(sim)
+	return {"tone": "good", "t": "Лінію підвищено", "d": "%s: тепер «%s», до %s %s на добу." % [KINDS[kind][1], InfFlow.CLS_N[kind][cls], InfData.num(float(InfFlow.CAP[kind][cls])), InfFlow.UNIT[kind]], "cost": cost}
+
+
+static func raise_cost(sim: Variant, kind: String, eks: Array, cls: int) -> float:
+	var I := of(sim)
+	var E := edges(I, kind)
+	var cost := 0.0
+	for ek in eks:
+		if E.has(ek) and InfFlow.cls_of(I, kind, ek) < cls:
+			var ab: Array = InfFlow.ends(ek)
+			cost += maxf(0.0, float(step_cost(sim, ab[0], ab[1], kind)[1]) * float(InfFlow.CLS_K[cls]) - float(E[ek]))
+	return cost
 
 
 ## a step laid by mistake taken up again, its money given back
 static func act_unstep(sim: Variant, a: Vector2i, b: Vector2i, refund: float, kind: String = "road") -> void:
 	var I := of(sim)
 	if edges(I, kind).erase(PolProd._ek(a, b)):
+		InfFlow.set_cls(I, kind, PolProd._ek(a, b), 0)
 		sim.CO.cash = float(sim.CO.cash) + refund
 		I.spent_nets = maxf(0.0, float(I.get("spent_nets", 0.0)) - refund)
 		relink(sim)
@@ -431,6 +501,7 @@ static func act_demolish(sim: Variant, nodes: Array, kind: String) -> Dictionary
 	for i in range(1, nodes.size()):
 		var k := PolProd._ek(nodes[i - 1], nodes[i])
 		if E.erase(k) or SE.erase(k):
+			InfFlow.set_cls(I, kind, k, 0)
 			n += 1
 			km += float(step_cost(sim, nodes[i - 1], nodes[i], kind)[0])
 	if n == 0:
@@ -467,7 +538,7 @@ static func relink(sim: Variant) -> void:
 			at[n] = []
 		at[n].append(InfSim.EN_ + int(e.id))
 	I.lk = {}
-	I.toll = {}   # a network → those it brings to the states' network by the player's lines alone: they pay the tariff
+	I.erase("toll")
 	for kind in ORDER:
 		var adj := {}
 		var sadj := {}   # the states' lines alone
@@ -498,7 +569,6 @@ static func relink(sim: Variant) -> void:
 						st.append(w)
 		var seen := {}
 		var L := []
-		var pay := []
 		for s in adj:
 			if seen.has(s):
 				continue
@@ -518,20 +588,11 @@ static func relink(sim: Variant) -> void:
 					if not seen.has(w):
 						seen[w] = true
 						st.append(w)
-			if W.size() > 1:
-				var core: Variant = null
-				for g in W:
-					if core == null or float(W[g]) > float(W[core]):
-						core = g
-				for x in mem:
-					if mid[x] != core:
-						pay.append(x)
 			for i in range(1, mem.size()):
 				L.append([mem[0], mem[i]])
 			if mem.size() == 1:
 				L.append([mem[0], mem[0]])   # one alone on a line: still on the network
 		I.lk[kind] = L
-		I.toll[kind] = pay
 	I.rver = int(I.get("rver", 0)) + 1
 	InfSim.refresh(I)
 	I.ver = int(I.get("ver", 0)) + 1

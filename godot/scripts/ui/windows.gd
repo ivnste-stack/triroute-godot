@@ -114,6 +114,7 @@ func build(id: String, body: VBoxContainer, slice := false) -> void:
 		"coStaff": _staff(body)
 		"coFin": _fin(body)
 		"infCorp": InfWin.new(self).corp(body)
+		"infLines": InfWin.new(self).lines(body)
 		"infWorld": InfWin.new(self).econ(body)
 		"infEnts": InfWin.new(self).ents(body)
 		"infCities": InfWin.new(self).cities(body)

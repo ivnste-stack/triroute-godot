@@ -4,7 +4,9 @@
 // vertex shader projects its ends with the camera matrix (like overlay_line.gdshader) and widens the quad in
 // screen space, so moving the camera costs the CPU nothing; the pulses move by TIME.
 // Per instance: INSTANCE_CUSTOM = the ends (a.x, a.z, b.x, b.z) in world units; COLOR = (the network's index
-// in pal, code = own + 2 · slot + 32 · lines on the side + 512 · a is a hub + 1024 · b is, km of the flow at a, at b; < 0: nothing flows).
+// in pal, code = own + 2 · slot + 32 · lines on the side + 512 · a is a hub + 1024 · b is + 2048 · the line's class
+// + 8192 · its load in quarters of its capacity, km of the flow at a, at b; < 0: nothing flows). The higher the
+// class, the wider the line; an overloaded one (its load 4 quarters and over) goes red.
 // Round ends that overlap into clean joins; no casing.
 shader_type canvas_item;
 render_mode skip_vertex_transform;
@@ -43,20 +45,27 @@ vec4 clip_of(vec2 p) {
 // the unit quad: VERTEX = (t: 0 at a, 1 at b; side ±1)
 void vertex() {
 	vec2 hs = screen * 0.5;
-	float code = COLOR.g + 0.25;
+	float code0 = COLOR.g + 0.25;
+	float lb = floor(code0 / 8192.0);
+	float cls = floor(mod(code0, 8192.0) / 2048.0);
+	float code = mod(code0, 2048.0);
 	float slot = floor(mod(code, 32.0) / 2.0);
 	float n = max(floor(mod(code, 512.0) / 32.0), 1.0);
 	bool hub_a = mod(code, 1024.0) >= 512.0, hub_b = code >= 1024.0;
-	float w = w_own;   // the player's lines as the states': one look
-	float pitch = w_own + gap;
+	float w = w_own * (1.0 + 0.32 * cls);   // the higher the class, the wider
+	float pitch = w_own * 1.35 + gap;
 	float off = (slot - (n - 1.0) * 0.5) * pitch;
 	float ext = w * 0.5 + 1.0;
 	v_w = w;
 	v_u = COLOR.ba;
-	v_k = 0.85;
+	v_k = 0.55 + 0.1 * min(lb, 3.0);   // the fuller, the brighter the light
 	int ci = int(COLOR.r + 0.5);
 	vec3 c = pal[clamp(ci, 0, 7)];
 	v_c = mix(c, vec3(0.42, 0.46, 0.5), 0.2) * 0.92;
+	if (lb >= 4.0)
+		v_c = mix(v_c, vec3(0.94, 0.38, 0.37), 0.7);   // overloaded
+	else if (lb >= 3.0)
+		v_c = mix(v_c, vec3(0.94, 0.38, 0.37), 0.25);   // nearly full
 	const float EPS = 0.1;
 	vec2 s = vec2(-1e5);
 	v_p = vec2(0.0);

@@ -132,6 +132,16 @@ func _draw_t() -> void:
 		var q: Variant = _proj(e.x, e.z) if not e.is_empty() and not e.get("in", false) else null
 		if q != null and camera.dist <= FAR:
 			draw_rect(Rect2(q - Vector2(ES, ES), Vector2(ES, ES) * 2.0).grow(4.0), Ui.ACCENT, false, 2.0)
+	if sel != null and sel.kind == "line":   # a line picked: the whole stretch, bright
+		var si := InfFlow.seg_of(session.sim, I, String(sel.net), String(sel.ek))
+		if si >= 0:
+			var dp := PackedVector2Array()
+			for n in InfFlow.segs(session.sim, I, String(sel.net))[si].n:
+				var q: Variant = _proj_n(n)
+				if q != null:
+					dp.append(q)
+			if dp.size() > 1:
+				draw_polyline(dp, Color(Ui.ACCENT, .55), _lw() * 2.2, true)
 	if sel != null and sel.kind == "city" and int(sel.id) >= 0 and int(sel.id) < I.cities.size():
 		var ct: Dictionary = I.cities[int(sel.id)]
 		var q: Variant = _proj(ct.x, ct.z)
@@ -231,11 +241,19 @@ func _marks(I: Dictionary) -> void:
 		var t := I18n.t(String(ct.name))
 		var lr := _label_r(Vector2(ch + 6.0, 0), t, fs, fnt)
 		var upto: float = minf(SHOW[lv], OFF)
+		var gr: bool = float(ct.get("grow", 0.0)) > .002   # growing: a green arrow by its name
 		_cm.append([p, int(ct.id), lv, lr])
 		ms.append(["c|%d|%s" % [lv, ct.get("st", "ok")], func(ci: CanvasItem) -> void: _town(ci, Vector2.ZERO, ch, col),
 			Rect2(-ch - 2, -ch - 2, ch * 2 + 4, ch * 2 + 4), p.x, p.y, 0.0, upto])
-		lbs.append(["l|%d" % int(ct.id), func(ci: CanvasItem) -> void: _label(ci, Vector2(ch + 6.0, 0), t, fs, fnt),
-			lr.grow(1.0), p.x, p.y, 0.0, upto])
+		var lrr := lr.grow(1.0)
+		if gr:
+			lrr = lrr.grow_side(SIDE_RIGHT, 14.0)
+		lbs.append(["l|%d|%s" % [int(ct.id), gr], func(ci: CanvasItem) -> void:
+			_label(ci, Vector2(ch + 6.0, 0), t, fs, fnt)
+			if gr:
+				var x := lr.end.x + 4.0
+				ci.draw_colored_polygon(PackedVector2Array([Vector2(x, 4.0), Vector2(x + 9.0, 4.0), Vector2(x + 4.5, -4.5)]), Ui.GOOD),
+			lrr, p.x, p.y, 0.0, upto])
 	ms.append_array(lbs)   # the names over every diamond
 	_mk.build(ms)
 
@@ -400,14 +418,13 @@ func _draft() -> void:
 
 
 var _fd_key := ""
-var _fd := {}   # kind → {"d": node → km from its maker, "par": node → the node it is fed from, "use": the fed nodes}
+var _fd := {}   # kind → ek → [km of the flow at a, at b (< 0: none), the class, the load]
 
 
-## where the light runs on the network of the layer: from those who make what it carries (the working
-## enterprises; the towns for the passenger routes, whose people go to work) along the shortest way to each
-## that uses it (the enterprises that take it in, the towns that need it; the jobs for the passengers), and
-## no further: it ends at whom it is for. The sides on no such way stay dark. Again when the networks change
-## and every few days (the makers start and stop)
+## where the light runs on the network of the layer: along the flows of the day (InfFlow) — on each side the
+## biggest one's way from its maker, so the light runs from whom it is made by to whom it is for; the sides
+## nothing goes along stay dark. With each side its class (the line's width) and its load (an overloaded one
+## goes red). Again when the networks change and every few days
 func _flow(I: Dictionary) -> Dictionary:
 	var K := MapVis.inf_net
 	var key := "%d|%d|%s" % [int(I.get("rver", 0)), int(I.get("day", 0)) / 3, K]
@@ -417,84 +434,18 @@ func _flow(I: Dictionary) -> Dictionary:
 	_fd = {}
 	if K == "":
 		return _fd
-	var sim: Variant = session.sim
-	var src := {}
-	var dst := {}
-	if K == "pass":
-		for ct in I.cities:
-			src[InfRoads.city_node(sim, ct)] = true
-	else:
-		for ct in I.cities:
-			for r in InfData.NEED:
-				if InfSim.net_of(r) == K:
-					dst[InfRoads.city_node(sim, ct)] = true
-					break
-	for e in I.ents:
-		var nd: Vector2i = InfRoads.city_node(sim, I.cities[int(e.city)]) if e.get("in", false) else InfRoads.ent_node(sim, e)
-		if K == "pass":
-			if not e.get("in", false):
-				dst[nd] = true
-			continue
-		if e.st != "off" and float(e.get("f", 0.0)) >= .02:
-			for r in InfData.FAC[e.k].out:
-				if InfSim.net_of(r) == K:
-					src[nd] = true
-		for r in InfData.ins(e.k, int(e.get("v", 0))):
-			if InfSim.net_of(r) == K:
-				dst[nd] = true
-	if src.is_empty():
-		return _fd
-	var unit: float = PolProd.SQ / PolProd.RF * InfWorld.KM_U
-	var adj := {}
-	for own in [true, false]:
-		for k in (InfRoads.edges(I, K) if own else InfRoads.sedges(I, K)):
-			var v: PackedStringArray = String(k).split(",")
-			var a := Vector2i(int(v[0]), int(v[1]))
-			var b := Vector2i(int(v[2]), int(v[3]))
-			if not adj.has(a):
-				adj[a] = []
-			if not adj.has(b):
-				adj[b] = []
-			adj[a].append(b)
-			adj[b].append(a)
-	var d := {}
-	var par := {}
-	var hp := []
-	for s in src:
-		if adj.has(s):
-			d[s] = 0.0
-			InfRoads._push(hp, [0.0, s])
-	while hp.size():
-		var top: Array = InfRoads._pop(hp)
-		var u: Vector2i = top[1]
-		if float(top[0]) > float(d[u]):
-			continue
-		for w in adj[u]:
-			var nd: float = float(d[u]) + Vector2(w - u).length() * unit
-			if nd < float(d.get(w, INF)):
-				d[w] = nd
-				par[w] = u
-				InfRoads._push(hp, [nd, w])
-	# the ways to the users, back along the tree to their makers
-	var use := {}
-	for c in dst:
-		var n: Variant = c
-		while par.has(n) and not use.has(n):
-			use[n] = true
-			n = par[n]
-	_fd[K] = {"d": d, "par": par, "use": use}
+	var F := {}
+	for ek in InfRoads.edges(I, K):
+		var f := InfFlow.fx(I, K, String(ek))
+		var on: bool = float(f[1]) > .01 and float(f[3]) >= 0
+		F[ek] = [float(f[3]) if on else -1.0, float(f[4]) if on else -1.0, InfFlow.cls_of(I, K, String(ek)), float(f[0])]
+	_fd[K] = F
 	return _fd
 
 
-## km of the light at the two ends of a side, from the maker's end; (-1, -1): no light runs there
-static func flow_km(F: Dictionary, a: Vector2i, b: Vector2i) -> Vector2:
-	if F.is_empty():
-		return Vector2(-1, -1)
-	if F.use.has(b) and F.par[b] == a:
-		return Vector2(F.d[a], F.d[b])
-	if F.use.has(a) and F.par[a] == b:
-		return Vector2(F.d[a], F.d[b])
-	return Vector2(-1, -1)
+## a side's [km of the light at a, at b (-1, -1: no light runs there), its class, its load]
+static func flow_km(F: Dictionary, a: Vector2i, b: Vector2i) -> Array:
+	return F.get(PolProd._ek(a, b), [-1.0, -1.0, 2, 0.0])
 
 
 

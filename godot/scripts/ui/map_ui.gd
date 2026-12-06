@@ -528,6 +528,13 @@ func _on_click(mp: Vector2) -> void:
 		if ih != null:
 			show_inf(ih.kind, int(ih.id))
 			return
+		if MapVis.inf_net != "":   # a line of the network on the map: its card
+			var lq: Variant = _road_q(mp)
+			if lq != null:
+				var le := InfRoads.own_near(sim, InfWorld.of(sim), lq, MapVis.inf_net, .6)
+				if le.size() and InfRoads.own_edge(InfWorld.of(sim), le[0], le[1], MapVis.inf_net):
+					show_inf_line(MapVis.inf_net, PolProd._ek(le[0], le[1]))
+					return
 		var wq: Variant = map.camera.pick_plane(mp)
 		var sk: int = map.state_at(wq) if wq != null else -1
 		if sk >= 0:
@@ -1120,6 +1127,15 @@ func show_inf(kind: String, id: int) -> void:
 	_build_pol()
 
 
+## «Інфраструктура»: the card of a line of the player's (the stretch a side is on)
+func show_inf_line(kind: String, ek: String) -> void:
+	_pol_panel = {"kind": "inf_line", "net": kind, "ek": ek}
+	sel_c = -1
+	sel_p = -1
+	map.infl.sel = {"kind": "line", "net": kind, "ek": ek, "id": -1}
+	_build_pol()
+
+
 func show_pol_town(pid: int) -> void:
 	_pol_panel = {"kind": "town", "id": pid}
 	_build_pol()
@@ -1156,7 +1172,11 @@ func _pol_head(title: String, sub: String, ic: String, col: Color) -> void:
 
 func _build_pol() -> void:
 	if str(_pol_panel.get("kind", "")).begins_with("inf_"):
-		var ok: bool = InfCard.ent(self, sim, int(_pol_panel.id)) if _pol_panel.kind == "inf_ent" else InfCard.city(self, sim, int(_pol_panel.id))
+		var ok: bool
+		if _pol_panel.kind == "inf_line":
+			ok = InfCard.line(self, sim, String(_pol_panel.net), String(_pol_panel.ek))
+		else:
+			ok = InfCard.ent(self, sim, int(_pol_panel.id)) if _pol_panel.kind == "inf_ent" else InfCard.city(self, sim, int(_pol_panel.id))
 		if not ok:
 			close_insp()
 			return
@@ -1449,10 +1469,10 @@ var _rc: Array = []
 ## [new steps, why not] of a run of nodes («Інфраструктура»: once for a way, not every frame)
 func _r_check(ns: Array) -> Array:
 	if InfWorld.on(sim):
-		var key := "%s|%d|%d|%s|%d" % [_rw_key, ns.size(), int(InfWorld.of(sim).get("rver", 0)), road_kind, int(float(sim.CO.cash))]
+		var key := "%s|%d|%d|%s|%d|%d" % [_rw_key, ns.size(), int(InfWorld.of(sim).get("rver", 0)), road_kind, int(float(sim.CO.cash)), road_cls]
 		if key != _rc_key or ns != _rw:
 			_rc_key = key
-			var ck := InfRoads.check(sim, ns, road_kind)
+			var ck := InfRoads.check(sim, ns, road_kind, road_cls)
 			_rc = [ck[0], ck[3], ck[1], ck[2]]
 		return _rc
 	var c := PolProd.run_check(sim, ns)
@@ -1461,6 +1481,7 @@ func _r_check(ns: Array) -> Array:
 
 var _road_hc := ""   # what the way under the pointer would cost
 var road_kind := "road"   # «Інфраструктура»: the network being laid (InfRoads.KINDS)
+var road_cls := 0         # … its class (InfFlow.CLS_N): what it carries a day, what it costs
 var road_del := false     # «Інфраструктура»: taking the player's lines down instead of laying them
 var _del_run: Array = []  # the stretch under the pointer that a click takes down
 
@@ -1504,6 +1525,16 @@ func road_start(n: Vector2i, kind: String = "") -> void:
 			b.tooltip_text = "%s — несе %s. %s за км на рівнині, у горах дорожче." % [InfRoads.KINDS[k][0], InfRoads.KINDS[k][5], Ui.usd(float(InfRoads.KINDS[k][2]))]
 			row.add_child(b)
 		kinds = row
+		if not road_del:   # the class: how much it carries a day; over a line of a lower class it raises it
+			var crow := HBoxContainer.new()
+			crow.add_theme_constant_override("separation", 4)
+			crow.add_child(Ui.label("Клас:", 12, Ui.FG2))
+			for c in 3:
+				var cc: int = c
+				var cb := W._btn("%s · %s %s/добу" % [InfFlow.CLS_N[road_kind][c], InfData.num(float(InfFlow.CAP[road_kind][c])), InfFlow.UNIT[road_kind]], "pri sm" if c == road_cls else "sm", "", func(): _road_cls_set(cc))
+				cb.tooltip_text = "Пропускна здатність — %s %s на добу. Ціна — %s за км на рівнині. Прокладена поверх вашої лінії нижчого класу, підвищує її: платите різницю." % [InfData.num(float(InfFlow.CAP[road_kind][c])), InfFlow.UNIT[road_kind], Ui.usd(float(InfRoads.KINDS[road_kind][2]) * float(InfFlow.CLS_K[c]))]
+				crow.add_child(cb)
+			kinds = Ui.vbox(6, [row, crow])
 	_road_hc = ""
 	_road_lab = Ui.label("", 13, Ui.FG2)
 	var undo := W._btn("Скасувати", "sm", "undo", func(): road_undo())
@@ -1521,6 +1552,12 @@ func road_start(n: Vector2i, kind: String = "") -> void:
 	_road_bar.reset_size()
 	_road_bar.position = Vector2((get_viewport_rect().size.x - _road_bar.get_combined_minimum_size().x) / 2.0, 84)
 	_road_bar.visible = true
+
+
+func _road_cls_set(c: int) -> void:
+	road_cls = c
+	_rc_key = ""
+	_road_kind_set(road_kind)
 
 
 ## laying or taking down
@@ -1627,13 +1664,13 @@ func road_to(b: Vector2i) -> bool:
 	for i in range(1, ns.size()):
 		if not _r_has(ns[i - 1], ns[i]):
 			new_e.append([ns[i - 1], ns[i]])
-	if new_e.size():
-		var inf := InfWorld.on(sim)
-		var r: Dictionary = InfRoads.act_run(sim, ns, road_kind) if inf else PolProd.act_run(sim, ns)
+	var inf := InfWorld.on(sim)
+	if new_e.size() or (inf and int(InfRoads.check(sim, ns, road_kind, road_cls)[0]) > 0):   # new sides, or ones of a lower class raised
+		var r: Dictionary = InfRoads.act_run(sim, ns, road_kind, road_cls) if inf else PolProd.act_run(sim, ns)
 		if r.tone == "warn":
 			acted.emit(r)
 			return false
-		_road_undo.append({"e": new_e, "w": float(r.get("cost" if inf else "wood", 0.0)), "at": _road_at, "k": road_kind})
+		_road_undo.append({"e": new_e, "w": float(r.get("cost" if inf else "wood", 0.0)), "at": _road_at, "k": road_kind, "new": r.get("new", []), "up": r.get("up", [])})
 		if inf and r.t != "":
 			acted.emit(r)
 	_road_at = ns[ns.size() - 1]
@@ -1647,10 +1684,10 @@ func road_undo() -> void:
 	if _road_undo.is_empty():
 		return
 	var u: Dictionary = _road_undo.pop_back()
-	for e in u.e:
-		if InfWorld.on(sim):
-			InfRoads.act_unstep(sim, e[0], e[1], float(u.w) / u.e.size(), String(u.get("k", "road")))
-		else:
+	if InfWorld.on(sim):
+		InfRoads.act_undo(sim, String(u.get("k", "road")), u.get("new", []), u.get("up", []))
+	else:
+		for e in u.e:
 			PolProd.act_unstep(sim, e[0], e[1], float(u.w) / u.e.size())
 	_road_at = u.at
 	_rl().draft = [u.at]
