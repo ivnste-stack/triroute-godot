@@ -84,7 +84,29 @@ float diagAt(vec2 fl) {
 bool inPlay(uint id) {
 	return id > 0u && id < 121u && foc[int(id) - 1] > .5;
 }
-vec3 triCol(vec2 q, float bd, float hatch, vec2 puv, out float land) {
+// how much of the pixel is in play: the four state texels around it blended (bilinear) and cut at a half, so the
+// edge of the dark runs smooth along a slanted border instead of in texel steps. pid: the state in play nearest
+float playAt(vec2 uv, out uint pid) {
+	vec2 ts = vec2(textureSize(t1, 0));
+	vec2 t = uv * ts - .5;
+	vec2 i0 = floor(t), f = t - i0;
+	float s = 0., best = -1.;
+	pid = 0u;
+	for (int k = 0; k < 4; k++) {
+		vec2 o = vec2(float(k & 1), float(k >> 1));
+		uint id = uint(round(texelFetch(t1, ivec2(clamp(i0 + o, vec2(0.), ts - 1.)), 0).r * 255.)) & 127u;
+		float w = mix(1. - f.x, f.x, o.x) * mix(1. - f.y, f.y, o.y);
+		if (inPlay(id)) {
+			s += w;
+			if (w > best) {
+				best = w;
+				pid = id;
+			}
+		}
+	}
+	return s;
+}
+vec3 triCol(vec2 q, float bd, float hatch, vec2 puv, float play, uint ppid, out float land) {
 	vec2 fl = floor(q), fr = q - fl;
 	float dg = diagAt(fl);
 	float tup;
@@ -134,13 +156,9 @@ vec3 triCol(vec2 q, float bd, float hatch, vec2 puv, out float land) {
 	// ---- land: state colour
 	uint id = edit_on ? eid : idAt(tcuv);
 	vec3 L = cc(id);
-	if (focus_on && !edit_on) {   // out of play: dark by the pixel's own state; in play: its colour, whatever the triangle's
-		uint pid = idAt(puv);
-		if (!inPlay(pid)) {
-			L = vec3(.1, .12, .15);
-		} else if (!inPlay(id)) {
-			L = cc(pid);
-		}
+	if (focus_on && !edit_on) {   // out of play: dark by the pixel's own place; in play: its colour, whatever the triangle's
+		vec3 Lp = inPlay(id) || ppid == 0u ? L : cc(ppid);
+		L = mix(vec3(.1, .12, .15), Lp, play);
 	}
 	if (zones_on && !edit_on && land > .5) {
 		int hz = dg > .5 ? int(1. - tup) : int(tup);
@@ -169,7 +187,7 @@ vec3 triCol(vec2 q, float bd, float hatch, vec2 puv, out float land) {
 		L *= hatch;
 	}
 	float fh = hov < 0 ? 0. : float(id == hu);
-	L *= mix(.88, 1., smoothstep(1.6, 12., bd));
+	L *= mix(1., mix(.88, 1., smoothstep(1.6, 12., bd)), play);   // no shade by the borders in the dark
 	L *= .95 + .1 * tH;
 	L += vec3(.06) * fh;
 	L = mix(L, L * 1.08 + vec3(.03, .05, .07) + vec3(.35, .7, .9) * (1. - smoothstep(1.2, 14., bd)) * (.35 + .12 * sin(TIME * 3.)), fs);
@@ -216,7 +234,14 @@ void fragment() {
 		// the lattice triangle of this pixel and its colour
 		vec2 q = uv * MWH / triS;
 		float land;
-		vec3 tri = triCol(q, bd, hatch, uv, land);
+		uint ppid = 0u;
+		float play = 1.;
+		if (focus_on && !edit_on) {   // the edge of the dark: half a pixel soft, at any zoom
+			float pf = playAt(uv, ppid);
+			float aw = max(fwidth(pf) * .5, 1e-4);
+			play = smoothstep(.5 - aw, .5 + aw, pf);
+		}
+		vec3 tri = triCol(q, bd, hatch, uv, play, ppid, land);
 		// the edges of the triangles smoothed in the shader itself: the nearest edge (a side of the square or its
 		// drawn diagonal) in screen pixels, and within half a pixel of it the triangle across it mixed in — smooth
 		// at any zoom without rendering the map larger
@@ -240,7 +265,7 @@ void fragment() {
 				qn = vec2(q.x, sy > 0. ? fl.y + 1.01 : fl.y - .01);
 			}
 			float ln;
-			vec3 nb = triCol(qn, bd, hatch, uv, ln);
+			vec3 nb = triCol(qn, bd, hatch, uv, play, ppid, ln);
 			float k = .5 - pm;
 			c = mix(tri, nb, k);
 			land = mix(land, ln, k);
@@ -251,8 +276,10 @@ void fragment() {
 		float bl = max(bd - .78, 0.);
 		float px = max(fwidth(bd), 1e-4);
 		float lw = max(.75, px * .62);
-		float halo = (1. - smoothstep(lw, lw + px * 2.5 + 1.2, bl)) * .25;
-		c = mix(c, c * .72, halo * land);
+		// a few screen pixels wide at any zoom (a fixed width in the texture's units blurred into a broad band up
+		// close); none in the dark of the countries out of play
+		float halo = (1. - smoothstep(lw, lw + px * 3., bl)) * .25;
+		c = mix(c, c * .72, halo * land * play);
 		// ---- board grid shimmer on the water
 		c += vec3(.6, .8, 1.) * g1 * .03 * (1. - land * .75) + vec3(.6, .8, 1.) * g2 * .05 * (1. - land * .6);
 		c = mix(cf, c, mask);

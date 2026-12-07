@@ -1696,11 +1696,14 @@ func _on_world(w: Dictionary) -> void:
 	if _args.has("roadstyle"):   # test: the look of the roads (MapOverlay.road_style)
 		MapOverlay.road_style = int(_args.roadstyle)
 		map.overlay.road_colors()
+	if _args.has("night") and map != null:   # test: deep night (any mode)
+		Settings.set_value("daynight", true)
+		map.night_hour = 23.0
 	if _args.has("cam"):
 		var c: PackedStringArray = String(_args.cam).split(",")
-		if c[0] == "hq" and session != null:   # --cam=hq,dist: the headquarters
+		if c[0] == "hq" and session != null:   # --cam=hq,dist[,dx,dz]: the headquarters (and this far from it)
 			var hp: Dictionary = session.sim.PL[session.sim.CO.hq]
-			c = PackedStringArray([str(hp.x), str(hp.z), c[1]])
+			c = PackedStringArray([str(hp.x + (float(c[2]) if c.size() > 3 else 0.0)), str(hp.z + (float(c[3]) if c.size() > 3 else 0.0)), c[1]])
 		elif c[0] == "town" and session != null and session.sim.CO.has("pol") and PolProd.of(session.sim).get("towns", []).size():   # --cam=town,dist: the first settlement («Держава»)
 			var tw: Dictionary = PolProd.of(session.sim).towns[0]
 			c = PackedStringArray([str(tw.x), str(tw.z), c[1]])
