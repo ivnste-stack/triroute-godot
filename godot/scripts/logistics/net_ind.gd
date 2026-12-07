@@ -54,6 +54,9 @@ const MISS_MAX := 3        # bad months before the concern ends the contract
 const OFF_DAYS := [10, 20]  # how long an offer stays on the exchange
 const PLAN_DAYS := 14      # a contract taken waits so long for the player's route, then the concern gives it to others
 const ONCE_K := .35        # the share of one-off shipments among the new offers
+const TENDER_K := .14      # the share of tenders: a long contract given to the carrier that bids the lowest rate
+const TENDER_TIER := 2     # tenders open with the licence «Вантажні перевезення»
+const BID_K := [1.0, .95, .9, .85]   # the bids the player can make: shares of the tender's ceiling
 const EARLY := 60.0        # the first days: offers near the headquarters, small enough for the first trucks
 
 
@@ -287,6 +290,8 @@ static func _fill(sim: Variant) -> void:
 		if float(O.exp) <= sim.day:
 			I.off.erase(O)
 			I.ln[O.ln].off = -1
+			if O.get("tender") and float(O.get("bid", -1)) > 0:
+				_tender_close(sim, O)
 	var early := clampf(1.0 - (sim.day - float(I.d0)) / EARLY, 0, 1)
 	var H: Dictionary = sim.PL[CO.hq]
 	var hubs: Array = CO.hubs.map(func(h): return sim.PL[h.pid])
@@ -336,7 +341,16 @@ static func _fill(sim: Variant) -> void:
 		T.id = int(I.uid)
 		I.uid = int(I.uid) + 1
 		T.exp = sim.day + OFF_DAYS[0] + int(sim.RX.next() * (OFF_DAYS[1] - OFF_DAYS[0]))
-		if sim.RX.next() < ONCE_K:   # a one-off shipment: one consignment now, paid a little better, off the exchange sooner
+		var rk: float = sim.RX.next()
+		if rk >= ONCE_K and rk < ONCE_K + TENDER_K:   # a tender: a long contract, bids until exp, the lowest rate wins
+			T.tender = 1
+			T.months = [12, 24, 36][int(sim.RX.next() * 3)]
+			T.ceil = snappedf(float(T.rate) * 1.12, .01)
+			T.rate = T.ceil
+			T.bids = 2 + int(sim.RX.next() * 4)
+			T.exp = sim.day + 6 + int(sim.RX.next() * 7)
+			T.bid = -1.0
+		elif rk < ONCE_K:   # a one-off shipment: one consignment now, paid a little better, off the exchange sooner
 			T.once = 1
 			T.tons = maxf(.1, snappedf(float(T.tpm) * float(T.every) / 30.0 / maxf(1.0, float(T.n)), .1))
 			T.pay = round(float(T.tons) * float(T.rate) * 1.25)
@@ -366,6 +380,8 @@ static func cty_ok(sim: Variant, cid: int) -> bool:
 ## the international one and the countries' permits, the permit for the dangerous or special cargo
 static func why(sim: Variant, O: Dictionary) -> String:
 	var CO: Dictionary = sim.CO
+	if O.get("tender") and int(CO.tier) < TENDER_TIER:
+		return "Тендери — з ліцензії «%s»" % D.LIC[TENDER_TIER].n
 	for pid in [int(O.from), int(O.to)]:
 		var cid: int = sim.PL[pid].cid
 		if cty_ok(sim, cid):
@@ -394,7 +410,7 @@ static func kinds(sim: Variant, O: Dictionary) -> Dictionary:
 	var B: Dictionary = sim.PL[int(O.to)]
 	var multi: bool = O.ref.any(func(m): return m != "road")
 	var cg: Dictionary = sim.cargo_i[O.cg]
-	return {"once": bool(O.get("once", false)), "local": A.cid == B.cid and not multi, "intl": A.cid != B.cid, "multi": multi, "dang": bool(cg.get("dg", false)) or bool(cg.get("cls", false))}
+	return {"once": bool(O.get("once", false)), "tender": bool(O.get("tender", false)), "local": A.cid == B.cid and not multi, "intl": A.cid != B.cid, "multi": multi, "dang": bool(cg.get("dg", false)) or bool(cg.get("cls", false))}
 
 
 static func offer(sim: Variant, oid: int) -> Dictionary:
@@ -414,6 +430,8 @@ static func take(sim: Variant, oid: int) -> Dictionary:
 	if y != "":
 		return SimActions._toast("warn", "Контракт поки недоступний", y)
 	I.off.erase(O)
+	if O.get("tender"):
+		return SimActions._toast("warn", "Це тендер", "Подайте заявку зі своєю ставкою — контракт отримає найнижча")
 	if O.get("once"):   # «Взяти вантаж»: the consignment waits at the sender for a run
 		I.ln[O.ln].off = -1
 		var A0: Dictionary = I.pl[O.a]
@@ -423,6 +441,12 @@ static func take(sim: Variant, oid: int) -> Dictionary:
 		sim._take(k)
 		return SimActions._toast("good", "Вантаж узято", "%s, %s т: %s → %s · %s. Відправте його своїм рейсом до дедлайну (%s)" % [pname(O.p), Ui.loc(O.tons), sim.PL[O.from].name, sim.PL[O.to].name,
 			SimActions.usd_s(O.pay), Ui.days(float(O.dl))])
+	return _ctr_new(sim, O)
+
+
+## a contract from an offer (taken, or a tender won): it waits for the player's route
+static func _ctr_new(sim: Variant, O: Dictionary) -> Dictionary:
+	var I := of(sim)
 	var C: Dictionary = O.duplicate(true)
 	C.id = int(I.uid)
 	I.uid = int(I.uid) + 1
@@ -443,7 +467,7 @@ static func take(sim: Variant, oid: int) -> Dictionary:
 	sim.co_news("good", "handshake", "%s уклала контракт: %s, %s → %s, %s т/міс на %d міс." % [sim.CO.name, pname(C.p).to_lower(), sim.PL[A.pid].name, sim.PL[B.pid].name, Ui.grp(C.tpm), C.months])
 	routed(sim)
 	if C.st == "plan":
-		return SimActions._toast("good", "Контракт укладено", "%s: %s т/міс, %s → %s. Прокладіть рейс за %d дн. — поставки почнуться, щойно ваші рейси з'єднають ці міста" % [pname(C.p), Ui.grp(C.tpm), sim.PL[A.pid].name, sim.PL[B.pid].name, PLAN_DAYS])
+		return SimActions._toast("good", "Контракт укладено", "%s: %s т/міс, %s → %s. Оберіть машину й прокладіть маршрут за %d дн. — тоді почнуться поставки" % [pname(C.p), Ui.grp(C.tpm), sim.PL[A.pid].name, sim.PL[B.pid].name, PLAN_DAYS])
 	return SimActions._toast("good", "Контракт укладено", "%s: %s т/міс, %s → %s · %s/т · перша поставка завтра" % [pname(C.p), Ui.grp(C.tpm), sim.PL[A.pid].name, sim.PL[B.pid].name, SimActions.usd_s(C.rate)])
 
 
@@ -506,6 +530,40 @@ static func auto_run(sim: Variant) -> void:
 				continue
 			if sim.net_calc(sp).ok:
 				sim.net_go(sp, true)
+
+
+## «Подати заявку»: the player's rate for a tender (one of BID_K of its ceiling); it can be changed until the
+## bids close
+static func bid(sim: Variant, oid: int, k: float) -> Dictionary:
+	var O := offer(sim, oid)
+	if O.is_empty() or not O.get("tender"):
+		return {}
+	var y := why(sim, O)
+	if y != "":
+		return SimActions._toast("warn", "Заявку не подано", y)
+	var again: bool = float(O.get("bid", -1)) > 0
+	O.bid = snappedf(float(O.ceil) * k, .01)
+	return SimActions._toast("good", "Заявку змінено" if again else "Заявку подано", "%s → %s: %s/т · результат через %s" % [sim.PL[O.from].name, sim.PL[O.to].name,
+		SimActions.usd_s(O.bid), Ui.days(maxf(0, float(O.exp) - sim.day))])
+
+
+## the bids close: the others' rates (a little under the ceiling, some lower) against the player's; a better
+## rating counts for a few percent. Won — a contract at the player's rate
+static func _tender_close(sim: Variant, O: Dictionary) -> void:
+	var best := 1e9
+	for i in int(O.bids):
+		best = minf(best, float(O.ceil) * (.8 + sim.RX.next() * .2))
+	var eff: float = float(O.bid) * (1.0 - (float(sim.CO.rating) - 3.0) * .04)
+	var nm := "%s → %s (%s)" % [sim.PL[O.from].name, sim.PL[O.to].name, pname(O.p).to_lower()]
+	if eff <= best and why(sim, O) == "":
+		var T: Dictionary = O.duplicate(true)
+		T.rate = float(O.bid)
+		T.erase("tender")
+		_ctr_new(sim, T)
+		sim.toasts.append({"tone": "good", "t": "Тендер виграно", "d": "%s: %s/т на %d міс. Прокладіть маршрут за %d дн." % [nm, SimActions.usd_s(O.bid), int(O.months), PLAN_DAYS]})
+	else:
+		sim.co_news("warn", "handshake", "Тендер %s: переміг інший перевізник зі ставкою %s/т" % [nm, SimActions.usd_s(best)])
+		sim.toasts.append({"tone": "warn", "t": "Тендер програно", "d": "%s: переможна ставка %s/т, ваша %s/т" % [nm, SimActions.usd_s(best), SimActions.usd_s(O.bid)]})
 
 
 ## is the contract in work (its route laid)?
@@ -691,7 +749,7 @@ static func bot(sim: Variant) -> void:
 	var L: Array = I.off.filter(func(O): return area.has(O.from) and area.has(O.to) and why(sim, O) == "")
 	L.sort_custom(func(a, b): return a.rate * a.tpm > b.rate * b.tpm)
 	for O in L:
-		if O.get("once"):   # a one-off shipment: taken when a run can carry it
+		if O.get("once") or O.get("tender"):   # a one-off shipment, a tender: not for the bot
 			continue
 		var add: float = O.tpm * (1.0 if O.from == CO.hq or O.to == CO.hq else 2.0)
 		if load + add <= capm:

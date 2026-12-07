@@ -463,8 +463,16 @@ func click(mp: Vector2) -> void:
 	if not Sim.lp_is_w(q) and not sim.node_ok(m, sim.PL[q]):
 		acted.emit({"tone": "warn", "t": "%s: немає %s" % [MODE_N[m], {"rail": "станції", "sea": "порту", "air": "аеропорту"}.get(m, "дороги")], "d": sim.PL[q].name})
 		return
-	if sim.lp_seg(m, last, q) == null:
+	var seg: Variant = sim.lp_seg(m, last, q)
+	if seg == null:
 		acted.emit({"tone": "warn", "t": "Маршрут недоступний", "d": "%s не пройде між %s і %s" % [MODE_N[m], sim.lp_name(last), sim.lp_name(q)]})
+		return
+	if not Sim.lp_is_w(q) and not sim.co_scope(sim.PL[q]):   # the industry: a country with no permit yet
+		acted.emit({"tone": "warn", "t": "%s: тут поки не можна працювати" % sim.PL[q].name, "d": "Потрібні ліцензія «%s» і дозвіл на роботу в країні %s" % [D.LIC[NetInd.LIC_INTL].n, sim.states[sim.PL[q].cid].name]})
+		return
+	var shut: String = sim.ind_path_why(seg.p) if m == "road" or m == "rail" else ""
+	if shut != "":
+		acted.emit({"tone": "warn", "t": "Шлях через %s закритий" % shut, "d": "Без ліцензії «%s» і дозволу країни туди не можна, навіть транзитом. Клікніть на дорозі, щоб об'їхати" % D.LIC[NetInd.LIC_INTL].n})
 		return
 	_legs()   # the kinds lined up with the points before
 	st.seq.append(q)

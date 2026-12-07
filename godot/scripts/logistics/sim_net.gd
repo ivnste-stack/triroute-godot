@@ -87,6 +87,22 @@ func co_scope(p: Dictionary) -> bool:
 	return true if alt() and CO.tier >= 1 else super.co_scope(p)
 
 
+## the industry: the first country on a way (x, z pairs) the company may not work in yet ("" — none): a run
+## may not cross it, not even in transit
+func ind_path_why(p: PackedFloat32Array) -> String:
+	if not CO.has("ind"):
+		return ""
+	var seen := {}
+	for i in range(0, p.size() - 1, 2):
+		var cid: int = gen.state_at(p[i], p[i + 1])
+		if cid < 0 or cid >= states.size() or seen.has(cid):
+			continue
+		seen[cid] = true
+		if not NetInd.cty_ok(self, cid):
+			return states[cid].name
+	return ""
+
+
 ## the paperwork done: the permits whose day came (once a day)
 func wp_day() -> void:
 	for key in CO.get("wp", {}):
@@ -752,6 +768,18 @@ static func _drop_at(stops: Array, i: int, to: int) -> int:
 ## a leg's route: through the road or rail points the player put on it (via), or the usual one; on the road,
 ## around the toll motorways and/or the heavy-vehicle bans when the player asked (av: "toll", "ban", "toll,ban")
 func net_leg_route(m: String, a: int, b: int, via: Array, av: String = "") -> Variant:
+	if m == "road" and CO.has("ind") and via.is_empty():
+		# the industry: the road keeps to the countries the company may work in (around the closed ones)
+		var r1: Variant = co_route(m, a, b)
+		if r1 == null or ind_path_why(r1.p) == "":
+			return r1
+		var p1: PackedFloat32Array = gen.node_path_avoid(PL[a].node, PL[b].node, _closed_nodes(), PackedFloat64Array())
+		if p1.size() < 4:
+			return r1   # no way round: net_calc says why
+		var L1 := 0.0
+		for i in range(2, p1.size(), 2):
+			L1 += Vector2(p1[i] - p1[i - 2], p1[i + 1] - p1[i - 1]).length()
+		return {"p": p1, "len": L1 * CO_DU}
 	if m == "road" and CO.tier < 3 and not alt() and via.is_empty() and PL[a].cid == PL[b].cid:
 		# without the international licence the road stays at home: around a foreign state (an enclave) on the way
 		var r0: Variant = co_route(m, a, b)
@@ -789,6 +817,30 @@ var _fn := PackedInt32Array()
 
 
 ## the road nodes outside a state (kept for the state asked last: the states do not change)
+## the industry: the road nodes in the countries the company may not work in yet (cached by the open ones)
+var _cn_key := ""
+var _cn := PackedInt32Array()
+func _closed_nodes() -> PackedInt32Array:
+	var open := []
+	for c in states.size():
+		if NetInd.cty_ok(self, c):
+			open.append(c)
+	var key := str(open)
+	if key == _cn_key:
+		return _cn
+	_cn_key = key
+	_cn = PackedInt32Array()
+	var bits: PackedByteArray = board.bits
+	var nx: int = board.nx
+	for n in bits.size():
+		if bits[n] == 0:
+			continue
+		var c: int = gen.state_at(-board.wx / 2 + (n % nx) * board.st, -board.wz / 2 + (n / nx) * board.st)
+		if c >= 0 and not open.has(c):
+			_cn.append(n)
+	return _cn
+
+
 func _foreign_nodes(cid: int) -> PackedInt32Array:
 	if cid == _fn_cid:
 		return _fn
@@ -903,6 +955,10 @@ func net_calc(spec: Dictionary) -> Dictionary:
 			var r: Variant = net_leg_route(m, a, b, spec.get("via", {}).get(i - 1, []), spec.get("av", ""))
 			if r == null:
 				res.why = "Немає маршруту %s → %s" % [PL[a].name, PL[b].name]
+				return res
+			var shut := ind_path_why(r.p) if m == "road" or m == "rail" else ""
+			if shut != "":   # the industry: no way through a country the company may not work in
+				res.why = "Маршрут %s → %s проходить через %s: там поки не можна працювати" % [PL[a].name, PL[b].name, shut]
 				return res
 			# without the international licence a run may not leave the country, not even in transit
 			if CO.tier < 3 and not alt() and (m == "road" or m == "rail"):

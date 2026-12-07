@@ -53,8 +53,15 @@ static func check(sim: Variant, R: Dictionary) -> String:
 			return "%s: сюди не дістатися цим транспортом" % sim.PL[st[i]].name
 		if i and st[i] == st[i - 1]:
 			return "Одне місто двічі поспіль: %s" % sim.PL[st[i]].name
-		if i and sim.co_route(R.m, st[i - 1], st[i]) == null:
-			return "Немає шляху %s → %s" % [sim.PL[st[i - 1]].name, sim.PL[st[i]].name]
+		if i:
+			var r: Variant = sim.net_leg_route(R.m, st[i - 1], st[i], R.get("via", {}).get(i - 1, []))
+			if r == null:
+				return "Немає шляху %s → %s" % [sim.PL[st[i - 1]].name, sim.PL[st[i]].name]
+			if not sim.co_scope(sim.PL[st[i]]):
+				return "%s: тут поки не можна працювати" % sim.PL[st[i]].name
+			var shut: String = sim.ind_path_why(r.p) if R.m == "road" or R.m == "rail" else ""
+			if shut != "":
+				return "Шлях %s → %s проходить через %s: там поки не можна працювати" % [sim.PL[st[i - 1]].name, sim.PL[st[i]].name, shut]
 	if not range(st.size()).any(func(i): return can_load(R, i)):
 		return "Ніде не завантажується"
 	if not range(st.size()).any(func(i): return can_unload(R, i)):

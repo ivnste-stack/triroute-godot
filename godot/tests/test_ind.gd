@@ -356,6 +356,92 @@ func test_contract_auto_dispatch_keeps_its_vehicle() -> String:
 	return ""
 
 
+## a run may not go to or through a country the company may not work in yet (no international licence or
+## permit): the editor refuses it, the road at home goes round such a country
+func test_routes_keep_to_open_countries() -> String:
+	if not ClassDB.class_exists("TRWorldGen"):
+		return "no native module"
+	var sim := _game(777)
+	var home: int = int(sim.PL[sim.CO.hq].cid)
+	var A: int = int(sim.CO.hq)
+	var B := -1
+	for p in sim.PL:
+		if int(p.cid) != home and not NetInd.cty_ok(sim, int(p.cid)) and sim.node_ok("road", p) and sim.co_route("road", A, int(p.id)) != null:
+			B = int(p.id)
+			break
+	if B < 0:
+		return "no closed foreign town"
+	var R := {"m": "road", "stops": [A, B], "act": ["load", "unload"]}
+	if NetRoutes.check(sim, R) == "":
+		return "a run to a closed country passes the check"
+	var x: Variant = sim.co_route("road", A, B)
+	if sim.ind_path_why(x.p) == "":
+		return "the way abroad crosses no closed country"
+	for p in sim.PL:   # the home roads: none crosses a closed country
+		if int(p.cid) == home and int(p.id) != A and sim.node_ok("road", p):
+			var r: Variant = sim.net_leg_route("road", A, int(p.id), [])
+			if r != null and sim.ind_path_why(r.p) != "":
+				return "the home road %s → %s goes through %s" % [sim.PL[A].name, p.name, sim.ind_path_why(r.p)]
+	return ""
+
+
+## tenders: locked before the licence «Вантажні перевезення»; then a bid, and when the bids close the lowest
+## rate gets the contract (at that rate) or the player loses it
+func test_tenders_from_the_second_licence() -> String:
+	if not ClassDB.class_exists("TRWorldGen"):
+		return "no native module"
+	var sim := _game(777)
+	var I := NetInd.of(sim)
+	sim.CO.tier = 1
+	var O := _tender(sim, [])
+	if O.is_empty():
+		return "no tender in 40 days"
+	if not NetInd.kinds(sim, O).tender or int(O.months) < 12:
+		return "a tender is not in «Тендери» or short"
+	if NetInd.why(sim, O).find("Тендер") < 0:
+		return "a tender is open before the licence: «%s»" % NetInd.why(sim, O)
+	if NetInd.take(sim, int(O.id)).get("tone", "") == "good":
+		return "a tender was taken as a contract"
+	sim.CO.tier = NetInd.TENDER_TIER
+	var why := NetInd.why(sim, O)
+	if why != "":
+		return "a tender is locked with the licence: %s" % why
+	var n0: int = I.ctr.size()
+	NetInd.bid(sim, int(O.id), NetInd.BID_K[2])
+	if absf(float(O.bid) - float(O.ceil) * NetInd.BID_K[2]) > .02:
+		return "the bid is %s, not %s" % [O.bid, float(O.ceil) * NetInd.BID_K[2]]
+	O.bids = 0   # nobody else: the player wins
+	O.exp = sim.day
+	_days(sim, 1, false)
+	if I.ctr.size() != n0 + 1 or absf(float(I.ctr.back().rate) - float(O.bid)) > .02 or NetInd.live(I.ctr.back()):
+		return "a won tender made no contract at the bid's rate waiting for a route"
+	var O2 := _tender(sim, [int(O.id)])
+	if O2.is_empty():
+		return "no second tender"
+	NetInd.bid(sim, int(O2.id), 1.0)
+	O2.bids = 60   # many bidders under the ceiling: the player's ceiling rate loses
+	O2.exp = sim.day
+	var n1: int = I.ctr.size()
+	_days(sim, 1, false)
+	if I.ctr.size() != n1 or I.off.has(O2):
+		return "a lost tender made a contract or stays on the exchange"
+	return ""
+
+
+## a tender the licence «Вантажні перевезення» opens (none of `not_ids`), waiting up to 40 days
+static func _tender(sim: Sim, not_ids: Array) -> Dictionary:
+	var t0: int = int(sim.CO.tier)
+	for d in 40:
+		sim.CO.tier = NetInd.TENDER_TIER
+		for O in NetInd.of(sim).off:
+			if O.get("tender") and not not_ids.has(int(O.id)) and NetInd.why(sim, O) == "":
+				sim.CO.tier = t0
+				return O
+		sim.CO.tier = t0
+		_days(sim, 1, false)
+	return {}
+
+
 static func _buttons(n: Node, out: Array) -> void:
 	for c in n.get_children():
 		if c.is_queued_for_deletion():   # a window rebuilt: the old parts go at the end of the frame

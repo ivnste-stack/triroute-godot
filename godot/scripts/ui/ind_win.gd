@@ -8,8 +8,8 @@ const D = preload("res://scripts/logistics/game_data.gd")
 const MODE_IC := {"road": "truck", "rail": "train", "sea": "ship", "air": "plane"}
 const MODE_N := {"road": "Авто", "rail": "Залізниця", "sea": "Море", "air": "Авіа"}
 ## the exchange's tags, each in its own colour
-const TAG := {"once": "#ff8fab", "plan": "#5cc8f2", "dl": "#f1c453", "own": "#c08bff", "land": "#4fd1c5", "border": "#ffb347", "cold": "#8fd8ff", "again": "#5fd08a", "days": "#9fb3c8"}
-const FILT := [["all", "Усі"], ["once", "Разові"], ["local", "Локальні"], ["intl", "Міжнародні"], ["multi", "Мультимодальні"], ["dang", "Небезпечні"]]
+const TAG := {"tender": "#ffd166", "once": "#ff8fab", "plan": "#5cc8f2", "dl": "#f1c453", "own": "#c08bff", "land": "#4fd1c5", "border": "#ffb347", "cold": "#8fd8ff", "again": "#5fd08a", "days": "#9fb3c8"}
+const FILT := [["all", "Усі"], ["once", "Разові"], ["tender", "Тендери"], ["local", "Локальні"], ["intl", "Міжнародні"], ["multi", "Мультимодальні"], ["dang", "Небезпечні"]]
 
 var w: Windows
 var sim: Sim
@@ -60,7 +60,7 @@ func board(body: VBoxContainer) -> void:
 		Windows._stat("Пропозицій", str(I.off.size()), "нові щодня, кожна діє 10–20 днів", Windows._tip("Біржа контрактів", "Пропозиції від концернів: потоки між їхніми заводами, які ще ніхто для вас не везе. Більше хабів — більше пропозицій поруч із ними.")),
 		Windows._stat("Ваших контрактів", str(I.ctr.size()), "%s т на місяць" % Ui.grp(rv[2])),
 		Windows._stat("Виручка контрактів", Ui.usd(rv[0]), "цього місяця · минулого %s" % Ui.usd(rv[1]))]))
-	body.add_child(Ui.hint("[b]Контракти промисловості.[/b] Концерни мають заводи в різних країнах і на різних материках: руда йде на комбінат, сталь — на завод комплектуючих, двигуни — на автозавод, продукти — в розподільчі центри. Контракт — це потік: стільки тонн щомісяця на місяці й роки. Поставки з'являються у відправника за графіком, щойно ви прокладете під контракт рейс: зупинки по черзі й що робити на кожній. Техніка, закріплена за хабом («Керування терміналом» → «Автодиспетчер»), їздить вашими рейсами сама. Разові вантажі — одна партія: взяли й відправили своїм рейсом.", "factory"))
+	body.add_child(Ui.hint("[b]Контракти промисловості.[/b] Концерни мають заводи в різних країнах і на різних материках: руда йде на комбінат, сталь — на завод комплектуючих, двигуни — на автозавод, продукти — в розподільчі центри. Контракт — це потік: стільки тонн щомісяця на місяці й роки. Поставки з'являються у відправника за графіком, щойно ви прокладете під контракт рейс: зупинки по черзі й що робити на кожній. Техніка, закріплена за хабом («Керування терміналом» → «Автодиспетчер»), їздить вашими рейсами сама. Разові вантажі — одна партія: взяли й відправили своїм рейсом. Тендери (з ліцензії «Вантажні перевезення»): подайте ставку, і контракт дістанеться тому, хто запросить найменше.", "factory"))
 	var cty: int = NetWin.cty
 	var L: Array = I.off.duplicate()
 	if cty >= 0 and cty < sim.states.size():
@@ -138,7 +138,7 @@ func offer_card(O: Dictionary) -> PanelContainer:
 		wy.tooltip_text = Windows._tip("Шлях через вашу мережу", "Оцінка для однієї поставки, якщо везти її окремо, через ваші хаби й термінали партнерів. Разом з іншими вантажами в одному рейсі вона обійдеться дешевше.")
 		info.add_child(wy)
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var rate := Ui.num(Ui.usd(float(O.pay)) if once else "%s/т" % Ui.usd(float(O.rate)), 16)
+	var rate := Ui.num(Ui.usd(float(O.pay)) if once else ("до %s/т" if O.get("tender") else "%s/т") % Ui.usd(float(O.rate)), 16)
 	rate.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	var mon := Ui.label("%s/т" % Ui.usd(float(O.pay) / maxf(.1, float(O.tons))) if once else "≈ %s/міс" % Ui.usd(float(O.rate) * float(O.tpm)), 13, Ui.FG2)
 	mon.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -180,6 +180,28 @@ func offer_card(O: Dictionary) -> PanelContainer:
 		pills.add_child(Ui.pill(why, "bad", "lock"))
 	var oid: int = O.id
 	var shw := w.show_btn(-2000000 - oid, {"id": -2000000 - oid, "from": O.from, "to": O.to, "ioff": oid})
+	if O.get("tender"):   # a tender: the player's rate; the lowest one gets the contract when the bids close
+		var tp := Ui.pill("Тендер · заявки ще %s" % Ui.days(maxf(0, float(O.exp) - sim.day)), TAG.tender, "handshake")
+		tp.tooltip_text = Windows._tip("Тендер", "Концерн віддасть контракт перевізнику з найнижчою ставкою. Учасників ≈ %d. Ставка не вища за %s/т; кращий рейтинг дає кілька відсотків переваги. Результат — коли закінчиться прийом заявок." % [int(O.bids), Ui.usd(float(O.ceil))])
+		pills.add_child(tp)
+		pills.move_child(tp, 0)
+		var cur: float = float(O.get("bid", -1))
+		var ks := []
+		for k in NetInd.BID_K:
+			ks.append([k, "%s/т" % Ui.usd(float(O.ceil) * k)])
+		var sel: float = NetInd.BID_K[0]
+		for k in NetInd.BID_K:
+			if cur > 0 and absf(float(O.ceil) * k - cur) < .02:
+				sel = k
+		var pick := [sel]
+		var sg := Ui.seg(ks, sel, func(x): pick[0] = x)
+		var bb := Windows._btn("Змінити заявку" if cur > 0 else "Подати заявку", "pri sm", "doc", func(): w._do(NetInd.bid(sim, oid, float(pick[0]))), why == "",
+			why if why != "" else Windows._tip("Подати заявку", "Ставка за тонну на %d міс., %s т/міс. Нижча ставка — більше шансів, менший заробіток." % [int(O.months), Ui.grp(O.tpm)]))
+		var row := Ui.hbox(8, [shw, Ui.spacer(), Ui.lbl("Ставка"), sg, bb])
+		if cur > 0:
+			row.add_child(Ui.pill("Подано %s/т" % Ui.usd(cur), "good", "check"))
+			row.move_child(row.get_child(row.get_child_count() - 1), 1)
+		return Windows._blk(Ui.vbox(8, [Ui.hbox(10, [mi, info, Ui.vbox(2, [rate, mon])]), pills, Windows._card_rule(), row]), Color(TAG.tender) if cur > 0 else Ui.LINE)
 	if once:
 		var tk := Windows._btn("Взяти вантаж", "pri sm", "box", func(): w._do(NetInd.take(sim, oid)), P != null and why == "",
 			why if why != "" else Windows._tip("Взяти вантаж", "%s т з міста %s до %s за %s. Вантаж чекатиме у відправника: заберіть його своїм рейсом і довезіть за %s." % [

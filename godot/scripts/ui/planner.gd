@@ -271,7 +271,7 @@ func pick_w(mp: Vector2, m: String) -> Variant:
 			var px: float = -B.wx / 2 + i * st
 			var pz: float = -B.wz / 2 + j * st
 			var d := Vector2(px - cx, pz - cz).length()
-			if d < bd and d < R * 1.3:
+			if d < bd and d < R * 1.3 and (cp != null or TownLayer.in_play_at(sim, px, pz)):   # no point in the dark
 				bd = d
 				best = v
 	if best < 0:
