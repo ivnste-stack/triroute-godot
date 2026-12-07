@@ -54,6 +54,7 @@ const MISS_MAX := 3        # bad months before the concern ends the contract
 const OFF_DAYS := [10, 20]  # how long an offer stays on the exchange
 const PLAN_DAYS := 14      # a contract taken waits so long for the player's route, then the concern gives it to others
 const ONCE_K := .35        # the share of one-off shipments among the new offers
+const OPEN_SHARE := .7     # the share of the exchange's offers the company may take now (the rest: licences, permits)
 const TENDER_K := .14      # the share of tenders: a long contract given to the carrier that bids the lowest rate
 const TENDER_TIER := 2     # tenders open with the licence «Вантажні перевезення»
 const BID_K := [1.0, .95, .9, .85]   # the bids the player can make: shares of the tender's ceiling
@@ -289,7 +290,8 @@ static func _fill(sim: Variant) -> void:
 	for O in I.off.duplicate():
 		if float(O.exp) <= sim.day:
 			I.off.erase(O)
-			I.ln[O.ln].off = -1
+			if int(I.ln[O.ln].off) == int(O.id):
+				I.ln[O.ln].off = -1
 			if O.get("tender") and float(O.get("bid", -1)) > 0:
 				_tender_close(sim, O)
 	var early := clampf(1.0 - (sim.day - float(I.d0)) / EARLY, 0, 1)
@@ -297,9 +299,18 @@ static func _fill(sim: Variant) -> void:
 	var hubs: Array = CO.hubs.map(func(h): return sim.PL[h.pid])
 	if hubs.is_empty():
 		hubs = [H]
+	# the exchange keeps about OPEN_SHARE of its offers ones the company may take now; the rest show what the
+	# next licences and permits open
+	var nmax: int = off_max(sim)
+	var shut := 0
+	for O in I.off:
+		if why(sim, O) != "":
+			shut += 1
 	var tries := 0
-	while I.off.size() < off_max(sim) and tries < 6:
+	var skips := 0
+	while I.off.size() < nmax and tries < 6 and skips < 40:
 		tries += 1
+		var shut_full: bool = shut + 1 > int(round(nmax * (1.0 - OPEN_SHARE)))   # the locked ones: at most their share
 		var tw := 0.0
 		var ws := []
 		var cand := []
@@ -317,8 +328,10 @@ static func _fill(sim: Variant) -> void:
 						d = minf(d, JS.hypot(P.x - q.x, P.z - q.z))
 			var t: float = tpm(sim, L)
 			var w: float = .25 + 3.0 * exp(-d * d / 8.0)
-			if not (cty_ok(sim, Pa.cid) and cty_ok(sim, Pb.cid)):   # mostly what the company may take now
-				w *= .3
+			if not (cty_ok(sim, Pa.cid) and cty_ok(sim, Pb.cid)):   # a closed country: only while the closed share is short
+				if shut_full:
+					continue
+				w *= .5
 			if early > 0:   # the first offers: small and round the headquarters
 				var dh: float = JS.hypot(Pa.x - H.x, Pa.z - H.z) + JS.hypot(Pb.x - H.x, Pb.z - H.z) if Pa.land == H.land and Pb.land == H.land else 1e9
 				w *= 1.0 + early * 40.0 * exp(-dh * dh / 10.0) * (1.0 if t <= 40 else .03)
@@ -342,24 +355,84 @@ static func _fill(sim: Variant) -> void:
 		I.uid = int(I.uid) + 1
 		T.exp = sim.day + OFF_DAYS[0] + int(sim.RX.next() * (OFF_DAYS[1] - OFF_DAYS[0]))
 		var rk: float = sim.RX.next()
-		if rk >= ONCE_K and rk < ONCE_K + TENDER_K:   # a tender: a long contract, bids until exp, the lowest rate wins
-			T.tender = 1
-			T.months = [12, 24, 36][int(sim.RX.next() * 3)]
-			T.ceil = snappedf(float(T.rate) * 1.12, .01)
-			T.rate = T.ceil
-			T.bids = 2 + int(sim.RX.next() * 4)
-			T.exp = sim.day + 6 + int(sim.RX.next() * 7)
-			T.bid = -1.0
+		if rk >= ONCE_K and rk < ONCE_K + TENDER_K and not (shut_full and int(CO.tier) < TENDER_TIER):   # a tender: a long contract, bids until exp, the lowest rate wins
+			_as_tender(sim, T)
 		elif rk < ONCE_K:   # a one-off shipment: one consignment now, paid a little better, off the exchange sooner
-			T.once = 1
-			T.tons = maxf(.1, snappedf(float(T.tpm) * float(T.every) / 30.0 / maxf(1.0, float(T.n)), .1))
-			T.pay = round(float(T.tons) * float(T.rate) * 1.25)
-			T.exp = sim.day + 3 + int(sim.RX.next() * 6)
+			_as_once(sim, T, 1.0)
+		var closed: bool = why(sim, T) != ""
+		if closed and shut_full:   # too many the company may not take: another lane
+			L.off = -2
+			tries -= 1
+			skips += 1
+			continue
+		if closed:
+			shut += 1
 		L.off = int(T.id)
 		I.off.append(T)
+	# few lanes the company may serve now (at home, at the start): one-off shipments on them, of other sizes,
+	# keep OPEN_SHARE of the exchange open (up to SPOT_LN on a lane besides its contract)
+	var nopen: int = I.off.size() - shut
+	var spots := 0
+	while I.off.size() < nmax and nopen < int(round(nmax * OPEN_SHARE)) and spots < 12:
+		spots += 1
+		var cnt := {}
+		for O in I.off:
+			if O.get("spot"):
+				cnt[int(O.ln)] = int(cnt.get(int(O.ln), 0)) + 1
+		var cand := []
+		for L in I.ln:
+			if int(cnt.get(int(L.id), 0)) >= SPOT_LN:
+				continue
+			var Pa: Dictionary = sim.PL[I.pl[L.a].pid]
+			var Pb: Dictionary = sim.PL[I.pl[L.b].pid]
+			if cty_ok(sim, Pa.cid) and cty_ok(sim, Pb.cid) and not sim.in_conf(Pa.cid) and not sim.in_conf(Pb.cid):
+				cand.append(L)
+		if cand.is_empty():
+			break
+		var L0: Dictionary = cand[int(sim.RX.next() * cand.size())]
+		var T: Variant = terms(sim, L0)
+		if T == null:
+			continue
+		T.id = int(I.uid)
+		I.uid = int(I.uid) + 1
+		# a free lane, with the licence for tenders: now and then a tender there instead
+		var tnd: bool = int(CO.tier) >= TENDER_TIER and int(L0.ctr) < 0 and int(L0.off) < 0 and sim.RX.next() < TENDER_K * 2
+		if tnd:
+			_as_tender(sim, T)
+		else:
+			_as_once(sim, T, .5 + sim.RX.next() * 1.5)
+			T.spot = 1
+		if why(sim, T) != "":
+			continue
+		if tnd:
+			L0.off = int(T.id)
+		I.off.append(T)
+		nopen += 1
 	for L in I.ln:
 		if int(L.off) == -2:
 			L.off = -1
+
+
+const SPOT_LN := 3
+
+
+## an offer as a tender: a long contract, bids until exp, the lowest rate wins
+static func _as_tender(sim: Variant, T: Dictionary) -> void:
+	T.tender = 1
+	T.months = [12, 24, 36][int(sim.RX.next() * 3)]
+	T.ceil = snappedf(float(T.rate) * 1.12, .01)
+	T.rate = T.ceil
+	T.bids = 2 + int(sim.RX.next() * 4)
+	T.exp = sim.day + 6 + int(sim.RX.next() * 7)
+	T.bid = -1.0
+
+
+## an offer as a one-off shipment: one consignment (k times one delivery of the flow), paid a little better
+static func _as_once(sim: Variant, T: Dictionary, k: float) -> void:
+	T.once = 1
+	T.tons = maxf(.1, snappedf(float(T.tpm) * float(T.every) / 30.0 / maxf(1.0, float(T.n)) * k, .1))
+	T.pay = round(float(T.tons) * float(T.rate) * 1.25)
+	T.exp = sim.day + 3 + int(sim.RX.next() * 6)
 
 
 ## the licence a contract's kind of transport needs (D.LIC): the roads of the home country with the first one
@@ -429,11 +502,12 @@ static func take(sim: Variant, oid: int) -> Dictionary:
 	var y := why(sim, O)
 	if y != "":
 		return SimActions._toast("warn", "Контракт поки недоступний", y)
-	I.off.erase(O)
 	if O.get("tender"):
 		return SimActions._toast("warn", "Це тендер", "Подайте заявку зі своєю ставкою — контракт отримає найнижча")
+	I.off.erase(O)
 	if O.get("once"):   # «Взяти вантаж»: the consignment waits at the sender for a run
-		I.ln[O.ln].off = -1
+		if int(I.ln[O.ln].off) == int(O.id):
+			I.ln[O.ln].off = -1
 		var A0: Dictionary = I.pl[O.a]
 		var k := {"id": sim.CO.uid, "from": int(O.from), "to": int(O.to), "cg": O.cg, "tons": float(O.tons), "pay": float(O.pay), "dlDays": float(O.dl), "mode": O.mode,
 			"risk": .3, "minR": 0, "len": float(O.len), "net": 1, "once": 1, "p": O.p, "exp": sim.day, "fs": corp(sim, int(A0.corp)).n, "ft": pl_name(sim, I.pl[O.b])}

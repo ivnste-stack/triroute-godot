@@ -128,7 +128,7 @@ func offer_card(O: Dictionary) -> PanelContainer:
 		one = float(O.tons)
 	var info := Ui.vbox(3)
 	info.add_child(Ui.hbox(6, [w._place(O.from), Ui.label("→", 14), w._place(O.to)]))
-	info.add_child(Windows._icl(cg.ic, "%s · %s т · разовий вантаж" % [NetInd.pname(O.p), Ui.loc(O.tons)] if once else "%s · %s т/міс · %d міс." % [NetInd.pname(O.p), Ui.grp(O.tpm), int(O.months)]))
+	info.add_child(Windows._icl(cg.ic, "%s · %s т" % [NetInd.pname(O.p), Ui.loc(O.tons)] if once else "%s · %s т/міс · %d міс." % [NetInd.pname(O.p), Ui.grp(O.tpm), int(O.months)]))
 	info.add_child(Windows._icl("factory", _plants_line(O), Ui.MUTED, 12))
 	var P: Variant = sim.net_path(O.from, O.to, one, float(O.dl), one * float(O.rate))
 	if P != null and P.legs.size():
@@ -148,22 +148,22 @@ func offer_card(O: Dictionary) -> PanelContainer:
 	pills.add_theme_constant_override("h_separation", 6)
 	pills.add_theme_constant_override("v_separation", 6)
 	if once:
-		pills.add_child(Ui.pill("Разовий", TAG.once, "box"))
+		pills.add_child(Ui.pill("Разове перевезення", TAG.once, "box"))
 	else:
-		var sp := Ui.pill("Поставка кожні %d дн. · %s т" % [int(O.every), Ui.loc(one * float(O.n), 1)], TAG.plan, "refresh")
+		var sp := Ui.pill("Регулярні поставки: %s т кожні %d дн." % [Ui.loc(one * float(O.n), 1), int(O.every)], TAG.plan, "refresh")
 		sp.tooltip_text = Windows._tip("Графік", "Кожні %d дн. у місті %s з'являється партія%s. На кожну — %s, щоб довезти." % [int(O.every), A.name, (" з %d вантажів" % int(O.n)) if int(O.n) > 1 else "", Ui.days(float(O.dl))])
 		pills.add_child(sp)
-	pills.add_child(Ui.pill("Дедлайн %s" % Ui.days(float(O.dl)), TAG.dl, "info"))
+	pills.add_child(Ui.pill("Термін доставки %d дн." % ceili(float(O.dl)), TAG.dl, "info"))
 	if O.get("own"):
-		var op := Ui.pill("Між заводами концерну", TAG.own, "org")
+		var op := Ui.pill("Внутрішньогрупове перевезення", TAG.own, "org")
 		op.tooltip_text = Windows._tip("Мережа одного концерну", "Концерн переміщує свої товари між власними заводами в різних країнах.")
 		pills.add_child(op)
 	if A.land != B.land:
-		pills.add_child(Ui.pill("Інший материк", TAG.land, "globe"))
+		pills.add_child(Ui.pill("Міжконтинентальне перевезення", TAG.land, "globe"))
 	elif A.cid != B.cid:
-		pills.add_child(Ui.pill("Через кордон", TAG.border, "flag"))
+		pills.add_child(Ui.pill("Міжнародне перевезення", TAG.border, "flag"))
 	if cg.get("reefer"):
-		pills.add_child(Ui.pill("Холодний ланцюг", TAG.cold, "snow"))
+		pills.add_child(Ui.pill("Температурний режим", TAG.cold, "snow"))
 	var pseen := {}
 	for m in O.ref:
 		for id in sim.perm_need(cg, String(m)):
@@ -171,17 +171,16 @@ func offer_card(O: Dictionary) -> PanelContainer:
 				pseen[id] = true
 				pills.add_child(Ui.pill(sim.perm_i[id].n.split(":")[0], "good" if sim.perm_ok(id) else "bad", sim.perm_i[id].ic))
 	if O.get("again"):
-		pills.add_child(Ui.pill("Продовження вашого контракту", TAG.again, "handshake"))
-	pills.add_child(Ui.pill("%d дн. на біржі" % maxi(0, int(float(O.exp) - sim.day)), TAG.days, "clock" if Icons.has("clock") else "info"))
-	if P == null:
-		pills.add_child(Ui.pill("Шляху немає", "bad", "alert"))
+		pills.add_child(Ui.pill("Пролонгація контракту", TAG.again, "handshake"))
+	if not O.get("tender"):
+		pills.add_child(Ui.pill("Пропозиція дійсна %d дн." % maxi(1, ceili(float(O.exp) - sim.day)), TAG.days, "info"))
 	var why := NetInd.why(sim, O)
 	if why != "":
 		pills.add_child(Ui.pill(why, "bad", "lock"))
 	var oid: int = O.id
 	var shw := w.show_btn(-2000000 - oid, {"id": -2000000 - oid, "from": O.from, "to": O.to, "ioff": oid})
 	if O.get("tender"):   # a tender: the player's rate; the lowest one gets the contract when the bids close
-		var tp := Ui.pill("Тендер · заявки ще %s" % Ui.days(maxf(0, float(O.exp) - sim.day)), TAG.tender, "handshake")
+		var tp := Ui.pill("Тендер · прийом заявок %d дн." % maxi(1, ceili(float(O.exp) - sim.day)), TAG.tender, "handshake")
 		tp.tooltip_text = Windows._tip("Тендер", "Концерн віддасть контракт перевізнику з найнижчою ставкою. Учасників ≈ %d. Ставка не вища за %s/т; кращий рейтинг дає кілька відсотків переваги. Результат — коли закінчиться прийом заявок." % [int(O.bids), Ui.usd(float(O.ceil))])
 		pills.add_child(tp)
 		pills.move_child(tp, 0)
@@ -203,11 +202,11 @@ func offer_card(O: Dictionary) -> PanelContainer:
 			row.move_child(row.get_child(row.get_child_count() - 1), 1)
 		return Windows._blk(Ui.vbox(8, [Ui.hbox(10, [mi, info, Ui.vbox(2, [rate, mon])]), pills, Windows._card_rule(), row]), Color(TAG.tender) if cur > 0 else Ui.LINE)
 	if once:
-		var tk := Windows._btn("Взяти вантаж", "pri sm", "box", func(): w._do(NetInd.take(sim, oid)), P != null and why == "",
+		var tk := Windows._btn("Взяти вантаж", "pri sm", "box", func(): w._do(NetInd.take(sim, oid)), why == "",
 			why if why != "" else Windows._tip("Взяти вантаж", "%s т з міста %s до %s за %s. Вантаж чекатиме у відправника: заберіть його своїм рейсом і довезіть за %s." % [
 				Ui.loc(O.tons), A.name, B.name, Ui.usd(float(O.pay)), Ui.days(float(O.dl))]))
 		return Windows._blk(Ui.vbox(8, [Ui.hbox(10, [mi, info, Ui.vbox(2, [rate, mon])]), pills, Windows._card_rule(), Ui.hbox(8, [shw, Ui.spacer(), tk])]))
-	var take := Windows._btn("Укласти контракт", "pri sm", "handshake", func(): w._do(NetInd.take(sim, oid)), P != null and why == "",
+	var take := Windows._btn("Укласти контракт", "pri sm", "handshake", func(): w._do(NetInd.take(sim, oid)), why == "",
 		why if why != "" else Windows._tip("Укласти контракт", "%s т на місяць з міста %s до %s протягом %d міс., %s за тонну. Оплата за кожну доставлену партію; якщо за місяць вчасно доставлено менше %d%%, штраф %d%% від ставки за недовезене. Три такі місяці — і концерн розриває контракт." % [
 			Ui.grp(O.tpm), A.name, B.name, int(O.months), Ui.usd(float(O.rate)), roundi(NetInd.OK_SHARE * 100), roundi(NetInd.PEN * 100)]))
 	return Windows._blk(Ui.vbox(8, [Ui.hbox(10, [mi, info, Ui.vbox(2, [rate, mon])]), pills, Windows._card_rule(), Ui.hbox(8, [shw, Ui.spacer(), take])]))

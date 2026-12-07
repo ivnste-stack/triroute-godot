@@ -245,7 +245,8 @@ func test_runs_laid_by_hand_carry_terminal_cargo() -> String:
 		return "the run does not leave the cargo at its consignee: %s" % [opts]
 	if NetRoutes.at(sim, hq).size() != 1 or NetRoutes.at(sim, to).size() != 1:
 		return "the run is not listed at its terminals"
-	# the window: the cargo with «Призначити рейс», the assign panel, the editor
+	# the window: the cargo with «Призначити рейс», the assign panel, the editor of a new run (no editing or
+	# deleting of the runs there)
 	var w := Windows.new(sim)
 	var tw := TermWin.new(w)
 	var box: Control = tw.terminal(hq, func(): pass)
@@ -261,7 +262,10 @@ func test_runs_laid_by_hand_carry_terminal_cargo() -> String:
 	if go.is_empty() or go[0].disabled:
 		box.free()
 		return "the assign panel cannot send the run"
-	bs.filter(func(b): return b.text == "Змінити рейс")[0].pressed.emit()
+	if bs.any(func(b): return b.text in ["Змінити рейс", "Змінити"] or b.tooltip_text == "Видалити рейс"):
+		box.free()
+		return "the terminal's window still edits or deletes runs"
+	bs.filter(func(b): return b.text == "Новий рейс")[0].pressed.emit()
 	bs = []
 	_buttons(box, bs)
 	var has_save: bool = bs.any(func(b): return b.text == "Зберегти рейс")
@@ -428,7 +432,29 @@ func test_tenders_from_the_second_licence() -> String:
 	return ""
 
 
-## a tender the licence «Вантажні перевезення» opens (none of `not_ids`), waiting up to 40 days
+## the exchange: about OPEN_SHARE of the offers the company may take now, the rest locked by licences and permits
+func test_exchange_mostly_open() -> String:
+	if not ClassDB.class_exists("TRWorldGen"):
+		return "no native module"
+	var sim := _game(777)
+	var I := NetInd.of(sim)
+	var shares := []
+	for d in 40:
+		_days(sim, 1, false)
+		if d % 10 == 9:
+			var ok: int = I.off.filter(func(O): return NetInd.why(sim, O) == "").size()
+			shares.append(float(ok) / maxf(1.0, I.off.size()))
+			if I.off.size() < 10:
+				return "only %d offers on the exchange" % I.off.size()
+	for x in shares:
+		if x < NetInd.OPEN_SHARE - .12:
+			return "the share the company may take is %s, not ≈ %.0f%%" % [shares, NetInd.OPEN_SHARE * 100]
+	if shares.all(func(x): return x > .97):
+		return "nothing locked on the exchange: %s" % [shares]
+	return ""
+
+
+## a tender the licence «Вантажні перевезення» opens (none of `not_ids`), waiting up to 40 days with that licence
 static func _tender(sim: Sim, not_ids: Array) -> Dictionary:
 	var t0: int = int(sim.CO.tier)
 	for d in 40:
@@ -437,8 +463,8 @@ static func _tender(sim: Sim, not_ids: Array) -> Dictionary:
 			if O.get("tender") and not not_ids.has(int(O.id)) and NetInd.why(sim, O) == "":
 				sim.CO.tier = t0
 				return O
+		_days(sim, 1, false)   # with the licence: the exchange counts the tenders among what the company may take
 		sim.CO.tier = t0
-		_days(sim, 1, false)
 	return {}
 
 

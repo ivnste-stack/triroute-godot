@@ -61,18 +61,19 @@ func _fill(box: VBoxContainer, pid: int, done: Callable, redraw: Callable) -> vo
 		tons += float(c.k.tons)
 	box.add_child(Windows._sect("Вантажі в терміналі · %d · %s т" % [L.size(), Ui.loc(tons)]))
 	if L.is_empty():
-		box.add_child(Ui.hint("Тут поки нічого не чекає. Вантажі приходять сюди з рейсів, що їх вивантажують у цьому терміналі, і від відправників поблизу.", "box", Ui.MUTED))
+		box.add_child(Ui.hint("Вантажів, що чекають на відправлення, немає. Вони надходять сюди з рейсів, які вивантажують у цьому терміналі, і від відправників поблизу.", "box", Ui.MUTED))
 	for c in L:
 		box.add_child(_cs_row(c, pid, redraw))
-	box.add_child(Windows._sect("Рейси через цей термінал"))
 	var RS := NetRoutes.at(sim, pid)
-	if RS.is_empty():
-		box.add_child(Ui.hint("Рейсів ще немає. Створіть рейс: зупинки по черзі (міста й хаби) і що робити на кожній — завантажувати, вивантажувати чи лише проїхати.", "road"))
-	for R in RS:
-		box.add_child(_route_row(R, pid, redraw))
-	box.add_child(Windows._right([Windows._btn("Новий рейс", "pri sm", "plus", func():
+	var sh := Ui.hbox(10, [Windows._sect("Рейси через термінал · %d" % RS.size()), Windows._btn("Новий рейс", "pri sm", "plus", func():
 		s.ed = {"id": -1, "m": "road", "stops": [pid], "act": ["load"]}
-		redraw.call())]))
+		redraw.call())])
+	sh.get_child(0).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(sh)
+	if RS.is_empty():
+		box.add_child(Ui.hint("Рейсів через цей термінал ще немає. Рейс — це зупинки по черзі й операція на кожній: завантаження, вивантаження або транзит.", "road", Ui.MUTED))
+	for R in RS:
+		box.add_child(_route_row(R, pid))
 
 
 ## the warehouse: stored of the capacity, the queue, the throughput, the free vehicles; the fill bar
@@ -85,13 +86,14 @@ func _head(pid: int) -> Control:
 	var q: float = sim.n_queue(pid)
 	var idle: int = sim.net_idle_at(pid).size()
 	var inb: float = sim.n_inbound(pid)
-	var g := Windows._grid(4, [
-		Windows._stat("Склад", "%s / %s т" % [Ui.loc(stored), Ui.grp(cap)] if hub else "%s т" % Ui.loc(stored), "", "", "bad" if fill > 1 else ""),
-		Windows._stat("Черга", Ui.days(q) if q > .05 else "немає"),
-		Windows._stat("Обробка", "%s т/добу" % Ui.grp(sim.n_thr(pid)) if hub else "партнер"),
+	var sk := Windows._stat("Склад", "%s / %s т" % [Ui.loc(stored), Ui.grp(cap)] if hub else "%s т" % Ui.loc(stored),
+		"заповнено %d%%" % int(round(fill * 100)) if hub else "термінал партнера", "", "bad" if fill > 1 else "")
+	if hub:   # how full: a bar under the figure
+		sk.get_child(0).add_child(Windows._meter(minf(fill, 1.0), col))
+	return Windows._grid(4, [sk,
+		Windows._stat("Черга на обробку", Ui.days(q) if q > .05 else "немає"),
+		Windows._stat("Пропускна здатність", "%s т/добу" % Ui.grp(sim.n_thr(pid)) if hub else "партнер"),
 		Windows._stat("Вільна техніка", str(idle), "на підході %s т" % Ui.loc(inb) if inb > 0 else "")])
-	var bar := Ui.hbox(10, [Ui.label("Заповненість %d%%" % int(round(fill * 100)), 13, col), Windows._meter(fill, col)])
-	return Ui.vbox(10, [g, bar] if hub else [g])
 
 
 ## a consignment: what, how much, from → to, the deadline, the next step; «Призначити рейс» opens its panel
@@ -189,10 +191,7 @@ func _assign(c: Dictionary, pid: int, redraw: Callable) -> Control:
 		w._do(NetRoutes.go(sim, R, int(cur.i0), int(s.v), [c.id]))
 		s.cs = -1
 		redraw.call(), C.ok and sp.offs.has(c.id))
-	var ed := Windows._btn("Змінити рейс", "sm", "gear", func():
-		s.ed = R.duplicate(true)
-		redraw.call())
-	v.add_child(Windows._right([ed, go]))
+	v.add_child(Windows._right([go]))
 	return v
 
 
@@ -220,20 +219,44 @@ static func _act_n(a: String) -> String:
 	return ""
 
 
-func _route_row(R: Dictionary, pid: int, redraw: Callable) -> PanelContainer:
+## a run through the terminal: its towns, what it does at each, what it serves (a contract, its vehicle) and
+## how much of the cargo waiting here it takes
+func _route_row(R: Dictionary, pid: int) -> PanelContainer:
 	var rid: int = R.id
 	var n := 0
 	for c in here(pid):
 		if NetRoutes.for_cs(sim, c).any(func(o): return int(o.R.id) == rid):
 			n += 1
-	var mid := Ui.vbox(4, [Ui.hbox(8, [Windows._b(MODE_N.get(R.m, "")), Ui.label("%d зупинок" % R.stops.size(), 12, Ui.MUTED),
-		Ui.label("· бере звідси вантажів: %d" % n if n else "", 12, Ui.GOOD)]), _chain(R, R.stops.find(pid))])
-	var right := Ui.hbox(6, [Windows._btn("Змінити", "sm", "gear", func():
-		s.ed = R.duplicate(true)
-		redraw.call()), Windows._btn("", "sm", "trash", func():
-		w._do(NetRoutes.del(sim, rid))
-		redraw.call(), true, "Видалити рейс")])
-	return Windows._lrow(MODE_IC.get(R.m, "road"), mid, right)
+	var head := Ui.hbox(8, [Windows._b(NetRoutes.name(sim, R)), Ui.label("%s · %s" % [MODE_N.get(R.m, ""), _stops_n(R.stops.size())], 12, Ui.MUTED)])
+	var pills := HFlowContainer.new()
+	pills.add_theme_constant_override("h_separation", 6)
+	pills.add_theme_constant_override("v_separation", 6)
+	if R.has("ctr"):
+		var C := NetInd.ctr(sim, int(R.ctr)) if NetInd.on(sim) else {}
+		if not C.is_empty():
+			pills.add_child(Ui.pill("Контракт %s → %s" % [_pl(C.from), _pl(C.to)], "acc", "handshake"))
+			if C.get("auto"):
+				pills.add_child(Ui.pill("Автоматичне відправлення", "good", "check"))
+	if R.has("vid"):
+		var V: Variant = sim._veh(int(R.vid)) if sim.has_method("_veh") else null
+		if V != null:
+			pills.add_child(Ui.pill("%s #%d" % [D.VT[V.t].n, int(V.id)], "", D.VT[V.t].ic))
+	if n:
+		pills.add_child(Ui.pill("Забирає звідси: %d" % n, "good", "box"))
+	var mid := Ui.vbox(6, [head, _chain(R, R.stops.find(pid))])
+	if pills.get_child_count():
+		mid.add_child(pills)
+	return Windows._lrow(MODE_IC.get(R.m, "road"), mid, Control.new())
+
+
+## «2 зупинки», «5 зупинок»
+static func _stops_n(n: int) -> String:
+	var t := "зупинок"
+	if n % 10 == 1 and n % 100 != 11:
+		t = "зупинка"
+	elif n % 10 in [2, 3, 4] and not (n % 100 in [12, 13, 14]):
+		t = "зупинки"
+	return "%d %s" % [n, t]
 
 
 ## the kinds of transport a run can be laid with: the road; trains, ships and planes with their licences

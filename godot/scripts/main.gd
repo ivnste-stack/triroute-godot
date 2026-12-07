@@ -2702,7 +2702,8 @@ func _net_dialog(kind: String, args: Dictionary) -> void:
 		_tw = tw
 		if args.has("ed"):   # «Прокласти рейс» of a contract: the editor open with its towns
 			tw.s.ed = args.ed.duplicate(true)
-		modals.push({"icon": "building", "eyebrow": "Термінали · " + sim.PL[args.a].name, "title": "Термінал", "close": true, "width": 840,
+		var th: Variant = sim.hub_at(args.a)
+		modals.push({"icon": "building", "eyebrow": (("Термінал · хаб %d рівня" % int(th.lvl)) if int(th.lvl) < 4 else "Термінал · логістичний хаб") if th != null else "Термінал партнера", "title": sim.PL[args.a].name, "close": true, "width": 840,
 			"content": tw.terminal(args.a, func(): modals.clear())})
 		return
 	if kind == "manage":
