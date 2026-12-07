@@ -211,6 +211,170 @@ func res(body: VBoxContainer) -> void:
 	body.add_child(Ui.hint("Дефіцит закривають лінії: від своїх шахт, станцій і заводів до міст або через кордон до сусіда, що має надлишок. Надлишок — це експорт: проведіть лінію до сусіда, і його покупці заплатять.", "bulb"))
 
 
+# ====================================================================== «Торгівля»
+static var tr_o := -1        # the new deal: the partner
+static var tr_buy := true    # … the player buys
+static var tr_r := ""        # … the resource
+static var tr_qk := .8       # … the volume: this share of what the need (or the surplus) is
+static var tr_m := 12        # … the months
+static var tr_pk := 1.0      # … the price: this many times the market's
+
+
+func trade(body: VBoxContainer) -> void:
+	var c0 := _me()
+	var I_ := I
+	var tr: Array = InfDip.trade_of(sim, c0)
+	var pts := InfTrade.points(sim)
+	var open_n: int = pts.filter(func(p): return p.st == "open").size()
+	var md := InfTrade.mine(sim)
+	body.add_child(_stats([
+		_pw()._st("up", "Експорт", "%s/добу" % _usd(float(tr[0])), "що ваші підприємства продали за кордон"),
+		_pw()._st("down", "Імпорт", "%s/добу" % _usd(float(tr[1])), "що ваші міста й заводи купили за кордоном"),
+		_pw()._st("doc", "Угоди на постачання", "%d" % md.size(), "стала ціна, обсяг на добу, пріоритет на лініях"),
+		_pw()._st("flag", "Прикордонні пункти", "%d з %d відкрито" % [open_n, pts.size()], "де ваші й сусідські лінії перетинають кордон", "", "warn" if open_n < pts.size() else "")]))
+	# the offers waiting
+	var offers: Array = _G().cards.filter(func(x): return x.k == "deal")
+	if not offers.is_empty():
+		body.add_child(W._sect("Пропозиції"))
+		for cd in offers:
+			var id: int = int(cd.id)
+			var btns := Ui.hbox(6, [W._btn("Підписати", "pri sm", "check", func(): w._do(InfOps.act_card(sim, id, 0))),
+				W._btn("Відхилити", "sm", "close", func(): w._do(InfOps.act_card(sim, id, 1)))])
+			var dl := Ui.label(String(cd.d), 12, Ui.FG2)
+			dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			body.add_child(Windows._blk(Ui.vbox(6, [Ui.hbox(8, [Flags.rect(sim.states[int(cd.c)], 22, 15), W._b(String(cd.t), 14)]), dl, btns]), Ui.LINE_HI))
+	# the deals
+	body.add_child(W._sect("Угоди на постачання"))
+	var rows := []
+	for d in md:
+		var sell: bool = int(d.s) == c0
+		var o: int = int(d.b) if sell else int(d.s)
+		var mk: float = float(I_.price.get(String(d.r), 0.0))
+		var dv: float = float(d.got) / maxf(1e-9, float(d.q) * maxi(1, int(d.days)))
+		var id: int = int(d.id)
+		var nm := Ui.vbox(0, [W._b("%s %s" % ["Продаж:" if sell else "Купівля:", InfData.rn(String(d.r)).to_lower()], 13), _flag_name(o, 11)])
+		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		rows.append([nm, Ui.num("%s %s" % [InfData.num(float(d.q)), InfData.unit(String(d.r))], 13),
+			Ui.num(_usd(float(d.p)), 13, (Ui.GOOD if (float(d.p) > mk) == sell else Ui.BAD) if absf(float(d.p) - mk) > mk * .01 else Ui.FG2),
+			Ui.num(_pct(dv) if int(d.days) > 0 else "—", 13, _q_col(dv / InfTrade.DUE) if int(d.days) > 0 else Ui.FG2),
+			Ui.num("%d міс." % int(d.m), 13, Ui.FG2),
+			W._btn("Розірвати", "sm", "close", func(): w._do(InfTrade.act_break(sim, id)), true,
+				"Неустойка — %s: десята частина вартості решти угоди." % _usd(float(d.q) * float(d.p) * 30.0 * int(d.m) * InfTrade.BREAK))])
+	body.add_child(_tb([["Угода", 0, false], ["На добу", 76, true], ["Ціна", 64, true], ["Поставлено", 66, true], ["Лишилось", 56, true], ["", 96, false]], rows,
+		"Угод немає. Угода фіксує ціну й обсяг на місяці вперед, а її потоки йдуть лініями першими."))
+	_deal_form(body, c0)
+	# the border points
+	body.add_child(W._sect("Прикордонні пункти"))
+	var by := {}
+	for p in pts:
+		var o: int = int(p.b) if int(p.a) == c0 else int(p.a)
+		if not by.has(o):
+			by[o] = []
+		by[o].append(p)
+	var prow := []
+	for o in by:
+		var oo: int = o
+		for p in by[o]:
+			var L := InfTrade.point_load(sim, p)
+			var st: String = String(p.st)
+			var stc := Ui.label({"open": "відкрито", "wait": "чекає згоди", "shut": "закрито %s" % ("вами" if int(p.by) == c0 else "ними")}[st], 12,
+				Ui.GOOD if st == "open" else (Ui.WARN if st == "wait" else Ui.BAD))
+			var kind: String = String(p.kind)
+			var btn: Control = W._btn("Закрити", "sm", "lock", func(): w._do(InfTrade.act_point(sim, oo, kind, false))) if st != "shut" else \
+				W._btn("Відкрити", "sm", "check", func(): w._do(InfTrade.act_point(sim, oo, kind, true)), int(p.by) == c0)
+			var nm := Ui.vbox(0, [_flag_name(o, 12), Ui.label(String(InfRoads.KINDS[kind][1]), 11, Ui.MUTED)])
+			nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			prow.append([Ui.hbox(8, [Ui.icon(String(InfRoads.KINDS[kind][4]), 15, Color(InfRoads.KINDS[kind][3])), nm]),
+				Ui.num("%s %s" % [InfData.num(float(L[0])), InfFlow.UNIT[kind]], 13), Ui.num(_pct(float(L[1])), 13, Ui.BAD if float(L[1]) > 1.0 else Ui.FG2), stc, btn])
+	body.add_child(_tb([["Пункт", 0, false], ["Пропуск", 84, true], ["Завант.", 64, true], ["Стан", 110, false], ["", 92, false]], prow,
+		"Ваші лінії ніде не перетинають кордон. Проведіть дорогу, ЛЕП чи трубу до сусіда — з'явиться пункт, і сусід вирішить, чи пускати."))
+	# the spot: what crosses beyond the deals
+	var sp: Dictionary = _G().get("sp", {})
+	var srows := []
+	var sl := []
+	for k in sp:
+		var v: PackedStringArray = String(k).split("|")
+		var ab: PackedStringArray = v[0].split(">")
+		var a := int(ab[0])
+		var b := int(ab[1])
+		if (a != c0 and b != c0) or float(sp[k]) <= 0:
+			continue
+		sl.append([a, b, v[1], float(sp[k]), float(sp[k]) * float(I_.price.get(v[1], 0.0))])
+	sl.sort_custom(func(x, y): return x[4] > y[4])
+	for x in sl.slice(0, 14):
+		var out: bool = int(x[0]) == c0
+		srows.append([Ui.hbox(8, [Ui.icon("up" if out else "down", 14, Ui.GOOD if out else Ui.FG2), Ui.label(InfData.rn(x[2]), 13, Ui.FG)]),
+			_flag_name(int(x[1]) if out else int(x[0]), 12), Ui.num("%s %s" % [InfData.num(float(x[3])), InfData.unit(x[2])], 13), Ui.num(_usd(float(x[4])), 13)])
+	body.add_child(W._sect("Спот · за ринковою ціною, на добу"))
+	body.add_child(_tb([["Ресурс", 0, false], ["Держава", 130, false], ["Обсяг", 84, true], ["Вартість", 76, true]], srows,
+		"Через кордон поки нічого не йде поза угодами."))
+
+
+## the form of a new deal: the partner (a state the player's lines reach), buy or sell, the resource, the
+## volume, the term and the price; the bot answers at once
+func _deal_form(body: VBoxContainer, c0: int) -> void:
+	var rc := InfTrade.reach(sim)
+	body.add_child(W._sect("Нова угода"))
+	if rc.is_empty():
+		body.add_child(Ui.hint("Угоду можна укласти з державою, до якої ваші лінії доходять через відкритий прикордонний пункт.", "info"))
+		return
+	if not rc.has(tr_o):
+		tr_o = rc.keys()[0]
+	var po := []
+	for o in rc:
+		po.append([o, InfGov.nm(sim, o), "flag"])
+	# the resources that the open kinds carry, with the side's need or surplus
+	var ro := []
+	var qv := {}
+	for r in InfData.RES:
+		if not InfSim.tradeable(r) or float(I.price.get(r, 0.0)) <= 0 or not rc[tr_o].has(InfSim.net_of(r)):
+			continue
+		var q: float = InfTrade.spot(sim, tr_o, c0, r) if tr_buy else InfTrade.spot(sim, c0, tr_o, r)
+		if q > 1e-3:
+			ro.append([r, InfData.rn(r), InfData.CLS[int(InfData.RES[r][1])][2]])
+			qv[r] = q
+	var rows := Ui.vbox(10)
+	rows.add_child(_ctl("Партнер", "Держави, до яких ваші лінії доходять через відкритий пункт.", Dropdown.make(po, tr_o, func(v):
+		tr_o = int(v)
+		tr_r = ""
+		w._do({}))))
+	rows.add_child(_ctl("Що робимо", "", Ui.seg([[true, "Купуємо"], [false, "Продаємо"]], tr_buy, func(v):
+		tr_buy = bool(v)
+		tr_r = ""
+		w._do({}))))
+	if ro.is_empty():
+		rows.add_child(Ui.label("Від них до вас лініями поки нічого не йде: угоду можна укласти на те, що вже перетинає кордон." if tr_buy else "Від вас до них лініями поки нічого не йде: угоду можна укласти на те, що вже перетинає кордон.", 12, Ui.MUTED))
+		body.add_child(Windows._blk(rows))
+		return
+	if not qv.has(tr_r):
+		tr_r = ro[0][0]
+	var mk: float = float(I.price[tr_r])
+	var q: float = InfTrade._round(float(qv[tr_r]) * tr_qk)
+	var p: float = mk * tr_pk
+	rows.add_child(_ctl("Ресурс", "", Dropdown.make(ro, tr_r, func(v):
+		tr_r = String(v)
+		w._do({}))))
+	rows.add_child(_ctl("Обсяг", "Частка того, що вже йде лініями %s: %s %s на добу. Угода закріплює ціну й ставить ці потоки першими." % ["від них до вас" if tr_buy else "від вас до них", InfData.num(float(qv[tr_r])), InfData.unit(tr_r)],
+		Ui.seg([[.25, "25%"], [.5, "50%"], [.8, "80%"]], tr_qk, func(v):
+			tr_qk = float(v)
+			w._do({}))))
+	rows.add_child(_ctl("Строк", "", Ui.seg(InfTrade.MONTHS.map(func(m): return [m, "%d міс." % m]), tr_m, func(v):
+		tr_m = int(v)
+		w._do({}))))
+	rows.add_child(_ctl("Ціна", "Ринкова — %s за %s. Вигідніша для вас ціна — менше шансів, що погодяться." % [_usd(mk), InfData.unit(tr_r)],
+		Ui.seg([[.9, "−10%"], [.95, "−5%"], [1.0, "ринкова"], [1.05, "+5%"], [1.1, "+10%"]], tr_pk, func(v):
+			tr_pk = float(v)
+			w._do({}))))
+	var j := InfTrade.judge(sim, tr_o, tr_o if tr_buy else c0, c0 if tr_buy else tr_o, tr_r, q, p)
+	var o := tr_o
+	var buy := tr_buy
+	var r := tr_r
+	var m := tr_m
+	rows.add_child(Ui.hbox(10, [W._btn("Запропонувати", "pri", "send", func(): w._do(InfTrade.act_propose(sim, o, r, buy, q, p, m))),
+		Ui.label("%s %s %s на добу по %s · %s" % ["Купити" if buy else "Продати", InfData.num(q), InfData.unit(r), _usd(p), "ймовірно погодяться" if j[0] else "відмовлять: " + String(j[1])], 12, Ui.GOOD if j[0] else Ui.WARN)]))
+	body.add_child(Windows._blk(rows))
+
+
 # ====================================================================== «Дипломатія»
 func dip(body: VBoxContainer) -> void:
 	var G := _G()

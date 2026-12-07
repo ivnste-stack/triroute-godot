@@ -27,6 +27,7 @@ const R_MAX := 1.8
 const PASS_RATE := .2
 const V_CAP := .35   # a flow's whole fare: at most this share of the price of what it carries
 const SM := .3   # the smoothing of a line's day
+const PRIO_DEAL := .3   # «Країна»: a supply deal's flow is matched as if its way were this share as long
 
 
 ## the member a settlement or an enterprise is on the lattice as (a factory inside a town: its town)
@@ -265,6 +266,8 @@ static func _add(D: Dictionary, kind: String, k: int, r: String, m: int, a: floa
 ## tomorrow, the fares to the corporation (and each side's share of them), the lines' upkeep from it
 static func day(sim: Variant, I: Dictionary) -> void:
 	_fresh(sim, I)
+	if I.has("gov"):
+		InfTrade.scan(sim)   # the border points of the lines laid since
 	if I.has("gov") and int(I.day) % 2 == 1 and I.has("fl_last") and String(I.fl_last.key) == _key:
 		_replay(sim, I)
 		return
@@ -314,6 +317,9 @@ static func day(sim: Variant, I: Dictionary) -> void:
 	var gov: bool = I.has("gov")
 	var busy: bool = gov and bool(I.gov.get("busy", false))
 	var hot: Dictionary = I.gov.get("hot", {}) if gov else {}
+	var dk: Dictionary = I.gov.get("dk", {}) if gov else {}       # the supply deals: their flows first
+	var dks: Dictionary = I.gov.get("dks", {}) if gov else {}     # … their sellers: "state|resource"
+	var shut: Dictionary = I.gov.get("shut", {}) if gov else {}   # the border points nothing goes through
 	var TR := {}   # kind → [[from node, to node, user, resource, what its market gave it, km, maker, grey state], …]
 	var BL := {}   # kind → a user → what was meant for it that no flow could bring
 	for kind in U:
@@ -345,25 +351,37 @@ static func day(sim: Variant, I: Dictionary) -> void:
 				if nodes.size() < 2:
 					continue   # all in one place (a town and its own factories): nothing goes along a line
 				var pairs := []
+				var deal := not dk.is_empty()
 				for i in src.size():
 					var dd: Dictionary = tree(sim, I, kind, src[i][2])[0]
+					var ca: int = _cid.get(int(src[i][0]), -1) if deal else -1
+					var sd: bool = deal and dks.has("%d|%s" % [ca, r])
 					for j in dst.size():
 						var km: float = 0.0 if src[i][2] == dst[j][2] else float(dd.get(dst[j][2], -1.0))
 						if km >= 0:
-							pairs.append([km, i, j])
+							var key := km
+							if sd and dk.has("%d>%d|%s" % [ca, int(_cid.get(int(dst[j][0]), -1)), r]):
+								key = km * PRIO_DEAL
+							pairs.append([km, i, j, key])
 				if pairs.size() > 1:
-					pairs.sort_custom(func(a, b): return a[0] < b[0])
+					pairs.sort_custom(func(a, b): return a[3] < b[3])
 				var stopped := {}
+				var sh: Dictionary = shut.get(kind, {})
 				for p in pairs:
 					var x: float = minf(float(src[p[1]][1]), float(dst[p[2]][1]))
 					if x <= 1e-9:
 						continue
 					var gy := -1
-					if gov and busy:
-						var ca := InfGov.cid_of(I, int(src[p[1]][0]))
-						var cb := InfGov.cid_of(I, int(dst[p[2]][0]))
-						if hot.has(ca) or hot.has(cb):
+					if gov and (busy or not sh.is_empty()):
+						var ca: int = _cid.get(int(src[p[1]][0]), -1)
+						var cb: int = _cid.get(int(dst[p[2]][0]), -1)
+						if busy and (hot.has(ca) or hot.has(cb)):
 							gy = InfDip.pass_ok(sim, I, kind, r, ca, cb, path(sim, I, kind, src[p[1]][2], dst[p[2]][2]) if float(p[0]) > 0 else [])
+						if gy != -2 and not sh.is_empty() and float(p[0]) > 0 and ca != cb:   # a shut border point on the way
+							for ek in path(sim, I, kind, src[p[1]][2], dst[p[2]][2]):
+								if sh.has(ek):
+									gy = -2
+									break
 						if gy == -2:
 							stopped[p[2]] = true
 							continue
@@ -385,6 +403,7 @@ static func day(sim: Variant, I: Dictionary) -> void:
 	var keep := {}  # kind → the day's flows for the lines' cards: [from node, to node, user, resource, got]
 	var own := {}   # «Країна»: a state → the fares on its lines today
 	var tdd := {}   # «Країна»: "a>b" → the value that crossed from state a to state b today
+	var tdr := {}   # «Країна»: "a>b|resource" → the units that crossed today (InfTrade: the deals, the spot)
 	var me := int(I.gov.me) if gov else -1
 	for kind in BL:
 		if not TR.has(kind):
@@ -458,6 +477,8 @@ static func day(sim: Variant, I: Dictionary) -> void:
 				var cb: int = _cid.get(int(t[2]), -1)
 				if ca != cb and ca >= 0 and cb >= 0:
 					var val: float = real * float(I.price.get(String(t[3]), 0.0))
+					var rk := "%d>%d|%s" % [ca, cb, t[3]]
+					tdr[rk] = float(tdr.get(rk, 0.0)) + real
 					var tk := "%d>%d" % [ca, cb]
 					tdd[tk] = float(tdd.get(tk, 0.0)) + val
 					var X: Dictionary = I.gov.st.get(cb, {})
@@ -569,7 +590,8 @@ static func day(sim: Variant, I: Dictionary) -> void:
 			if c != me and I.gov.st.has(c):
 				I.gov.st[c].fare_m = float(I.gov.st[c].fare_m) + float(own[c])
 		InfDip.trade_day(sim, I, tdd)
-		I.fl_last = {"key": _key, "r": r_all, "own": own, "tdd": tdd}
+		InfTrade.day(sim, tdr)
+		I.fl_last = {"key": _key, "r": r_all, "own": own, "tdd": tdd, "tdr": tdr}
 	I.fin.rev_d = float(I.fin.rev_d) * .9 + r_all * .1
 	I.fin.upk_d = upk
 	I.fin.tot_rev = float(I.fin.tot_rev) + r_all
@@ -592,6 +614,7 @@ static func _replay(sim: Variant, I: Dictionary) -> void:
 		if c != me and I.gov.st.has(c):
 			I.gov.st[c].fare_m = float(I.gov.st[c].fare_m) + float(L.own[c])
 	InfDip.trade_day(sim, I, L.tdd)
+	InfTrade.day(sim, L.get("tdr", {}))
 	I.fin.rev_d = float(I.fin.rev_d) * .9 + float(L.r) * .1
 	I.fin.upk_d = upk
 	I.fin.tot_rev = float(I.fin.tot_rev) + float(L.r)

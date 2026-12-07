@@ -28,6 +28,7 @@ static func start(sim: Variant) -> void:
 				break
 	_border_roads(sim)
 	InfRoads.relink(sim)
+	InfTrade.scan(sim)   # the border points of the start: all open
 
 
 ## each state's networks at the start, its legacy (all of the lowest class): roads, passenger routes and power

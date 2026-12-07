@@ -2297,7 +2297,7 @@ func _decision(spec: Dictionary) -> Dictionary:
 
 
 # ---------- windows ----------
-const WIN_HEAD := {"natGov": ["crown", "Уряд"], "natRes": ["scale", "Ресурси країни"], "natDip": ["handshake", "Дипломатія"], "natWar": ["swords", "Війни"], "natCards": ["mail", "Рішення"], "infCorp": ["org", "Корпорація"], "infLines": ["road", "Лінії"], "infWorld": ["chart", "Економіка світу"], "infEnts": ["factory", "Підприємства"], "infCities": ["home", "Міста"],
+const WIN_HEAD := {"natGov": ["crown", "Уряд"], "natRes": ["scale", "Ресурси країни"], "natTrade": ["trade", "Торгівля"], "natDip": ["handshake", "Дипломатія"], "natWar": ["swords", "Війни"], "natCards": ["mail", "Рішення"], "infCorp": ["org", "Корпорація"], "infLines": ["road", "Лінії"], "infWorld": ["chart", "Економіка світу"], "infEnts": ["factory", "Підприємства"], "infCities": ["home", "Міста"],
 	"infStates": ["flag", "Держави"], "infCity": ["home", "Місто"], "infCtr": ["briefcase", "Контракти"], "infNews": ["news", "Новини"], "polState": ["flag", "Держава"], "polWorld": ["org", "Світ"], "polEcon": ["factory", "Економіка"], "polMarket": ["chart", "Світовий ринок"], "polDip": ["handshake", "Дипломатія"], "polAlly": ["shield", "Альянси"], "polArmy": ["fist", "Армія"], "polWar": ["swords", "Війни"], "polTech": ["atom", "Технології"], "polNews": ["news", "Новини світу"], "polProd": ["gear", "Виробництво"], "coHome": ["briefcase", "Компанія"], "coJobs": ["box", "Біржа вантажів"], "coTrips": ["road", "Рейси в дорозі"], "coFleet": ["truck", "Автопарк"],
 	"coNet": ["globe", "Мережа хабів"], "coStaff": ["users", "Персонал і менеджмент"], "coFin": ["coins", "Фінанси"], "news": ["news", "Стрічка новин"],
 	"coCargo": ["check", "Прийняті вантажі"]}

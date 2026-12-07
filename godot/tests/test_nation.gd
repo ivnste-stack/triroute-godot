@@ -214,3 +214,67 @@ static func _buttons(n: Node, out: Array) -> void:
 		if c is BaseButton:
 			out.append(c)
 		_buttons(c, out)
+
+
+## the trade across the borders: the points where the lines cross (open from the start between neighbours), a
+## supply deal — its flows first, its price between the treasuries, its month reckoned — and a shut border
+## that stops the flows through it; «Торгівля» builds and its buttons work
+func test_nation_trade_points_and_deals() -> String:
+	if not ClassDB.class_exists("TRWorldGen"):
+		return "no native module"
+	var sim := _nat(777)
+	var I := InfWorld.of(sim)
+	var c0 := InfGov.me(sim)
+	_days(sim, 6)
+	var rc := InfTrade.reach(sim)
+	if rc.is_empty():
+		return "the player's lines reach no neighbour across an open point"
+	# what crosses from a neighbour to the player by road
+	var sp: Dictionary = InfGov.of(sim).get("sp", {})
+	var best := ""
+	var bv := 0.0
+	for k in sp:
+		var v: PackedStringArray = String(k).split("|")
+		if v[0].ends_with(">%d" % c0) and InfSim.net_of(v[1]) == "road" and float(sp[k]) > bv:
+			bv = float(sp[k])
+			best = String(k)
+	if best == "":
+		return "nothing comes to the player across a border (spot %d)" % sp.size()
+	var s := int(best.split(">")[0])
+	var r := best.split("|")[1]
+	var mk: float = float(I.price[r])
+	var cash0: float = InfGov.cash(sim, s)
+	var d := InfTrade.sign_deal(sim, s, c0, r, bv * .5, mk * 1.2, 6)
+	_days(sim, 4)
+	if float(d.got) <= 0:
+		return "the deal got nothing delivered in 4 days"
+	if InfGov.cash(sim, s) <= cash0:
+		return "the seller got nothing over the market's price"
+	_days(sim, 26)
+	InfSim.month(sim)
+	if int(d.m) != 5 or not InfTrade.mine(sim).has(d):
+		return "the deal's month was not reckoned (%d months left)" % int(d.m)
+	# shut the border with the seller: nothing of r comes from it any more
+	InfTrade.act_point(sim, s, "", false)
+	_days(sim, 4)
+	var tdr: Dictionary = I.get("fl_last", {}).get("tdr", {})
+	for k in tdr:
+		if String(k).begins_with("%d>%d|" % [s, c0]) and float(tdr[k]) > 0:
+			return "a shut border still lets %s through" % k
+	InfTrade.act_point(sim, s, "", true)
+	var w := Windows.new(sim)
+	var body := VBoxContainer.new()
+	w.build("natTrade", body)
+	if body.get_child_count() < 4:
+		body.free()
+		return "«Торгівля»: only %d parts" % body.get_child_count()
+	var cs := []
+	_buttons(body, cs)
+	for c in cs:
+		if not c.disabled and c.text != "Розірвати":
+			c.pressed.emit()
+	body.free()
+	var again := VBoxContainer.new()
+	w.build("natTrade", again)
+	again.free()
+	return ""

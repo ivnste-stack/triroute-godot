@@ -113,6 +113,16 @@ static func act_card(sim: Variant, id: int, i: int) -> Dictionary:
 				InfDip.sign_tr(sim, c0, c, String(cd.tk))
 				return {"tone": "good", "t": "Підписано", "d": "%s з державою %s." % [InfDip.TR[cd.tk][0], InfGov.nm(sim, c)]}
 			InfDip.add_rel(sim, c0, c, -3.0)
+		"deal":
+			if key == "yes":
+				var buy: bool = bool(cd.buy)
+				var s: int = c if buy else c0
+				var b: int = c0 if buy else c
+				if InfTrade.reach_with(sim, c0, c).has(InfSim.net_of(String(cd.r))):
+					InfTrade.sign_deal(sim, s, b, String(cd.r), float(cd.q), float(cd.p), int(cd.m))
+					return {"tone": "good", "t": "Угоду підписано", "d": "%s з державою %s на %d міс." % [InfData.rn(cd.r), InfGov.nm(sim, c), int(cd.m)]}
+				return {"tone": "warn", "t": "Не вийшло", "d": "Пункт на кордоні з державою %s закрито." % InfGov.nm(sim, c)}
+			InfDip.add_rel(sim, c0, c, -1.0)
 		"ally_war":
 			if key == "join":
 				var w: Variant = InfWar.war(sim, int(cd.w))

@@ -381,6 +381,7 @@ static func month(sim: Variant) -> void:
 		_budget(sim, c)
 		_stability(sim, c)
 	InfDip.month(sim)
+	InfTrade.month(sim)
 	InfAI.month(sim)
 	InfWar.month(sim)
 	InfOps.month(sim)
