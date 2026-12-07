@@ -573,7 +573,10 @@ func focus_set(cids: Dictionary, edge_cps: bool = true) -> void:
 			for l in b.get("railways", []):
 				rails.append_array(_clip(l, focus_cids))
 			b.railways = rails
-		overlay.build(_ovr_args[0], b, _ovr_args[2], _ovr_args[3], _ovr_args[4])
+		var lines: Array = _ovr_args[0]
+		if focus_cids.size():   # the borders between two countries in the dark go: the dark one even tone
+			lines = lines.filter(func(l): return int(l.a) == 0 or focus_cids.has(int(l.a) - 1) or focus_cids.has(int(l.b) - 1))
+		overlay.build(lines, b, _ovr_args[2], _ovr_args[3], _ovr_args[4])
 		if _session != null and _session.sim != null and _session.sim.road_rules and _session.arc == null:
 			var segs: Array = _session.sim.road_mark_segs()   # the toll motorways and bans again, of the part in play
 			if focus_cids.size():

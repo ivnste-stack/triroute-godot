@@ -188,7 +188,7 @@ vec3 triCol(vec2 q, float bd, float hatch, vec2 puv, float play, uint ppid, out 
 	}
 	float fh = hov < 0 ? 0. : float(id == hu);
 	L *= mix(1., mix(.88, 1., smoothstep(1.6, 12., bd)), play);   // no shade by the borders in the dark
-	L *= .95 + .1 * tH;
+	L *= mix(1., .95 + .1 * tH, play);   // the dark of the countries out of play: one even tone
 	L += vec3(.06) * fh;
 	L = mix(L, L * 1.08 + vec3(.03, .05, .07) + vec3(.35, .7, .9) * (1. - smoothstep(1.2, 14., bd)) * (.35 + .12 * sin(TIME * 3.)), fs);
 	return mix(w, L, land);
