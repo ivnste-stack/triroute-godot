@@ -753,8 +753,8 @@ func company_colors() -> void:
 	var cols := []
 	match mode:
 		"pol":
-			for c in world.states:   # the industry: darker where the company may not work yet
-				cols.append(Color(c.color).darkened(.55) if NetInd.on(sim) and not NetInd.cty_ok(sim, c.id) else Color(c.color))
+			for c in world.states:
+				cols.append(Color(c.color))
 			set_colors(cols)
 			return
 		"res":   # «Держава», «Країна»: the natural resources — a dark land under the zones' colours
@@ -812,11 +812,9 @@ func company_colors() -> void:
 	var ind := NetInd.on(sim)
 	for c in world.states:
 		var col := Color(c.color)
-		if ind:   # the industry: a country's own colour where the company may work, darker until then
+		if ind:   # the industry: a country's own colour (where the company may not work yet the map is dark)
 			if hub_c.has(c.id) and MapVis.vis("hub"):
 				col = mix.call(col, Color(1, .7, .28), .35)
-			elif not NetInd.cty_ok(sim, c.id) and MapVis.vis("unavail"):
-				col = col.darkened(.55)
 			cols.append(col)
 			continue
 		var cap: Variant = null

@@ -2234,6 +2234,12 @@ func _licence_view() -> void:
 		for p in sim.PL:
 			if sim.co_scope(p):
 				cids[p.cid] = true
+	if NetInd.on(sim):   # the industry: the countries the company may not work in yet go dark, as the licence's map did
+		for c in sim.states.size():
+			if NetInd.cty_ok(sim, c):
+				cids[c] = true
+		if cids.size() == sim.states.size():
+			cids = {}
 	map.focus_set(cids)
 	if sim.CO.has("pol") and sim.CO.pol.has("war") and int(sim.CO.pol.war.ver) != _occ_ver:   # «Держава»: the fronts moved
 		_occ_ver = int(sim.CO.pol.war.ver)

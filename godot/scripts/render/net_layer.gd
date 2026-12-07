@@ -147,6 +147,8 @@ func _draw_ind(sim: Sim, rect: Rect2) -> void:
 	var sz := 17 * dpr
 	for pid in at:
 		var T: Dictionary = sim.PL[pid]
+		if TownLayer.only_cids.size() and not TownLayer.only_cids.has(T.cid):   # a country in the dark: no marks, as no towns
+			continue
 		var s: Variant = _P(T.x, T.z)
 		if s == null or not rect.has_point(s):
 			continue
