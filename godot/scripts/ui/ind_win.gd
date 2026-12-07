@@ -82,10 +82,10 @@ func board(body: VBoxContainer) -> void:
 		for f in kk[O.id]:
 			if kk[O.id][f]:
 				cnt[f] += 1
-	body.add_child(Ui.hbox(10, [Ui.lbl("Показати"), Ui.seg(FILT.map(func(f): return [f[0], "%s · %d" % [f[1], cnt[f[0]]]]), flt, func(x):
+	body.add_child(Ui.seg(FILT.map(func(f): return [f[0], "%s · %d" % [f[1], cnt[f[0]]]]), flt, func(x):
 		w.st.ifilt = x
 		w.st.bmore = 0
-		w._do({}))]))
+		w._do({}), true))
 	if flt != "all":
 		L = L.filter(func(O): return kk[O.id].get(flt, false))
 	if L.is_empty():

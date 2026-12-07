@@ -431,8 +431,11 @@ static func people(p: float) -> String:
 
 
 ## .seg: a row of options, one selected; cb(value)
-static func seg(options: Array, selected: Variant, cb: Callable) -> PanelContainer:
+## fill: the strip over the whole width, its buttons sharing it
+static func seg(options: Array, selected: Variant, cb: Callable, fill := false) -> PanelContainer:
 	var p := PanelContainer.new()
+	if fill:
+		p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	p.add_theme_stylebox_override("panel", box(Color.TRANSPARENT, LINE_HI))
 	var h := hbox(0)
 	p.add_child(h)
@@ -444,6 +447,8 @@ static func seg(options: Array, selected: Variant, cb: Callable) -> PanelContain
 		b.custom_minimum_size.y = 30
 		b.add_theme_font_size_override("font_size", 12)
 		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		if fill:
+			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btns.append(b)
 		h.add_child(b)
 	var paint := func(sel: Variant) -> void:
