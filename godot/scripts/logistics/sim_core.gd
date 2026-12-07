@@ -615,6 +615,8 @@ func perm_need(cg: Variant, mode: String) -> Array:
 
 
 func perm_ok(id: String) -> bool:
+	if CO.has("ind"):   # the industry mode: an open world, no permits
+		return true
 	return CO.has("perm") and CO.perm.has(id) and CO.perm[id].until > day
 
 

@@ -348,7 +348,7 @@ func lic_n(i: int) -> String:
 ## CO.wp: {cid: {"st": "wait" | "ok", "d": the day it is ready}}. The home country needs none. Without it the
 ## company takes no orders that start or end there and has no hubs there; the trucks may pass through.
 func wp_ok(cid: int) -> bool:
-	if not CO.get("alt", false) or CO.hq == null or cid == PL[CO.hq].cid:
+	if not CO.get("alt", false) or CO.hq == null or cid == PL[CO.hq].cid or CO.has("ind"):   # «Альтернатива»: the world open
 		return true
 	return CO.get("wp", {}).get(str(cid), {}).get("st", "") == "ok"
 

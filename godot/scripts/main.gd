@@ -562,7 +562,7 @@ func _new_game_dialog() -> void:
 			"nat": "Країна: ви — уряд однієї держави й будівельник її мереж. Податки, армія й стабільність; дипломатія, торговельні угоди й блоки; торгівля йде вашими й чужими лініями — санкції й війни її зупиняють. Усі інші держави — боти з характерами: будують свої мережі, торгують, тиснуть і воюють.",
 			"inf": "Інфраструктура: ви — міжнародна інфраструктурна корпорація. Світ живе власною економікою: шахти, заводи, електростанції, ферми й міста п'яти рівнів пов'язані ланцюжками ресурсів, держави торгують тим, чого їм бракує. Знаходьте дефіцити — їх усуватимуть ваші мережі: дороги й залізниці, ЛЕП, водопроводи, трубопроводи й зв'язок.",
 			"arcade": "Аркада: одна країна, столиця — головний хаб. Замовлення йдуть з міст у хаб і з хабу в місто призначення. Прокладайте маршрути, ставте на них машини й розширюйте хаби, щоб жодне місто не почервоніло від затримок. Міста приєднуються одне за одним, замовлень дедалі більше.",
-			"alt": "Альтернативний баланс — мережа терміналів і відкритий світ: уся мапа доступна одразу, а міжнародної ліцензії немає — у кожній країні, де хочете працювати, оформлюєте дозвіл. Біржа показує замовлення з усього світу або, коли клацнете на країну, лише звідти. Вантаж чекає у відправника, ви забираєте його кільцевими рейсами, збираєте на складах хабів і везете магістралями (своєю технікою чи партнерами), консолідуючи багато вантажів в одному рейсі. Хаби мають склад, пропускну здатність, модулі для потягів, суден і літаків; рейси можна поставити на розклад."}.get(_ng.mode, "")
+			"alt": "Альтернативний баланс — логістика промисловості. Світ відкритий одразу, без ліцензій і дозволів. Концерни мають заводи в різних країнах і на різних материках, і всі виробництва пов'язані: руда йде на комбінат, сталь — на заводи комплектуючих, двигуни — на автозавод, продукти — в розподільні центри. Біржа пропонує не разові замовлення, а контракти на потік: стільки тонн щомісяця на 3 місяці — 3 роки, розрахунок щомісяця, штраф за недовіз, розірвати можна з неустойкою. Суть — налагодити логістику: техніка, закріплена за хабом, сама збирає вантажі по окрузі на склад і везе магістралями до наступного хабу, де їх підхоплює інший транспорт. Ручні рейси й лінії за розкладом лишаються."}.get(_ng.mode, "")
 	var nat_box := Ui.vbox(10)
 	c.add_child(field.call("Режим", Ui.seg([["classic", "Класичний"], ["mm", "Мультимодальний (тест)"], ["alt", "Альтернативний баланс"], ["inf", "Інфраструктура"], ["nat", "Країна"], ["arcade", "Аркада"]], _ng.mode, func(v):
 		_ng.mode = v
@@ -1209,6 +1209,15 @@ func _on_world(w: Dictionary) -> void:
 			if _args.netbot != "true":   # --netbot=N: a few more orders taken, the trips of today under way
 				for i in int(_args.netbot):
 					NetBot.policy(sm, false)
+			map.company_colors()
+		elif _args.has("days") and _args.has("indbot") and NetInd.on(session.sim):   # test: the industry contracts played by the bot
+			var sm := session.sim
+			for d in int(_args.days):
+				if d % 5 == 0:
+					NetInd.bot(sm)
+				for f in 8:
+					sm.co_frame(f / 8.0)
+				sm.co_day()
 			map.company_colors()
 		elif _args.has("days"):
 			session.run_days(int(_args.days))
@@ -2348,7 +2357,7 @@ func _decision(spec: Dictionary) -> Dictionary:
 const WIN_HEAD := {"natGov": ["crown", "Уряд"], "natRes": ["scale", "Ресурси країни"], "natTrade": ["trade", "Торгівля"], "natBuild": ["crane", "Будівництво"], "natDip": ["handshake", "Дипломатія"], "natWar": ["swords", "Війни"], "natCards": ["mail", "Рішення"], "infCorp": ["org", "Корпорація"], "infLines": ["road", "Лінії"], "infWorld": ["chart", "Економіка світу"], "infEnts": ["factory", "Підприємства"], "infCities": ["home", "Міста"],
 	"infStates": ["flag", "Держави"], "infCity": ["home", "Місто"], "infCtr": ["briefcase", "Контракти"], "infNews": ["news", "Новини"], "polState": ["flag", "Держава"], "polWorld": ["org", "Світ"], "polEcon": ["factory", "Економіка"], "polMarket": ["chart", "Світовий ринок"], "polDip": ["handshake", "Дипломатія"], "polAlly": ["shield", "Альянси"], "polArmy": ["fist", "Армія"], "polWar": ["swords", "Війни"], "polTech": ["atom", "Технології"], "polNews": ["news", "Новини світу"], "polProd": ["gear", "Виробництво"], "coHome": ["briefcase", "Компанія"], "coJobs": ["box", "Біржа вантажів"], "coTrips": ["road", "Рейси в дорозі"], "coFleet": ["truck", "Автопарк"],
 	"coNet": ["globe", "Мережа хабів"], "coStaff": ["users", "Персонал і менеджмент"], "coFin": ["coins", "Фінанси"], "news": ["news", "Стрічка новин"],
-	"coCargo": ["check", "Прийняті вантажі"]}
+	"coCargo": ["check", "Прийняті вантажі"], "coInd": ["factory", "Промисловість"]}
 
 
 func _toggle_window(id: String) -> void:
@@ -2402,6 +2411,10 @@ func _win_tick(force: bool = false) -> void:
 	var h: Array = WIN_HEAD.get(id, ["info", id])
 	if id == "coNet" and sim.alt():   # the alternative balance: the hubs are terminals
 		h = ["globe", "Термінали"]
+	if id == "coJobs" and sim.CO.has("ind"):   # «Альтернатива»: long contracts instead of one-off orders
+		h = ["box", "Біржа контрактів"]
+	if id == "coCargo" and sim.CO.has("ind"):
+		h = ["check", "Контракти й вантажі"]
 	var who: String = sim.states[int(sim.CO.pol.me)].name if sim.CO.has("pol") and not InfWorld.on(sim) else sim.CO.name   # «Держава»: the country, not the company
 	win.set_head(h[0], "%s · %s" % [who, Ui.date_str(sim.date)], h[1])
 	if smooth:

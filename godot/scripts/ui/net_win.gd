@@ -64,6 +64,9 @@ func _way(legs: Array, size: int = 13) -> HFlowContainer:
 
 # ====================================================================== the board
 func board(body: VBoxContainer) -> void:
+	if sim.CO.has("ind"):   # «Альтернатива»: the exchange of the industry's contracts
+		await IndWin.new(w, self).board(body)
+		return
 	var CO := sim.CO
 	var st := {}
 	for c in CO.net.cs:
@@ -260,11 +263,14 @@ func _ctr_card(C: Dictionary, offer: bool) -> PanelContainer:
 # ====================================================================== «Вантажі»
 func cargo(body: VBoxContainer) -> void:
 	var CO := sim.CO
-	contracts(body)   # the contracts with shippers: offers, the ones under way, the regular clients
+	if CO.has("ind"):
+		IndWin.new(w, self).contracts(body)
+	else:
+		contracts(body)   # the contracts with shippers: offers, the ones under way, the regular clients
 	body.add_child(Windows._sect("Вантажі"))
 	var cs: Array = CO.net.cs.duplicate()
 	if cs.is_empty():
-		body.add_child(Ui.hint("Прийнятих вантажів поки немає. Беріть замовлення на «Біржі вантажів» кнопкою «Взяти в роботу».", "box"))
+		body.add_child(Ui.hint("Вантажів у мережі поки немає. Поставки контрактів з'являються у відправників за графіком." if CO.has("ind") else "Прийнятих вантажів поки немає. Беріть замовлення на «Біржі вантажів» кнопкою «Взяти в роботу».", "box"))
 		return
 	cs.sort_custom(func(a, b): return a.dl < b.dl)
 	# the countries: where the cargo is, comes from or goes to
@@ -527,6 +533,7 @@ func _manage_fill(box: VBoxContainer, pid: int, done: Callable, redraw: Callable
 	var pn := Windows._note("Транзит партнерів: ≈ %s/день, −%d%% пропускної здатності" % [Ui.usd(est * (0.0 if T.part == 0 else (.5 if T.part == 1 else 1.0))), 18 * int(T.part)], Ui.FG2, 12)
 	pn.tooltip_text = Windows._tip("Транзит партнерів", "Інші перевізники платять за перевалку своїх вантажів у вашому терміналі. Що вищий рівень хабу й більше модулів, то більше вони везуть — і то більше пропускної здатності забирають у ваших вантажів.")
 	box.add_child(Ui.hbox(10, [Ui.icon("handshake", 16, Ui.FG2), pn, seg]))
+	_auto_fill(box, pid, act)
 	# this terminal's lines
 	var mine: Array = CO.net.lines.filter(func(L): return L.a == pid)
 	if mine.size():
@@ -543,6 +550,35 @@ func _manage_fill(box: VBoxContainer, pid: int, done: Callable, redraw: Callable
 		Windows._btn("Створити маршрут", "pri", "road", func():
 			done.call()
 			w.net_dialog.emit("route", {"a": pid}), true, Windows._tip("Створити маршрут", "Маршрут на мапі: клікайте міста по черзі — де доставити й де забрати вантаж, — останнім хаб, куди машина повезе решту. Обираєте техніку й як часто повторювати."))]))
+
+
+## «Автодиспетчер»: the vehicles given to the hub work from it by themselves; partners booked by the hub
+func _auto_fill(box: VBoxContainer, pid: int, act: Callable) -> void:
+	box.add_child(Windows._sect("Автодиспетчер"))
+	box.add_child(Windows._note("Закріплена за хабом техніка сама їздить звідси: машини — по містах округи (забрати вантажі, розвезти зі складу), потяги, судна й літаки — магістралями до наступного хабу вантажів. Рушає, коли вантаж заповнює половину машини або вантажу скоро дедлайн.", Ui.MUTED, 12))
+	var mine: Array = NetAuto.vehs(sim, pid)
+	var here: Array = sim.CO.veh.filter(func(v): return int(v.loc) == pid and NetAuto.hub_of(v) != pid and D.VT[v.t].mode != "local")
+	var rows := Ui.vbox(4)
+	for v in mine + here:
+		var vid: int = v.id
+		var on: bool = NetAuto.hub_of(v) == pid
+		var T: Dictionary = D.VT[v.t]
+		var where: String = ("у хабі" if int(v.loc) == pid else "у місті %s" % _pl(v.loc)) if v.st == "idle" else "у рейсі"
+		var other: int = NetAuto.hub_of(v)
+		var sub := "%s · %s т · %s%s" % [MODE_N.get(T.mode, T.mode), Ui.grp(T.cap), where, (" · закріплена за %s" % _pl(other)) if other >= 0 and other != pid else ""]
+		var nm := Ui.vbox(1, [Windows._b(T.n, 13), Windows._note(sub, Ui.MUTED, 12)])
+		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		rows.add_child(Ui.hbox(10, [Ui.icon(T.ic, 16, Ui.ACCENT if on else Ui.FG2), nm, Windows._toggle(on, func():
+			NetAuto.give(sim, vid, -1 if on else pid)
+			act.call({}), "Закріпити за хабом / зняти")]))
+	if mine.is_empty() and here.is_empty():
+		rows.add_child(Windows._note("Тут немає техніки. Купіть її в «Автопарку» з цим хабом як базою.", Ui.MUTED, 12))
+	box.add_child(rows)
+	var pon := NetAuto.parts_on(sim, pid)
+	var pn := Windows._note("Партнери-перевізники: хаб сам бронює їх для вантажів, яким далі немає вашої техніки", Ui.FG2, 12)
+	box.add_child(Ui.hbox(10, [Ui.icon("handshake", 16, Ui.FG2), pn, Windows._toggle(pon, func():
+		NetAuto.set_parts(sim, pid, not pon)
+		act.call({}), "Партнери автоматично")]))
 
 
 func _line_row(L: Dictionary, after: Callable = Callable()) -> PanelContainer:

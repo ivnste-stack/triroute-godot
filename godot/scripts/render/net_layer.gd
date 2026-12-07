@@ -30,7 +30,8 @@ func _process(_delta: float) -> void:
 			queue_redraw()
 		return
 	var CO: Dictionary = session.sim.CO
-	var k := "%s|%s|%d|%d|%d|%d" % [camera.global_transform, size, int(session.sim.co_now() * 8), CO.net.cs.size(), CO.net.runs.size(), CO.hubs.size()]
+	var k := "%s|%s|%d|%d|%d|%d|%d" % [camera.global_transform, size, int(session.sim.co_now() * 8), CO.net.cs.size(), CO.net.runs.size(), CO.hubs.size(),
+		CO.ind.ctr.size() if CO.has("ind") else -1]
 	if k != _key:
 		_key = k
 		queue_redraw()
@@ -49,6 +50,8 @@ func _draw() -> void:
 	var sim: Sim = session.sim
 	var CO: Dictionary = sim.CO
 	var rect := Rect2(Vector2(-60, -60), size + Vector2(120, 120))
+	if NetInd.on(sim):
+		_draw_ind(sim, rect)
 	# cargo waiting in towns
 	var wait := {}
 	for c in CO.net.cs:
@@ -77,3 +80,53 @@ func _draw() -> void:
 		draw_rect(r, Color("#f1c453"), false, 1.2 * dpr)
 		Icons.draw(self, "box", r.position.x + 3 * dpr, c.y, 12 * dpr, Color("#f1c453"))
 		draw_string(F_MONO_B, Vector2(r.position.x + 17 * dpr, c.y + 4 * dpr), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color("#f1c453"))
+
+
+## «Альтернатива» with the industry (NetInd): the plants by their towns (a mark in the concern's colour, a count
+## when there are more) and the contracts the player carries as arcs from the sender to the consignee
+func _draw_ind(sim: Sim, rect: Rect2) -> void:
+	var I := NetInd.of(sim)
+	var big := Rect2(rect.position - Vector2(400, 400), rect.size + Vector2(800, 800))
+	for C in I.ctr:
+		var A: Dictionary = sim.PL[int(C.from)]
+		var B: Dictionary = sim.PL[int(C.to)]
+		var a: Variant = _P(A.x, A.z)
+		var b: Variant = _P(B.x, B.z)
+		if a == null or b == null or not (big.has_point(a) or big.has_point(b)):
+			continue
+		var col := Color(String(I.corp[int(C.corp)].col))
+		var d: Vector2 = b - a
+		var mid: Vector2 = (a + b) / 2 + Vector2(-d.y, d.x) * .18   # a gentle arc, always bent to one side
+		var pts := PackedVector2Array()
+		for i in 25:
+			var t := i / 24.0
+			pts.append(a.lerp(mid, t).lerp(mid.lerp(b, t), t))
+		draw_polyline(pts, Color(col, .28), 6 * dpr, true)
+		draw_polyline(pts, Color(col, .95), 2 * dpr, true)
+		var h: Vector2 = pts[13] - pts[11]   # an arrow halfway, toward the consignee
+		if h.length() > .1:
+			h = h.normalized() * 7 * dpr
+			var o := Vector2(-h.y, h.x) * .6
+			draw_colored_polygon(PackedVector2Array([pts[12] + h, pts[12] - h + o, pts[12] - h - o]), col)
+	var at := {}   # town → its plants
+	for P in I.pl:
+		if not at.has(P.pid):
+			at[P.pid] = []
+		at[P.pid].append(P)
+	var sz := 17 * dpr
+	for pid in at:
+		var T: Dictionary = sim.PL[pid]
+		var s: Variant = _P(T.x, T.z)
+		if s == null or not rect.has_point(s):
+			continue
+		var L: Array = at[pid]
+		var r := Rect2(s + Vector2(-sz - 5 * dpr, 6 * dpr), Vector2(sz, sz))
+		for i in mini(L.size(), 3):   # up to three marks in a row, to the left under the town
+			var P: Dictionary = L[i]
+			var q := Rect2(r.position - Vector2(i * (sz + 2 * dpr), 0), r.size)
+			var col := Color(String(I.corp[int(P.corp)].col))
+			draw_rect(q, Color(8 / 255.0, 18 / 255.0, 28 / 255.0, .9))
+			draw_rect(q, col, false, 1.2 * dpr)
+			Icons.draw(self, String(NetInd.KIND[P.k].ic), q.position.x + 2.5 * dpr, q.get_center().y, 12 * dpr, col)
+		if L.size() > 3:
+			draw_string(F_MONO_B, Vector2(r.position.x - 3 * (sz + 2 * dpr) - 2 * dpr, r.get_center().y + 4 * dpr), "+%d" % (L.size() - 3), HORIZONTAL_ALIGNMENT_RIGHT, -1, int(10 * dpr), Color("#9fb3c8"))

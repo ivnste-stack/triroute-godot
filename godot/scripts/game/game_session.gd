@@ -53,6 +53,8 @@ func choose_hq(pid: int, auto_decisions: bool = true) -> void:
 	sim.co_set_hq(pid)
 	if alt:   # the alternative balance: the terminals and its own board from the first day
 		sim.net_init()
+		if not inf and not pol:   # «Альтернатива»: the world's industry, long contracts, the world open
+			NetInd.init(sim)
 	if inf:   # «Інфраструктура»: the states and the world's economy worked out from what the people need
 		sim.road_rules = false
 		Polity.init(sim)

@@ -254,7 +254,7 @@ func co_gen() -> Variant:
 func _co_gen() -> Variant:
 	if not alt():
 		return super._co_gen()
-	return net_gen()
+	return null if CO.has("ind") else net_gen()
 
 
 ## the orders on the board still open (the ones taken stay shown, marked, but take no place; the extra ones of a
@@ -270,6 +270,8 @@ func net_board_n() -> int:
 func co_board_max() -> int:
 	if not alt():
 		return super.co_board_max()
+	if CO.has("ind"):   # «Альтернатива»: contracts of the industry instead of one-off orders
+		return 0
 	if CO.tier < 1:
 		return 0
 	var s := 0
@@ -1775,6 +1777,9 @@ func net_frame(T: float) -> void:
 	for c in CO.net.cs:
 		if c.st == "proc" and T >= c.rdy:
 			c.st = "ready"
+	if int(T * 4) != int(CO.net.get("at4", -1)):   # the hubs' own dispatcher, four times a day
+		CO.net.at4 = int(T * 4)
+		NetAuto.run(self)
 	for r in CO.net.runs.duplicate():
 		if r.st == "await" and _await_done(r, r.i):   # the cargo of the leg before is here: loading
 			_load_at(r, r.i, T)
@@ -1896,6 +1901,8 @@ func net_day() -> void:
 		if CO.net.flow[key] < .2:
 			CO.net.flow.erase(key)
 	_contracts_day()
+	if CO.has("ind"):
+		NetInd.day(self)
 	_lines_day()
 
 
@@ -1947,6 +1954,8 @@ func co_month() -> void:
 		PolEvents.month(self)
 	if not alt():
 		return
+	if CO.has("ind"):
+		NetInd.month(self)
 	var x := 0.0
 	for h in CO.hubs:
 		var T: Dictionary = _T(h.pid)
@@ -2084,6 +2093,9 @@ func _nets() -> Dictionary:
 
 func _firm_note(c: Dictionary, ok: bool, pay: float) -> void:
 	var k: Dictionary = c.k
+	if k.has("ictr"):   # a shipment of an industry contract («Альтернатива»)
+		NetInd.note(self, c, ok, pay)
+		return
 	var N := _nets()
 	var damaged: bool = pay > 0 and c.get("dmg", 0.0) > .05   # delivered, but not whole
 	if k.get("ctr") != null:   # a shipment of a contract

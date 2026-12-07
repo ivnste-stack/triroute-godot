@@ -38,6 +38,7 @@ const RAIL := [["natGov", "crown", "Уряд", "Ваша держава: каз�
 	["coHome", "briefcase", "Компанія", "Огляд, рейтинг, ліцензії, досягнення і поради."],
 	["coJobs", "box", "Біржа вантажів", "Замовлення від підприємств, прокладання маршрутів, автодиспетчеризація, тендери."],
 	["coCargo", "check", "Прийняті вантажі", "Альтернативний баланс: де кожен прийнятий вантаж і куди йому далі — забрати, відправити.", "alt"],
+	["coInd", "factory", "Промисловість", "Концерни, їхні заводи в різних країнах і потоки між ними: хто що кому постачає й хто це везе.", "ind"],
 	["coTrips", "road", "Рейси в дорозі", "Техніка в рейсах, ділянки маршрутів, повернення в хаби, останні доставки."],
 	["coFleet", "truck", "Автопарк", "Купівля, продаж і ремонт техніки."],
 	["coNet", "globe", "Мережа хабів", "Ваші хаби та їхні рівні, країни й міста для нових хабів."],
@@ -833,7 +834,7 @@ func _process_t(delta: float) -> void:
 		_put(_cells.date, [[Ui.date_str(sim.date), Ui.FG, 16], ["%02d:%02d" % [hp, int((frp * 24 - hp) * 6) * 10], Ui.MUTED, 12]])
 		_rail_state()
 		return
-	var sub := "%s · штаб: %s" % [GameData.LIC[int(studio.get("lic", CO.tier))].n, sim.PL[CO.hq].name]   # the licence as the studio shows it
+	var sub := "%s · штаб: %s" % ["Логістика промисловості" if CO.has("ind") else GameData.LIC[int(studio.get("lic", CO.tier))].n, sim.PL[CO.hq].name]   # the licence as the studio shows it
 	var lk := "%s|%s" % [CO.get("logo", 0), CO.get("col", "")]
 	if _name.text != CO.name or _sub.text != sub or _logo.get_meta("k", "") != lk:
 		_name.text = CO.name
@@ -861,7 +862,15 @@ func _process_t(delta: float) -> void:
 	_put(_kpi_vals[6], [[str(staff)]])
 	var la: int = 1 if CO.get("alt", false) else 0   # «Альтернативний баланс»: no third licence
 	var lt := int(studio.get("lic", CO.tier))
-	_put(_kpi_vals[7], [["%d/%d" % [lt - (la if lt >= 4 else 0), GameData.LIC.size() - 1 - la]]])
+	var kl: Label = _kpis.get_child(7).get_child(0).get_child(0)
+	if CO.has("ind"):   # «Альтернатива»: no licences — the contracts under way instead
+		if kl.text != "Контракти":
+			kl.text = "Контракти"
+		_put(_kpi_vals[7], [[str(NetInd.of(sim).ctr.size())]])
+	else:
+		if kl.text != "Ліцензія":
+			kl.text = "Ліцензія"
+		_put(_kpi_vals[7], [["%d/%d" % [lt - (la if lt >= 4 else 0), GameData.LIC.size() - 1 - la]]])
 	# the bottom bar
 	_speed_state()
 	var fr := session.fraction()
@@ -886,7 +895,7 @@ func _process_t(delta: float) -> void:
 	_put(_cells.rev, rparts)
 	# rail: the open window, the badges
 	_rail_state()
-	_badge("coJobs", (sim.net_board_n() if sim.alt() else CO.board.size()) if CO.tier >= 1 else 0)
+	_badge("coJobs", (NetInd.of(sim).off.filter(func(O): return O.get("again")).size() if CO.has("ind") else (sim.net_board_n() if sim.alt() else CO.board.size())) if CO.tier >= 1 else 0)
 	var trips := 0
 	for j in CO.jobs:
 		if not j.get("ret"):
@@ -1066,6 +1075,8 @@ func _rail_state() -> void:
 					b.visible = nat
 				"pol":
 					b.visible = pol and not inf and id in POL_RAIL
+				"ind":
+					b.visible = alt and not pol and session.sim.CO.has("ind")
 				_:
 					b.visible = alt and not pol
 		elif id.begins_with("co") or id == "news" or id == "ruler":   # the company's windows and tools: not in «Держава»

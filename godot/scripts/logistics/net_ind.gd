@@ -1,0 +1,532 @@
+class_name NetInd
+extends RefCounted
+## «Альтернатива»: the world's industry the network carries for (CO.ind). Concerns (metal, cars, energy, food,
+## medicines, retail, building) own plants in towns of many countries and continents. Every plant makes goods
+## and needs others: ore → steel → parts → engines and cars; crude → fuel, chemicals, gas; grain → meat → food;
+## the retail centres take the end goods. Each need is a link — a steady flow of tons a month from a supplier
+## plant to the plant that uses it: inside one concern (its own plants in other countries) or bought from
+## another concern, often on another continent.
+##   · the exchange offers links as contracts: so many tons a month for 3 months to 3 years, a rate a ton; the
+##     shipments appear at the supplier's town on a schedule and go through the player's network;
+##   · the plants live by their supplies: a link carried by others arrives at 75–100%, one the player carries
+##     arrives as well as the player delivers. A plant short of its inputs works less — it needs less and its
+##     own buyers get less (the next contract down the chain shrinks); a plant fed well grows;
+##   · a month settled: the on-time share of a contract below 85% costs a penalty; three bad months and the
+##     concern ends the contract.
+
+const D = preload("res://scripts/logistics/game_data.gd")
+const PROD := {
+	"ore": ["Залізна руда", "metal"], "steel": ["Сталь", "metal"], "crude": ["Сира нафта", "crude"], "fuel": ["Пальне", "fuel"],
+	"chem": ["Хімікати", "chem"], "lpg": ["Скраплений газ", "gas"], "grain": ["Зерно", "grain"], "meat": ["М'ясо й риба", "rcont"],
+	"food": ["Продукти", "food"], "cement": ["Цемент і будматеріали", "build"], "parts": ["Комплектуючі", "cont"], "elec": ["Електроніка", "elec"],
+	"engines": ["Двигуни й обладнання", "engines"], "cars": ["Автомобілі", "cars"], "furn": ["Меблі", "furn"], "med": ["Ліки", "med"], "expl": ["Вибухівка", "expl"]}
+
+## a plant: what it makes and needs at full work (tons a month at size 1); where it stands
+const KIND := {
+	"mine": {"n": "Рудник", "ic": "ore", "out": {"ore": 3000}, "in": {"expl": 6}, "at": "small"},
+	"oil": {"n": "Нафтопромисел", "ic": "barrel", "out": {"crude": 4000}, "in": {"chem": 20}, "at": "small"},
+	"farm": {"n": "Агрохолдинг", "ic": "wheat", "out": {"grain": 2500}, "in": {"chem": 40, "fuel": 60}, "at": "small"},
+	"ranch": {"n": "Тваринницький комплекс", "ic": "tractor", "out": {"meat": 300}, "in": {"grain": 700}, "at": "small"},
+	"cement": {"n": "Цементний завод", "ic": "building", "out": {"cement": 1500}, "in": {"fuel": 60, "expl": 4}, "at": "any"},
+	"refin": {"n": "НПЗ", "ic": "flame", "out": {"fuel": 2400, "chem": 300, "lpg": 400}, "in": {"crude": 3200}, "at": "port"},
+	"steel": {"n": "Металургійний комбінат", "ic": "factory", "out": {"steel": 1800}, "in": {"ore": 2700, "lpg": 120}, "at": "big"},
+	"parts": {"n": "Завод комплектуючих", "ic": "gear", "out": {"parts": 500}, "in": {"steel": 600, "chem": 40}, "at": "big"},
+	"elec": {"n": "Завод електроніки", "ic": "cpu", "out": {"elec": 60}, "in": {"parts": 50, "chem": 10}, "at": "big"},
+	"motor": {"n": "Моторний завод", "ic": "gear", "out": {"engines": 40}, "in": {"steel": 120, "parts": 60}, "at": "big"},
+	"auto": {"n": "Автозавод", "ic": "factory", "out": {"cars": 400}, "in": {"steel": 300, "parts": 200, "elec": 20, "engines": 30}, "at": "big"},
+	"foodp": {"n": "Харчовий комбінат", "ic": "apple", "out": {"food": 500}, "in": {"grain": 700, "meat": 150}, "at": "any"},
+	"furn": {"n": "Меблева фабрика", "ic": "house", "out": {"furn": 120}, "in": {"parts": 30, "chem": 15}, "at": "any"},
+	"pharma": {"n": "Фармацевтичний завод", "ic": "pill", "out": {"med": 20}, "in": {"chem": 30}, "at": "big"},
+	"explp": {"n": "Завод вибухівки", "ic": "flask", "out": {"expl": 30}, "in": {"chem": 40}, "at": "any"},
+	"dc": {"n": "Розподільчий центр", "ic": "warehouse", "out": {}, "in": {"food": 150, "med": 8, "elec": 15, "cars": 60, "furn": 25, "fuel": 300, "cement": 400}, "at": "big"}}
+
+## the concerns: industry of their names, how many of them, their kinds of plants
+const CORP := [["metal", 3, ["mine", "mine", "steel", "parts"]], ["auto", 3, ["parts", "motor", "auto", "elec"]], ["energy", 3, ["oil", "oil", "refin", "explp"]],
+	["agro", 3, ["farm", "farm", "ranch", "foodp"]], ["pharma", 2, ["pharma", "explp", "furn"]], ["retail", 3, ["dc", "dc", "dc", "dc"]], ["build", 2, ["cement", "cement", "furn"]]]
+const COLS := ["#5cc8f2", "#f1c453", "#e8743b", "#7ed957", "#c77dff", "#ff6b9a", "#3ddbd9", "#ffd166", "#a0c4ff", "#f28482", "#90be6d", "#b5838d", "#ffb703", "#8ecae6",
+	"#e9c46a", "#f4a261", "#2a9d8f", "#bdb2ff", "#caffbf", "#ffc6ff"]
+const MONTHS := [3, 6, 12, 24, 36]
+const TERM_K := {3: 1.08, 6: 1.04, 12: 1.0, 24: .97, 36: .95}   # a longer contract: a little lower rate, a steadier flow
+const PIECE := {"road": 20.0, "rail": 900.0, "sea": 6000.0, "air": 30.0}   # the largest consignment of a shipment by the way's main transport
+const OK_SHARE := .85      # the on-time share of a month below which the contract is penalised
+const PEN := .25           # the penalty: of the rate for every ton not delivered on time
+const MISS_MAX := 3        # bad months before the concern ends the contract
+const OFF_DAYS := [10, 20]  # how long an offer stays on the exchange
+const EARLY := 60.0        # the first days: offers near the headquarters, small enough for the first trucks
+
+
+static func on(sim: Variant) -> bool:
+	return sim != null and not sim.CO.is_empty() and sim.CO.has("ind")
+
+
+static func of(sim: Variant) -> Dictionary:
+	return sim.CO.ind
+
+
+static func pname(p: String) -> String:
+	return PROD[p][0]
+
+
+static func cg_of(p: String) -> String:
+	return PROD[p][1]
+
+
+# ====================================================================== the start
+static func init(sim: Variant) -> void:
+	var CO: Dictionary = sim.CO
+	CO.tier = 7   # the whole world and every kind of transport open from the start
+	CO.board = []
+	var I := {"corp": [], "pl": [], "ln": [], "off": [], "ctr": [], "uid": 1, "d0": sim.day}
+	CO.ind = I
+	var r := Mulberry.new((int(sim.seed_value) * 7717 + 4242) & 0xFFFFFFFF)
+	var PL: Array = sim.PL
+	var lands := {}
+	for p in PL:
+		lands[p.land] = int(lands.get(p.land, 0)) + 1
+	var big_lands: Array = lands.keys().filter(func(l): return int(lands[l]) >= 8)
+	var used := {}   # town → plants in it
+	var place := func(k: String, home: int, near: Variant) -> int:
+		var at: String = KIND[k].at
+		var best := -1
+		var bw := -1.0
+		for p in PL:
+			if sim.in_conf(p.cid):
+				continue
+			var w: float = r.next() * (sqrt(maxf(.05, p.pop)) + .3)
+			if at == "big":
+				w *= 3.0 if p.type in ["cap", "big", "city"] else .25
+			elif at == "small":
+				w *= 2.0 if p.type == "town" else .6
+			elif at == "port":
+				w *= 3.0 if p.port != null else .5
+			w *= 2.5 if p.land == home else .35
+			if near != null:   # near the headquarters (the first contracts)
+				var d: float = JS.hypot(p.x - near.x, p.z - near.z)
+				w = (w + .1) * (8.0 if p.land == near.land and d < 2.4 and d > .2 else .01)
+			w /= 1.0 + float(used.get(p.id, 0)) * 1.5
+			if w > bw:
+				bw = w
+				best = p.id
+		used[best] = int(used.get(best, 0)) + 1
+		return best
+	var add_pl := func(k: String, corp: int, pid: int) -> void:
+		var P: Dictionary = PL[pid]
+		var sz := clampf(.5 + sqrt(maxf(.05, P.pop)) * .45 + r.next() * .3, .5, 1.8)
+		I.pl.append({"id": I.pl.size(), "k": k, "corp": corp, "pid": pid, "sz": snappedf(sz, .01), "e": .9 + r.next() * .1, "good": 0})
+	var ci := 0
+	for C in CORP:
+		for n in int(C[1]):
+			var home: int = big_lands[int(r.next() * big_lands.size())] if r.next() < .8 else lands.keys()[int(r.next() * lands.size())]
+			var nm: String = sim._firm_name(String(C[0]), r)
+			I.corp.append({"id": ci, "n": nm, "ind": C[0], "col": COLS[ci % COLS.size()], "home": home})
+			for k in C[2]:
+				add_pl.call(k, ci, place.call(k, home, null))
+			if r.next() < .5:   # a second plant of one kind, on another land
+				var k2: String = C[2][int(r.next() * C[2].size())]
+				add_pl.call(k2, ci, place.call(k2, lands.keys()[int(r.next() * lands.size())], null))
+			ci += 1
+	# the first contracts: a retail centre in the headquarters' town and three small plants round it
+	var H: Dictionary = PL[CO.hq]
+	var ret: Array = I.corp.filter(func(c): return c.ind == "retail")
+	if not I.pl.any(func(P): return P.k == "dc" and int(P.pid) == int(CO.hq)):
+		add_pl.call("dc", int(ret[0].id), CO.hq)
+	for k in ["foodp", "furn", "pharma"]:
+		var cs: Array = I.corp.filter(func(c): return k in _kinds(String(c.ind)))
+		add_pl.call(k, int(cs[int(r.next() * cs.size())].id), place.call(k, H.land, H))
+	_links(sim, I, r)
+	for i in 6:
+		day(sim)
+
+
+static func _kinds(ind: String) -> Array:
+	for C in CORP:
+		if C[0] == ind:
+			return C[2]
+	return []
+
+
+## the needs of every plant met by suppliers: its own concern's plants first, the nearer the likelier, some
+## from another continent
+static func _links(sim: Variant, I: Dictionary, r: Mulberry) -> void:
+	var PL: Array = sim.PL
+	var makers := {}
+	for P in I.pl:
+		for p in KIND[P.k].out:
+			if not makers.has(p):
+				makers[p] = []
+			makers[p].append(P)
+	for B in I.pl:
+		var Pb: Dictionary = PL[B.pid]
+		for p in KIND[B.k].in:
+			var need: float = float(KIND[B.k].in[p]) * float(B.sz)
+			var ms: Array = makers.get(p, []).filter(func(A): return A.pid != B.pid)
+			if ms.is_empty():
+				continue
+			var n := 1 if need < 60 else (2 if need < 1500 else 3)
+			var got := []
+			for i in n:
+				var tw := 0.0
+				var ws := []
+				for A in ms:
+					var Pa: Dictionary = PL[A.pid]
+					var d: float = JS.hypot(Pa.x - Pb.x, Pa.z - Pb.z)
+					var w: float = (5.0 if A.corp == B.corp else 1.0) / (1.0 + d / 3.0) * (1.0 if Pa.land == Pb.land else .3) * (0.0 if got.has(A) else 1.0)
+					w *= sqrt(float(A.sz))
+					tw += w
+					ws.append(w)
+				if tw <= 0:
+					break
+				var x := r.next() * tw
+				for j in ms.size():
+					x -= ws[j]
+					if x <= 0:
+						got.append(ms[j])
+						break
+			var sh := []
+			var st := 0.0
+			for A in got:
+				var s := .5 + r.next()
+				sh.append(s)
+				st += s
+			for j in got.size():
+				var t: float = maxf(1.0, round(need * sh[j] / st))
+				I.ln.append({"id": I.ln.size(), "a": int(got[j].id), "b": int(B.id), "p": p, "tpm": t, "sh": sh[j] / st, "ot": .8 + r.next() * .2, "ctr": -1, "off": -1})
+
+
+# ====================================================================== what is now
+static func plant(sim: Variant, id: int) -> Dictionary:
+	return of(sim).pl[id]
+
+
+static func corp(sim: Variant, id: int) -> Dictionary:
+	return of(sim).corp[id]
+
+
+static func pl_name(sim: Variant, P: Dictionary) -> String:
+	return "%s · %s" % [KIND[P.k].n, sim.PL[P.pid].name]
+
+
+## the tons a month a link carries now: its plant's need as it works, no more than the supplier makes
+static func tpm(sim: Variant, L: Dictionary) -> float:
+	var I := of(sim)
+	var A: Dictionary = I.pl[L.a]
+	var B: Dictionary = I.pl[L.b]
+	return float(L.tpm) * minf(float(B.e), float(A.e) + .1)
+
+
+static func plants_at(sim: Variant, pid: int) -> Array:
+	return of(sim).pl.filter(func(P): return int(P.pid) == pid)
+
+
+static func links_of(sim: Variant, P: Dictionary) -> Array:
+	return of(sim).ln.filter(func(L): return int(L.a) == int(P.id) or int(L.b) == int(P.id))
+
+
+# ====================================================================== the exchange: offers
+static func off_max(sim: Variant) -> int:
+	return 24 + sim.CO.hubs.size() * 3
+
+
+## the terms of a link as a contract (null: no way to it)
+static func terms(sim: Variant, L: Dictionary) -> Variant:
+	var I := of(sim)
+	var A: Dictionary = I.pl[L.a]
+	var B: Dictionary = I.pl[L.b]
+	var Pa: Dictionary = sim.PL[A.pid]
+	var Pb: Dictionary = sim.PL[B.pid]
+	var t: float = maxf(1.0, round(tpm(sim, L)))
+	var probe: Variant = sim.net_ref(Pa, Pb, minf(t, 20.0))
+	if probe == null:
+		return null
+	var main: String = probe.m
+	if main == "air" and t > 30:   # no bulk freight by air: cement or ore at hundreds of tonnes a month goes by sea or rail, or not at all
+		return null
+	var piece: float = PIECE.get(main, 20.0)
+	if main == "road":   # no more than the company's largest truck takes (a light truck's 5 t at the start)
+		var big := 5.0
+		for v in sim.CO.veh:
+			if String(D.VT[v.t].mode) == "road":
+				big = maxf(big, float(D.VT[v.t].cap))
+		piece = minf(piece, big)
+	var every := clampi(int(floor(piece * 30.0 / t)), 1, 15)   # a shipment fills the vehicle, no more
+	var batch: float = t * every / 30.0
+	var n := maxi(1, int(ceil(batch / piece)))
+	var one: float = batch / n
+	var ref: Variant = sim.net_ref(Pa, Pb, one)
+	if ref == null:
+		return null
+	var cg: Dictionary = sim.cargo_i[cg_of(L.p)]
+	var r := Mulberry.new((int(sim.seed_value) * 13 + int(L.id) * 977 + int(sim.day)) & 0xFFFFFFFF)
+	var months: int = MONTHS[int(r.next() * MONTHS.size())]
+	var pk: float = (sim.price_k(Pa.cid) + sim.price_k(Pb.cid)) / 2
+	var rate: float = ref.c / one * 1.8 * float(cg.k) * pk * (.95 + r.next() * .25) * float(TERM_K[months]) * (1.1 if Pa.land != Pb.land else 1.0)
+	var ln := 0.0
+	for x in ref.legs:
+		ln += x.len
+	return {"ln": int(L.id), "a": int(L.a), "b": int(L.b), "from": int(A.pid), "to": int(B.pid), "p": L.p, "cg": cg.id, "tpm": t, "months": months,
+		"rate": snappedf(rate, .01), "every": every, "n": n, "dl": snappedf(maxf(6.0, ref.t * 3.0 + 5.0), .1), "mode": ref.m, "ref": ref.legs.map(func(x): return x.m),
+		"len": ln, "own": A.corp == B.corp, "corp": int(A.corp)}
+
+
+## the exchange each day: old offers go, new ones come (from the links nobody carries for the player), more of
+## them near the player's hubs; the first days near the headquarters and small enough for the first trucks
+static func _fill(sim: Variant) -> void:
+	var I := of(sim)
+	var CO: Dictionary = sim.CO
+	for O in I.off.duplicate():
+		if float(O.exp) <= sim.day:
+			I.off.erase(O)
+			I.ln[O.ln].off = -1
+	var early := clampf(1.0 - (sim.day - float(I.d0)) / EARLY, 0, 1)
+	var H: Dictionary = sim.PL[CO.hq]
+	var hubs: Array = CO.hubs.map(func(h): return sim.PL[h.pid])
+	if hubs.is_empty():
+		hubs = [H]
+	var tries := 0
+	while I.off.size() < off_max(sim) and tries < 6:
+		tries += 1
+		var tw := 0.0
+		var ws := []
+		var cand := []
+		for L in I.ln:
+			if int(L.ctr) >= 0 or int(L.off) >= 0:
+				continue
+			var Pa: Dictionary = sim.PL[I.pl[L.a].pid]
+			var Pb: Dictionary = sim.PL[I.pl[L.b].pid]
+			if sim.in_conf(Pa.cid) or sim.in_conf(Pb.cid):
+				continue
+			var d := 1e9
+			for q in hubs:
+				for P in [Pa, Pb]:
+					if P.land == q.land:
+						d = minf(d, JS.hypot(P.x - q.x, P.z - q.z))
+			var t: float = tpm(sim, L)
+			var w: float = .25 + 3.0 * exp(-d * d / 8.0)
+			if early > 0:   # the first offers: small and round the headquarters
+				var dh: float = JS.hypot(Pa.x - H.x, Pa.z - H.z) + JS.hypot(Pb.x - H.x, Pb.z - H.z) if Pa.land == H.land and Pb.land == H.land else 1e9
+				w *= 1.0 + early * 40.0 * exp(-dh * dh / 10.0) * (1.0 if t <= 40 else .03)
+			cand.append(L)
+			ws.append(w)
+			tw += w
+		if cand.is_empty():
+			return
+		var x: float = sim.RX.next() * tw
+		var L: Dictionary = cand[0]
+		for j in cand.size():
+			x -= ws[j]
+			if x <= 0:
+				L = cand[j]
+				break
+		var T: Variant = terms(sim, L)
+		if T == null:
+			L.off = -2   # no way: not offered again today
+			continue
+		T.id = int(I.uid)
+		I.uid = int(I.uid) + 1
+		T.exp = sim.day + OFF_DAYS[0] + int(sim.RX.next() * (OFF_DAYS[1] - OFF_DAYS[0]))
+		L.off = int(T.id)
+		I.off.append(T)
+	for L in I.ln:
+		if int(L.off) == -2:
+			L.off = -1
+
+
+static func offer(sim: Variant, oid: int) -> Dictionary:
+	for O in of(sim).off:
+		if int(O.id) == oid:
+			return O
+	return {}
+
+
+## «Укласти контракт»
+static func take(sim: Variant, oid: int) -> Dictionary:
+	var I := of(sim)
+	var O := offer(sim, oid)
+	if O.is_empty():
+		return {}
+	I.off.erase(O)
+	var C: Dictionary = O.duplicate(true)
+	C.id = int(I.uid)
+	I.uid = int(I.uid) + 1
+	C.d0 = sim.day
+	C.until = sim.day + int(C.months) * 30
+	C.next = sim.day + 1
+	C.miss = 0
+	C.m = {"sent": 0.0, "ok": 0.0, "bad": 0.0, "rev": 0.0}   # this month
+	C.tot = {"sent": 0.0, "ok": 0.0, "bad": 0.0, "rev": 0.0, "pen": 0.0}
+	C.hist = []
+	I.ctr.append(C)
+	I.ln[C.ln].ctr = int(C.id)
+	I.ln[C.ln].off = -1
+	var A: Dictionary = I.pl[C.a]
+	var B: Dictionary = I.pl[C.b]
+	sim.co_news("good", "handshake", "%s уклала контракт: %s, %s → %s, %s т/міс на %d міс." % [sim.CO.name, pname(C.p).to_lower(), sim.PL[A.pid].name, sim.PL[B.pid].name, Ui.grp(C.tpm), C.months])
+	return SimActions._toast("good", "Контракт укладено", "%s: %s т/міс, %s → %s · %s/т · перша поставка завтра" % [pname(C.p), Ui.grp(C.tpm), sim.PL[A.pid].name, sim.PL[B.pid].name, SimActions.usd_s(C.rate)])
+
+
+static func ctr(sim: Variant, cid: int) -> Dictionary:
+	for C in of(sim).ctr:
+		if int(C.id) == cid:
+			return C
+	return {}
+
+
+## «Розірвати»: the rest of the contract's value as a fine, rating −0.2
+static func end(sim: Variant, cid: int) -> Dictionary:
+	var C := ctr(sim, cid)
+	if C.is_empty():
+		return {}
+	var left: float = maxf(0.0, (float(C.until) - sim.day) / 30.0)
+	var fine: float = round(float(C.tpm) * float(C.rate) * minf(left, 3.0) * .15)
+	sim.CO.cash -= fine
+	sim.CO.m.claims = float(sim.CO.m.get("claims", 0.0)) + fine
+	sim.CO.rating = JS.clamp_js(sim.CO.rating - .2, 1, 5)
+	_close(sim, C, "розірвано вами")
+	return SimActions._toast("warn", "Контракт розірвано", "Неустойка %s · рейтинг −0.2" % SimActions.usd_s(fine))
+
+
+static func end_fine(C: Dictionary, day: float) -> float:
+	return round(float(C.tpm) * float(C.rate) * minf(maxf(0.0, (float(C.until) - day) / 30.0), 3.0) * .15)
+
+
+static func _close(sim: Variant, C: Dictionary, why: String) -> void:
+	var I := of(sim)
+	I.ctr.erase(C)
+	I.ln[C.ln].ctr = -1
+	var good := why == "строк завершився"
+	sim.co_news("good" if good else "warn", "handshake", "Контракт %s → %s (%s) завершено: %s" % [sim.PL[C.from].name, sim.PL[C.to].name, pname(C.p).to_lower(), why])
+	sim.toasts.append({"tone": "good" if good else "warn", "t": "Контракт завершено", "d": "%s → %s: %s" % [sim.PL[C.from].name, sim.PL[C.to].name, why]})
+	if good and float(C.tot.ok) >= float(C.tot.sent) * .9:   # served well: the concern offers it again, as much as it needs now
+		var T: Variant = terms(sim, I.ln[C.ln])
+		if T != null:
+			T.id = int(I.uid)
+			I.uid = int(I.uid) + 1
+			T.exp = sim.day + 14
+			T.again = 1
+			I.ln[C.ln].off = int(T.id)
+			I.off.push_front(T)
+			sim.toasts.append({"tone": "good", "t": "Пропозиція продовжити", "d": "%s → %s: %s т/міс на %d міс. — на біржі" % [sim.PL[T.from].name, sim.PL[T.to].name, Ui.grp(T.tpm), T.months]})
+
+
+# ====================================================================== the day and the month
+static func day(sim: Variant) -> void:
+	var I := of(sim)
+	for C in I.ctr.duplicate():
+		if sim.day >= float(C.until):
+			_close(sim, C, "строк завершився")
+			continue
+		while sim.day >= float(C.next):   # a shipment: what the supplier made of the contract's tons
+			var A: Dictionary = I.pl[C.a]
+			var batch: float = float(C.tpm) * float(C.every) / 30.0 * clampf(float(A.e) + .1, .3, 1.0)
+			var n: int = maxi(1, int(C.n))
+			var one: float = batch / n
+			one = snappedf(one, .1) if one < 10 else round(one)
+			for i in n:
+				var k := {"id": sim.CO.uid, "from": int(C.from), "to": int(C.to), "cg": C.cg, "tons": maxf(.1, one), "pay": round(maxf(.1, one) * float(C.rate)),
+					"dlDays": float(C.dl), "mode": C.mode, "risk": .3, "minR": 0, "len": float(C.len), "net": 1, "ictr": int(C.id), "p": C.p, "exp": sim.day,
+					"fs": corp(sim, int(A.corp)).n, "ft": pl_name(sim, I.pl[C.b])}
+				sim.CO.uid += 1
+				sim._take(k)
+				C.m.sent += float(k.tons)
+				C.tot.sent += float(k.tons)
+			C.next = float(C.next) + float(C.every)
+	_fill(sim)
+
+
+## a consignment of a contract done: on time or not (delivered late, lost, taken away)
+static func note(sim: Variant, c: Dictionary, ok: bool, pay: float) -> void:
+	var C := ctr(sim, int(c.k.ictr))
+	if C.is_empty():
+		return
+	var t: float = float(c.k.tons)
+	if ok:
+		C.m.ok += t
+		C.tot.ok += t
+	else:
+		C.m.bad += t
+		C.tot.bad += t
+	C.m.rev += pay
+	C.tot.rev += pay
+
+
+static func month(sim: Variant) -> void:
+	var I := of(sim)
+	# the contracts: the month settled
+	var link_ok := {}
+	for C in I.ctr.duplicate():
+		var done: float = float(C.m.ok) + float(C.m.bad)
+		var sh: float = float(C.m.ok) / done if done > 0 else 1.0
+		link_ok[int(C.ln)] = sh
+		var pen := 0.0
+		if done > 0 and sh < OK_SHARE:
+			pen = round(float(C.m.bad) * float(C.rate) * PEN)
+			sim.CO.cash -= pen
+			sim.CO.m.claims = float(sim.CO.m.get("claims", 0.0)) + pen
+			C.tot.pen += pen
+			C.miss = int(C.miss) + 1
+			sim.co_news("bad", "handshake", "Контракт %s → %s: вчасно лише %d%%, штраф %s" % [sim.PL[C.from].name, sim.PL[C.to].name, roundi(sh * 100), SimActions.usd_s(pen)])
+		C.hist.append({"sent": C.m.sent, "ok": C.m.ok, "bad": C.m.bad, "rev": C.m.rev, "pen": pen})
+		if C.hist.size() > 12:
+			C.hist.pop_front()
+		C.m = {"sent": 0.0, "ok": 0.0, "bad": 0.0, "rev": 0.0}
+		if int(C.miss) >= MISS_MAX:
+			sim.CO.rating = JS.clamp_js(sim.CO.rating - .3, 1, 5)
+			_close(sim, C, "три місяці зривів поставок")
+	# the plants: as well as they were supplied
+	var rin := {}
+	var win := {}
+	for L in I.ln:
+		var ot: float = clampf(float(L.ot) + (sim.RX.next() - .5) * .08, .72, 1.0)
+		L.ot = ot
+		var got: float = float(link_ok.get(int(L.id), ot)) if int(L.ctr) >= 0 or link_ok.has(int(L.id)) else ot
+		var w: float = float(L.tpm)
+		rin[int(L.b)] = float(rin.get(int(L.b), 0.0)) + got * w
+		win[int(L.b)] = float(win.get(int(L.b), 0.0)) + w
+	for P in I.pl:
+		var r: float = float(rin[P.id]) / float(win[P.id]) if win.has(P.id) else .9 + sim.RX.next() * .1
+		var e0: float = float(P.e)
+		P.e = snappedf(clampf(e0 * .4 + minf(1.0, r * 1.08) * .6, .25, 1.0), .001)
+		if float(P.e) > .9:
+			P.good = int(P.good) + 1
+			if int(P.good) >= 3:   # supplied well for a season: it grows
+				P.sz = snappedf(minf(2.5, float(P.sz) * 1.03), .01)
+		else:
+			P.good = 0
+			if float(P.e) < .6:
+				P.sz = snappedf(maxf(.4, float(P.sz) * .98), .01)
+		if e0 >= .6 and float(P.e) < .6 and links_of(sim, P).any(func(L): return int(L.ctr) >= 0):
+			sim.co_news("warn", KIND[P.k].ic, "%s скоротив виробництво до %d%%: бракує сировини" % [pl_name(sim, P), roundi(float(P.e) * 100)])
+	# the links grow with their plants
+	for L in I.ln:
+		var B: Dictionary = I.pl[L.b]
+		L.tpm = maxf(1.0, round(float(KIND[B.k].in[L.p]) * float(B.sz) * float(L.sh)))
+
+
+## the test bot (tests, screenshots, balance probes): all vehicles to the headquarters' dispatcher, contracts
+## within the headquarters' area while the fleet keeps up, a light truck when the cash allows
+static func bot(sim: Variant) -> void:
+	var I := of(sim)
+	var CO: Dictionary = sim.CO
+	for v in CO.veh:
+		if NetAuto.hub_of(v) < 0:
+			NetAuto.give(sim, v.id, CO.hq)
+	var area := {CO.hq: true}
+	for p in sim.net_area(CO.hq):
+		area[p] = true
+	var load := 0.0
+	for C in I.ctr:
+		load += C.tpm * (1.0 if C.from == CO.hq or C.to == CO.hq else 2.0)
+	var capm := 0.0
+	for v in CO.veh:
+		capm += D.VT[v.t].cap * 5.0
+	var L: Array = I.off.filter(func(O): return area.has(O.from) and area.has(O.to))
+	L.sort_custom(func(a, b): return a.rate * a.tpm > b.rate * b.tpm)
+	for O in L:
+		var add: float = O.tpm * (1.0 if O.from == CO.hq or O.to == CO.hq else 2.0)
+		if load + add <= capm:
+			take(sim, O.id)
+			load += add
+	if CO.cash > 45000 * 1.5:
+		sim.act_buy("ltruck")
+		sim.act_hire("driver", 1)
+		NetAuto.give(sim, CO.veh.back().id, CO.hq)
