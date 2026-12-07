@@ -58,6 +58,7 @@ const WK_LEAVE := .97
 const MIG := .2           # the share of the idle specialists (or of the shortage) that moves in a month
 ## the player's money: the fares of what the lines carry (InfFlow); the upkeep of the lines, a year, of what they cost
 const UPKEEP := .03
+const PRICE_BACK := .04   # a month: the share of the way back to its usual price a resource's price goes
 ## the share of today in the smoothed numbers (1: the warm-up's last day sets them, InfWorld.init)
 static var sm_a := .1
 ## the days the world works out before the game starts: the stores settle from the generator's full ones
@@ -855,13 +856,21 @@ static func _consume(sim: Variant, I: Dictionary) -> void:
 				ct.store[r] = float(ct.store.get(r, 0.0)) - t
 				got[r] = t / need if need > 0 else 1.0
 				_fl(I, kof(ct, r), r, 0.0, t)
-		# the needs by their groups (the table of deficits): the worst of a group is the group's
+		# the needs by their groups (the table of deficits): half the worst of a group, half their mean — what is
+		# brought shows at once, what is missing still weighs most
 		var grp := {}
+		var gs := {}   # a group → [the sum, the count]
 		for r in got:
 			var g: String = InfData.NEED[r][2]
 			if int(ct.lvl) < int(InfData.NEED[r][1]):
 				continue   # a need this settlement only develops by: not a basic one yet
 			grp[g] = minf(float(grp.get(g, 1.0)), float(got[r]))
+			var a: Array = gs.get(g, [0.0, 0])
+			a[0] += float(got[r])
+			a[1] += 1
+			gs[g] = a
+		for g in grp:
+			grp[g] = float(grp[g]) * .5 + float(gs[g][0]) / int(gs[g][1]) * .5
 		for g in grp:
 			ct.sat[g] = float(ct.sat[g]) * (1.0 - sm_a) + float(grp[g]) * sm_a if ct.sat.has(g) else float(grp[g])
 		ct.got = got
@@ -1071,7 +1080,10 @@ static func _develop(sim: Variant, I: Dictionary) -> void:
 			k = .94
 		elif days > 20:
 			k = .97
-		I.price[r] = clampf(float(I.price[r]) * k, float(InfData.RES[r][3]) * .5, float(InfData.RES[r][3]) * 2.5)
+		var p0: float = float(InfData.RES[r][3])
+		var p: float = float(I.price[r]) * k
+		p += (p0 - p) * PRICE_BACK   # the long contracts and the other markets pull it back to its usual
+		I.price[r] = clampf(p, p0 * .5, p0 * 2.5)
 	_migrate(sim, I)
 	# the settlements: grow when they live well, lose people when the basics fail for long
 	var moved := {}

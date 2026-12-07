@@ -18,6 +18,8 @@ const RESERVE := 2.0       # months of its army's upkeep a bot keeps
 static func start(sim: Variant) -> void:
 	var G := InfGov.of(sim)
 	var c0 := InfGov.me(sim)
+	legacy(sim)
+	InfRoads.relink(sim)
 	for c in G.st:
 		if c == c0:
 			continue
@@ -26,6 +28,80 @@ static func start(sim: Variant) -> void:
 				break
 	_border_roads(sim)
 	InfRoads.relink(sim)
+
+
+## each state's networks at the start, its legacy (all of the lowest class): roads, passenger routes and power
+## lines joining its towns (each to the nearest one already joined), and to its works out of town within LEG_KM of a town the lines they need most
+## (InfRoads.needs): the road, a plant's power line, a water works' main, the passenger route for the workers.
+## The gas and oil pipelines, the lines across the borders and the capacity are left to build. The player's
+## state's are the player's own lines (InfRoads.edges); a bot's are its (I.sown)
+const LEG_KM := 160.0
+const LEG_KINDS := ["road", "power", "water", "pass"]
+
+
+static func legacy(sim: Variant) -> void:
+	var I := InfWorld.of(sim)
+	var c0 := InfGov.me(sim)
+	var by := {}
+	for ct in I.cities:
+		if not by.has(int(ct.cid)):
+			by[int(ct.cid)] = []
+		by[int(ct.cid)].append(ct)
+	for c in by:
+		var cts: Array = by[c]
+		cts.sort_custom(func(x, y): return float(x.pop) > float(y.pop))
+		var joined := [cts[0]]
+		for ct in cts.slice(1):
+			var nb: Dictionary = _nearest(joined, float(ct.x), float(ct.z))
+			if InfWorld.dist_km(float(ct.x), float(ct.z), float(nb.x), float(nb.z)) <= 450.0:
+				for kind in ["road", "pass", "power"]:   # a national grid, the people to work between the towns too
+					_leg(sim, I, int(c) == c0, int(c), InfRoads.city_node(sim, ct), InfRoads.city_node(sim, nb), kind)
+			joined.append(ct)
+	for e in I.ents:
+		if e.get("in", false) or e.k == "oil_rig" or not by.has(int(e.cid)):
+			continue
+		var ct: Dictionary = _nearest(by[int(e.cid)], float(e.x), float(e.z))
+		if InfWorld.dist_km(float(ct.x), float(ct.z), float(e.x), float(e.z)) > LEG_KM:
+			continue
+		for nd in InfRoads.needs(e):
+			if LEG_KINDS.has(nd[0]):
+				_leg(sim, I, int(e.cid) == c0, int(e.cid), InfRoads.ent_node(sim, e), InfRoads.city_node(sim, ct), nd[0])
+	I.rver = int(I.get("rver", 0)) + 1
+
+
+static func _nearest(cts: Array, x: float, z: float) -> Dictionary:
+	var b: Dictionary = cts[0]
+	var bd := INF
+	for ct in cts:
+		var d := InfWorld.dist_km(float(ct.x), float(ct.z), x, z)
+		if d < bd:
+			bd = d
+			b = ct
+	return b
+
+
+## one legacy run: the sides not yet laid, the player's or the state's
+static func _leg(sim: Variant, I: Dictionary, mine: bool, c: int, a: Vector2i, b: Vector2i, kind: String) -> void:
+	var nodes: Array = InfRoads.route(sim, a, b, kind)
+	if nodes.size() < 2 or nodes.size() > MAX_STEPS:
+		return
+	var E := InfRoads.edges(I, kind) if mine else InfRoads.sedges(I, kind)
+	if not mine:
+		if not I.has("sown"):
+			I.sown = {}
+		if not I.sown.has(kind):
+			I.sown[kind] = {}
+	for i in range(1, nodes.size()):
+		if InfRoads.has_edge(I, nodes[i - 1], nodes[i], kind):
+			continue
+		var p := float(InfRoads.step_cost(sim, nodes[i - 1], nodes[i], kind)[1])
+		if p < 0:
+			return   # the sea or the like: the rest not laid
+		var ek := PolProd._ek(nodes[i - 1], nodes[i])
+		E[ek] = p
+		if not mine:
+			I.sown[kind][ek] = c
+		InfFlow.set_cls(I, kind, ek, 0)
 
 
 ## the world's international roads at the start: between the nearest towns of neighbours not at odds; each
@@ -218,6 +294,31 @@ static func _projects(sim: Variant, I: Dictionary, c: int) -> Array:
 						out.append([InfRoads.ent_node(sim, e), InfRoads.city_node(sim, ct), "road"])
 					break
 			if out.size() > 12:
+				break
+	# the pipelines: a works that stands for want of gas or oil to the nearest field (or refinery) of its own
+	var pipes := 0
+	for e in ents + I.ents.filter(func(x): return x.get("in", false) and int(x.cid) == c):
+		var l: String = str(e.get("lim", ""))
+		if not l.begins_with("raw:") or e.st == "ok":
+			continue
+		var r := l.substr(4)
+		var nk := InfSim.net_of(r)
+		if nk != "gas" and nk != "oil":
+			continue
+		var at: Vector2i = InfRoads.ent_node(sim, e) if not e.get("in", false) else InfRoads.city_node(sim, I.cities[int(e.city)])
+		var best: Variant = null
+		var bd := INF
+		for m in ents:
+			if not InfData.FAC[m.k].out.has(r) or int(m.gk.get(nk, -2)) == int(InfSim.kof(e, r)):
+				continue
+			var d := InfWorld.dist_km(float(e.x), float(e.z), float(m.x), float(m.z))
+			if d < bd:
+				bd = d
+				best = m
+		if best != null and bd < 500:
+			out.append([InfRoads.ent_node(sim, best), at, nk])
+			pipes += 1
+			if pipes >= 2:
 				break
 	# 3. the trade: its towns to its trade partners' nearest across the border, by road (a trader by power
 	# line too) — a trader first, the others every third month

@@ -123,6 +123,7 @@ func build(id: String, body: VBoxContainer, slice := false) -> void:
 		"infNews": InfWin.new(self).news(body)
 		"infCtr": InfWin.new(self).contracts(body)
 		"natGov": NatWin.new(self).gov(body)
+		"natRes": NatWin.new(self).res(body)
 		"natDip": NatWin.new(self).dip(body)
 		"natWar": NatWin.new(self).war(body)
 		"natCards": NatWin.new(self).cards(body)

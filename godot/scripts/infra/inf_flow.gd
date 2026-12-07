@@ -81,9 +81,13 @@ static func rate(I: Dictionary, kind: String, r: String) -> float:
 static var _key := ""
 static var _g := {}       # kind → node → [[node, ek, km], …]
 static var _ekn := {}     # ek → [a, b]
-static var _tree := {}    # "kind|node" → [km from it, node → [the node before, ek]]
-static var _path := {}    # "kind|from|to" → [ek, …]
+static var _tree := {}    # kind → node → [km from it, node → [the node before, ek]]
+static var _path := {}    # kind → Vector4i(from, to) → [ek, …]
 static var _mn := {}      # a member → its node
+static var _cid := {}     # a member → its state (the land changes hands with the networks' version: a war's)
+static var _pix := {}     # kind → Vector4i(from, to) → the way's sides' numbers (_eix)
+static var _pda := {}     # kind → Vector4i(from, to) → its sides' ends' km from its start: [a, b, a, b, …]
+static var _ix := {}      # kind → [ek → number, number → ek, number → km]
 static var _segs := {}    # kind → the lines cut at the towns, the enterprises and the forks
 
 
@@ -98,13 +102,19 @@ static func _fresh(sim: Variant, I: Dictionary) -> void:
 	_ekn = {}
 	_tree = {}
 	_path = {}
+	_pix = {}
+	_pda = {}
+	_ix = {}
 	_segs = {}
 	_mn = {}
+	_cid = {}
 	for ct in I.cities:
 		_mn[int(ct.id)] = InfRoads.city_node(sim, ct)
+		_cid[int(ct.id)] = int(ct.cid)
 	for e in I.ents:
 		if not e.get("in", false):
 			_mn[InfSim.EN_ + int(e.id)] = InfRoads.ent_node(sim, e)
+			_cid[InfSim.EN_ + int(e.id)] = int(e.cid)
 
 
 static func node_of(sim: Variant, I: Dictionary, m: int) -> Vector2i:
@@ -152,9 +162,11 @@ static func graph(sim: Variant, I: Dictionary, kind: String) -> Dictionary:
 ## the shortest ways along a kind's lines from a node: [km to each node, node → [the node before, the side]]
 static func tree(sim: Variant, I: Dictionary, kind: String, s: Vector2i) -> Array:
 	var adj := graph(sim, I, kind)
-	var tk := "%s|%s" % [kind, s]
-	if _tree.has(tk):
-		return _tree[tk]
+	if not _tree.has(kind):
+		_tree[kind] = {}
+	var TK: Dictionary = _tree[kind]
+	if TK.has(s):
+		return TK[s]
 	var d := {s: 0.0}
 	var par := {}
 	var hp := [[0.0, s]]
@@ -169,15 +181,61 @@ static func tree(sim: Variant, I: Dictionary, kind: String, s: Vector2i) -> Arra
 				d[x[0]] = nd
 				par[x[0]] = [u, x[1]]
 				InfRoads._push(hp, [nd, x[0]])
-	_tree[tk] = [d, par]
-	return _tree[tk]
+	TK[s] = [d, par]
+	return TK[s]
+
+
+## the sides of a kind's lines numbered: [ek → its number, number → ek, number → km]
+static func _eix(sim: Variant, I: Dictionary, kind: String) -> Array:
+	_fresh(sim, I)
+	if _ix.has(kind):
+		return _ix[kind]
+	var ix := {}
+	var xe := []
+	var km := PackedFloat64Array()
+	for D in [InfRoads.edges(I, kind), InfRoads.sedges(I, kind)]:
+		for ek in D:
+			if ix.has(ek):
+				continue
+			ix[ek] = xe.size()
+			xe.append(String(ek))
+			km.append(ekm(sim, kind, String(ek)))
+	_ix[kind] = [ix, xe, km]
+	return _ix[kind]
+
+
+## the way from s to t as the sides' numbers (_eix)
+static func path_ix(sim: Variant, I: Dictionary, kind: String, s: Vector2i, t: Vector2i) -> PackedInt32Array:
+	var pk := Vector4i(s.x, s.y, t.x, t.y)
+	if not _pix.has(kind):
+		_pix[kind] = {}
+	var PK: Dictionary = _pix[kind]
+	if PK.has(pk):
+		return PK[pk]
+	var ix: Dictionary = _eix(sim, I, kind)[0]
+	var out := PackedInt32Array()
+	var da := PackedFloat64Array()   # each side's ends' km from s along the way
+	var d: Dictionary = tree(sim, I, kind, s)[0]
+	for ek in path(sim, I, kind, s, t):
+		out.append(int(ix[ek]))
+		var ab: Array = ends(String(ek))
+		da.append(float(d.get(ab[0], 0.0)))
+		da.append(float(d.get(ab[1], 0.0)))
+	PK[pk] = out
+	if not _pda.has(kind):
+		_pda[kind] = {}
+	_pda[kind][pk] = da
+	return out
 
 
 ## the sides of the way from s to t (from t back to s)
 static func path(sim: Variant, I: Dictionary, kind: String, s: Vector2i, t: Vector2i) -> Array:
-	var pk := "%s|%s|%s" % [kind, s, t]
-	if _path.has(pk):
-		return _path[pk]
+	var pk := Vector4i(s.x, s.y, t.x, t.y)
+	if not _path.has(kind):
+		_path[kind] = {}
+	var PK: Dictionary = _path[kind]
+	if PK.has(pk):
+		return PK[pk]
 	var par: Dictionary = tree(sim, I, kind, s)[1]
 	var out := []
 	var n: Vector2i = t
@@ -186,7 +244,7 @@ static func path(sim: Variant, I: Dictionary, kind: String, s: Vector2i, t: Vect
 			break
 		out.append(par[n][1])
 		n = par[n][0]
-	_path[pk] = out
+	PK[pk] = out
 	return out
 
 
@@ -234,9 +292,13 @@ static func day(sim: Variant, I: Dictionary) -> void:
 			_add(U, InfSim.net_of(r), int(a[0]), r, int(m), float(a[1]) * q)
 	# the people to work: from the towns of a passenger route (by their people) to the enterprises out of town on it
 	var pop_k := {}
+	var cts_k := {}   # a passenger group → its towns
 	for ct in I.cities:
 		var k := InfSim.kp(I, ct)
 		pop_k[k] = float(pop_k.get(k, 0.0)) + float(ct.pop)
+		if not cts_k.has(k):
+			cts_k[k] = []
+		cts_k[k].append(ct)
 	for e in I.ents:
 		var k := InfSim.kp(I, e)
 		if e.get("in", false) or e.k == "oil_rig" or not I.get("ckeys", {}).has(k) or int(e.g) < 0:
@@ -245,9 +307,8 @@ static func day(sim: Variant, I: Dictionary) -> void:
 		if w <= 0:
 			continue
 		_add(U, "pass", k, "people", mid(e), w)
-		for ct in I.cities:
-			if InfSim.kp(I, ct) == k:
-				_add(S, "pass", k, "people", int(ct.id), w * float(ct.pop) / maxf(1e-6, float(pop_k[k])))
+		for ct in cts_k[k]:
+			_add(S, "pass", k, "people", int(ct.id), w * float(ct.pop) / maxf(1e-6, float(pop_k[k])))
 	# matched: in each group, each resource, the nearest along the lines first («Країна»: a flow a war or a
 	# sanction stops is not matched — its user goes without it, unless another maker's flow may go)
 	var gov: bool = I.has("gov")
@@ -329,32 +390,59 @@ static func day(sim: Variant, I: Dictionary) -> void:
 		if not TR.has(kind):
 			TR[kind] = []
 	for kind in TR:
-		var load := {}
+		# the flows by their way (from node, to node): each way's sides (their numbers, _eix) walked once a day,
+		# the sides' numbers in packed arrays (the speed with the states' networks)
+		var EI := _eix(sim, I, kind)
+		var xe: Array = EI[1]
+		var kmx: PackedFloat64Array = EI[2]
+		var ne: int = xe.size()
+		var WY := {}   # Vector4i → [its sides, sent along it, got through, the fares' rate × got through, its sides' ends' km, the worst load]
+		var wof := []  # a flow → its way
 		for t in TR[kind]:
-			for ek in path(sim, I, kind, t[0], t[1]):
-				load[ek] = float(load.get(ek, 0.0)) + float(t[4])
+			var a_: Vector2i = t[0]
+			var b_: Vector2i = t[1]
+			var wk := Vector4i(a_.x, a_.y, b_.x, b_.y)
+			var wy: Variant = WY.get(wk)
+			if wy == null:
+				wy = [path_ix(sim, I, kind, a_, b_), 0.0, 0.0, 0.0, _pda[kind][wk], 1.0]
+				WY[wk] = wy
+			wy[1] += float(t[4])
+			wof.append(wy)
+		var ld := PackedFloat64Array()
+		ld.resize(ne)
+		var used := PackedInt32Array()   # the sides something went along today
+		for wk in WY:
+			var wy: Array = WY[wk]
+			var x_: float = wy[1]
+			for i in (wy[0] as PackedInt32Array):
+				if ld[i] == 0.0:
+					used.append(i)
+				ld[i] += x_
 		var got := {}   # a user → [what was meant for it, what gets through]
 		for m in BL.get(kind, {}):
 			got[m] = [float(BL[kind][m]), 0.0]
-		var F := {}     # ek → [carried today, its fares today, the biggest flow: km at a, at b, how much]
 		var rv := 0.0
 		var kp_ := []
-		var cp := {}    # ek → its capacity today (looked up once a day)
-		var ow := {}    # ek → its owner
-		for t in TR[kind]:
-			var pth: Array = path(sim, I, kind, t[0], t[1])
+		var cp := PackedFloat64Array()   # a side's capacity today (looked up once a day; 0: not yet)
+		cp.resize(ne)
+		for i in used:
+			cp[i] = cap_of(I, kind, String(xe[i]))
+		for wk in WY:
+			var wy: Array = WY[wk]
 			var worst := 1.0
-			for ek in pth:
-				var c_: float = cp.get(ek, -1.0)
-				if c_ < 0:
-					c_ = cap_of(I, kind, ek)
-					cp[ek] = c_
-				var q_: float = float(load[ek]) / c_
+			for i in (wy[0] as PackedInt32Array):
+				var q_: float = ld[i] / cp[i]
 				if q_ > worst:
 					worst = q_
+			wy[5] = worst
+		var ti := -1
+		var dut := {}   # "a>b" → the duty between them today
+		for t in TR[kind]:
+			ti += 1
+			var wy: Array = wof[ti]
 			var g: Array = got.get(t[2], [0.0, 0.0])
 			g[0] += float(t[4])
-			g[1] += float(t[4]) / worst
+			g[1] += float(t[4]) / float(wy[5])
 			got[t[2]] = g
 			var real: float = float(t[4]) * thr(I, kind, int(t[2]))   # what reached it today
 			var rt := rate(I, kind, String(t[3]))
@@ -365,43 +453,72 @@ static func day(sim: Variant, I: Dictionary) -> void:
 				rv += fare
 			pay[int(t[2])] = float(pay.get(int(t[2]), 0.0)) + fare
 			kp_.append([t[0], t[1], int(t[2]), t[3], real])
-			var d: Dictionary = {}
 			if gov and kind != "pass":   # the trade: what crossed a border, the importer's duty; the grey trade's cut
-				var ca := InfGov.cid_of(I, int(t[6]))
-				var cb := InfGov.cid_of(I, int(t[2]))
+				var ca: int = _cid.get(int(t[6]), -1)
+				var cb: int = _cid.get(int(t[2]), -1)
 				if ca != cb and ca >= 0 and cb >= 0:
 					var val: float = real * float(I.price.get(String(t[3]), 0.0))
 					var tk := "%d>%d" % [ca, cb]
 					tdd[tk] = float(tdd.get(tk, 0.0)) + val
 					var X: Dictionary = I.gov.st.get(cb, {})
 					if not X.is_empty():
-						X.tar_m = float(X.tar_m) + val * InfDip.duty(sim, ca, cb)
+						if not dut.has(tk):
+							dut[tk] = InfDip.duty(sim, ca, cb)
+						X.tar_m = float(X.tar_m) + val * float(dut[tk])
 				if int(t[7]) >= 0:
 					own[int(t[7])] = float(own.get(int(t[7]), 0.0)) + fare * InfDip.GREY
 					if int(t[7]) == me:
 						rv += fare * InfDip.GREY
-			for ek in pth:
-				var f: Array = F.get(ek, [0.0, 0.0, -1.0, -1.0, 0.0])
-				f[0] += real
-				var sh: float = real * rt * ekm(sim, kind, String(ek))
-				f[1] += sh
+			wy[2] += real
+			wy[3] += real * rt
+		# the sides: what went along them, the fares and to whom; the biggest way's direction
+		var f0 := PackedFloat64Array()
+		f0.resize(ne)
+		var f1 := PackedFloat64Array()
+		f1.resize(ne)
+		var f4 := PackedFloat64Array()
+		f4.resize(ne)
+		var fa := PackedFloat64Array()
+		fa.resize(ne)
+		var fb := PackedFloat64Array()
+		fb.resize(ne)
+		var ow := PackedInt32Array()   # a side's owner («Країна»)
+		var osh := PackedFloat64Array()   # … the fares on its lines today, by the state
+		if gov:
+			ow.resize(ne)
+			for i in used:
+				ow[i] = InfGov.edge_owner(I, kind, String(xe[i]))
+			osh.resize(sim.states.size())
+		for wk in WY:
+			var wy: Array = WY[wk]
+			var real: float = wy[2]
+			var rr: float = wy[3]
+			var da: PackedFloat64Array = wy[4]
+			var j := 0
+			for i in (wy[0] as PackedInt32Array):
+				f0[i] += real
+				var sh: float = rr * kmx[i]
+				f1[i] += sh
 				if gov:   # each side's fare to its owner
-					var o: int = ow.get(ek, -2)
-					if o == -2:
-						o = InfGov.edge_owner(I, kind, String(ek))
-						ow[ek] = o
+					var o: int = ow[i]
 					if o >= 0:
-						own[o] = float(own.get(o, 0.0)) + sh
-						if o == me:
-							rv += sh
-				if real > float(f[4]):
-					if d.is_empty():
-						d = tree(sim, I, kind, t[0])[0]
-					var ab: Array = ends(String(ek))
-					f[2] = float(d.get(ab[0], 0.0))
-					f[3] = float(d.get(ab[1], 0.0))
-					f[4] = real
-				F[ek] = f
+						osh[o] += sh
+				if real > f4[i]:
+					fa[i] = da[j]
+					fb[i] = da[j + 1]
+					f4[i] = real
+				j += 2
+		if gov:
+			for o in osh.size():
+				if osh[o] > 0:
+					own[o] = float(own.get(o, 0.0)) + osh[o]
+					if o == me:
+						rv += osh[o]
+		var load := {}
+		var F := {}     # ek → [carried today, its fares today, the biggest flow: km at a, at b, how much]
+		for i in used:
+			load[xe[i]] = ld[i]
+			F[xe[i]] = [f0[i], f1[i], fa[i] if f4[i] > 0 else -1.0, fb[i] if f4[i] > 0 else -1.0, f4[i]]
 		keep[kind] = kp_
 		rev[kind] = rv
 		thr_n[kind] = {}
@@ -421,11 +538,9 @@ static func day(sim: Variant, I: Dictionary) -> void:
 		for ek in eks:
 			var o: Array = was.get(ek, [0.0, 0.0, 0.0, -1.0, -1.0])
 			var f: Array = F.get(ek, [0.0, 0.0, -1.0, -1.0, 0.0])
-			var c_: float = cp.get(ek, -1.0)
-			if c_ < 0:
-				c_ = cap_of(I, kind, ek)
-			var ld: float = float(load.get(ek, 0.0)) / c_
-			nw[ek] = [lerpf(float(o[0]), ld, SM), lerpf(float(o[1]), float(f[0]), SM), lerpf(float(o[2]), float(f[1]), SM), f[2], f[3]]
+			var c_: float = cp[int(EI[0][ek])] if load.has(ek) else cap_of(I, kind, ek)
+			var lq: float = float(load.get(ek, 0.0)) / c_
+			nw[ek] = [lerpf(float(o[0]), lq, SM), lerpf(float(o[1]), float(f[0]), SM), lerpf(float(o[2]), float(f[1]), SM), f[2], f[3]]
 		fx_n[kind] = nw
 	I.thr = thr_n
 	I.fx = fx_n

@@ -18,6 +18,7 @@ var draft_hover: Array = []   # the run the pointer points at
 var draft_ok := true
 
 
+static var mark: Array = []   # «Ресурси країни»: the enterprises marked on the map (their ids)
 var _lines: InfLines         # the networks' lines under the marks (on the GPU: shaders/inf_flow.gdshader)
 var _lk := ""
 var _mk: InfMarks            # the enterprises and the settlements (on the GPU, an atlas)
@@ -155,6 +156,20 @@ func _draw_t() -> void:
 			var pts := _dia(q, ch + 9.0)
 			pts.append(pts[0])
 			draw_polyline(pts, Ui.ACCENT, 2.0, true)
+	# the marked enterprises (those in a town: its diamond): an orange ring
+	if not mark.is_empty():
+		var seen := {}
+		for id in mark:
+			var e: Dictionary = ent(I, int(id))
+			if e.is_empty():
+				continue
+			var p := Vector2(e.x, e.z) if not e.get("in", false) else Vector2(I.cities[int(e.city)].x, I.cities[int(e.city)].z)
+			if seen.has(p):
+				continue
+			seen[p] = true
+			var q: Variant = _proj(p.x, p.y)
+			if q != null:
+				draw_arc(q, h * 1.5 + 5.0, 0.0, TAU, 28, Color(Ui.WARN, .95), 2.5, true)
 	# the targets of the contracts in work: a gold ring
 	for x in InfCtr.taken(I):
 		var pts := []

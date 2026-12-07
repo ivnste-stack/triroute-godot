@@ -111,6 +111,106 @@ func _ctl(t: String, d: String, c: Control) -> Control:
 	return Ui.vbox(4, [W._b(t, 13), dl, Ui.hbox(0, [c])])
 
 
+# ====================================================================== «Ресурси країни»
+static var res_f := "short"   # the balance shown: "short" the deficits, "surplus", "" all
+
+## why the works stand, by the cause (InfSim's lim): the icon and what to do about it
+const WHY := {
+	"pw": ["bolt", "Збудуйте ЛЕП від електростанцій до міст, підвезіть станціям паливо або купіть струм у сусіда."],
+	"wt": ["drop", "Проведіть водогін від водозабору чи очисної станції до міста."],
+	"wk": ["users", "Потрібне пасажирське сполучення з містом, де є фахівці."],
+	"raw": ["box", "Підвезіть сировину своїми лініями або купіть її за кордоном."],
+	"conn": ["pin", "Проведіть до підприємства потрібну мережу від міста."],
+	"mc": ["gear", "Обладнанню потрібні машини: дорога від машинобудівного заводу або імпорт."],
+	"tc": ["antenna", "Проведіть зв'язок від дата-центру."],
+	"hold": ["alert", "Страйк, аварія чи удар: підприємство стоїть, доки не мине причина."],
+	"load": ["warehouse", "Продукцію нема кому продати: з'єднайте завод із покупцями чи з кордоном."]}
+
+
+func res(body: VBoxContainer) -> void:
+	var c0 := _me()
+	var mine: Array = I.ents.filter(func(e): return int(e.cid) == c0)
+	var ok: int = mine.filter(func(e): return e.st == "ok").size()
+	# what does not work and why: the works by the cause, with what their standing costs a day
+	var G := {}
+	var loss := 0.0
+	for e in mine:
+		if e.st == "ok":
+			continue
+		var t := InfSim.why(e)
+		if t == "":
+			continue
+		var l: String = str(e.get("lim", "")).split(":")[0]
+		if l == "" or not WHY.has(l):
+			l = "load"
+		var F: Dictionary = InfData.FAC[e.k]
+		var v := 0.0
+		for r in F.out:
+			v += float(F.out[r]) * float(e.cap) * maxf(0.0, 1.0 - float(e.f)) * float(I.price.get(r, 0.0))
+		loss += v
+		if not G.has(t):
+			G[t] = {"l": l, "n": 0, "v": 0.0, "ids": []}
+		G[t].n += 1
+		G[t].v += v
+		G[t].ids.append(int(e.id))
+	var gl: Array = G.keys()
+	gl.sort_custom(func(a, b): return float(G[a].v) > float(G[b].v))
+	var sh := InfSim.shortages(sim, c0)
+	body.add_child(_stats([
+		_pw()._st("factory", "Працюють на повну", "%s з %s" % [Ui.grp(ok), Ui.grp(mine.size())], "ваших підприємств", "", "good" if ok * 2 >= mine.size() else "warn"),
+		_pw()._st("alert", "Втрати від простоїв", "%s/добу" % _usd(loss), "вартість того, що підприємства не виробили", "", "bad" if loss > 0 else ""),
+		_pw()._st("chart", "ВВП", "%s/добу" % _usd(InfGov.gdp_d(sim, c0)), "вартість усього, що виробляють ваші підприємства"),
+		_pw()._st("down", "Найбільший дефіцит", InfData.rn(sh[0][0]) if sh.size() else "немає", "споживачі отримують %s потрібного" % _pct(float(sh[0][1])) if sh.size() else "міста й заводи забезпечені всім", "", "warn" if sh.size() else "good")]))
+	body.add_child(W._sect("Що не працює і чому"))
+	if not InfLayer.mark.is_empty():
+		body.add_child(Ui.hbox(8, [Ui.label("На мапі позначено %d підприємств." % InfLayer.mark.size(), 12, Ui.FG2),
+			W._btn("Прибрати позначки", "sm", "close", func():
+				InfLayer.mark = []
+				w._do({}))]))
+	var rows := []
+	for t in gl:
+		var x: Dictionary = G[t]
+		var why: Array = WHY[x.l]
+		var lb := Ui.label(String(why[1]), 11, Ui.MUTED)
+		lb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		var nm := Ui.vbox(0, [W._b(t, 13), lb])
+		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var ids: Array = x.ids
+		var tt: String = t
+		rows.append([Ui.hbox(8, [Ui.icon(String(why[0]), 16, Ui.WARN), nm]), Ui.num(Ui.grp(int(x.n)), 13), Ui.num(_usd(float(x.v)), 13, Ui.BAD),
+			W._btn("На мапі", "sm", "pin", func(): w._do({"inf_mark": ids, "why": tt}))])
+	body.add_child(_tb([["Причина", 0, false], ["Підпр.", 46, true], ["Втрати/добу", 84, true], ["", 92, false]], rows,
+		"Усі ваші підприємства працюють на повну."))
+	# the balance of each resource in the state
+	body.add_child(W._sect("Баланс ресурсів · на добу"))
+	var fo := [["short", "Дефіцит"], ["surplus", "Надлишок"], ["", "Усі"]]
+	body.add_child(Ui.hbox(0, [Ui.seg(fo, res_f, func(v):
+		res_f = String(v)
+		w._do({}))]))
+	var bl := []
+	for r in InfData.RES:
+		var f := InfSim.flow(I, c0, r)
+		if float(f[0]) <= 0 and float(f[1]) <= 0:
+			continue
+		var bal: float = float(f[0]) - float(f[1])
+		if (res_f == "short" and bal >= -1e-6) or (res_f == "surplus" and bal <= 1e-6):
+			continue
+		bl.append([r, f, bal, absf(bal) * maxf(.01, float(I.price.get(r, 1.0)))])
+	bl.sort_custom(func(a, b): return float(a[3]) > float(b[3]))
+	var br := []
+	for x in bl:
+		var R: Array = InfData.RES[x[0]]
+		var f: Array = x[1]
+		var bal: float = x[2]
+		br.append([Ui.hbox(8, [Ui.icon(InfData.CLS[int(R[1])][2], 15, Color(InfData.CLS[int(R[1])][3])), Ui.label(R[0], 13, Ui.FG)]),
+			Ui.num(InfData.num(float(f[0])), 13), Ui.num(InfData.num(float(f[1])), 13),
+			Ui.num(InfData.num(float(f[2])), 13, Ui.FG2), Ui.num(InfData.num(float(f[3])), 13, Ui.FG2),
+			Ui.num(("+" if bal >= 0 else "−") + InfData.num(absf(bal)) + " " + String(R[2]), 13, Ui.GOOD if bal >= 0 else Ui.BAD)])
+	body.add_child(_tb([["Ресурс", 0, false], ["Виробл.", 64, true], ["Спожив.", 64, true], ["Експорт", 60, true], ["Імпорт", 60, true], ["Баланс", 96, true]], br,
+		"Немає ресурсів із дефіцитом." if res_f == "short" else ("Немає ресурсів із надлишком." if res_f == "surplus" else "")))
+	body.add_child(Ui.hint("Дефіцит закривають лінії: від своїх шахт, станцій і заводів до міст або через кордон до сусіда, що має надлишок. Надлишок — це експорт: проведіть лінію до сусіда, і його покупці заплатять.", "bulb"))
+
+
 # ====================================================================== «Дипломатія»
 func dip(body: VBoxContainer) -> void:
 	var G := _G()

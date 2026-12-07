@@ -2297,7 +2297,7 @@ func _decision(spec: Dictionary) -> Dictionary:
 
 
 # ---------- windows ----------
-const WIN_HEAD := {"natGov": ["crown", "Уряд"], "natDip": ["handshake", "Дипломатія"], "natWar": ["swords", "Війни"], "natCards": ["mail", "Рішення"], "infCorp": ["org", "Корпорація"], "infLines": ["road", "Лінії"], "infWorld": ["chart", "Економіка світу"], "infEnts": ["factory", "Підприємства"], "infCities": ["home", "Міста"],
+const WIN_HEAD := {"natGov": ["crown", "Уряд"], "natRes": ["scale", "Ресурси країни"], "natDip": ["handshake", "Дипломатія"], "natWar": ["swords", "Війни"], "natCards": ["mail", "Рішення"], "infCorp": ["org", "Корпорація"], "infLines": ["road", "Лінії"], "infWorld": ["chart", "Економіка світу"], "infEnts": ["factory", "Підприємства"], "infCities": ["home", "Міста"],
 	"infStates": ["flag", "Держави"], "infCity": ["home", "Місто"], "infCtr": ["briefcase", "Контракти"], "infNews": ["news", "Новини"], "polState": ["flag", "Держава"], "polWorld": ["org", "Світ"], "polEcon": ["factory", "Економіка"], "polMarket": ["chart", "Світовий ринок"], "polDip": ["handshake", "Дипломатія"], "polAlly": ["shield", "Альянси"], "polArmy": ["fist", "Армія"], "polWar": ["swords", "Війни"], "polTech": ["atom", "Технології"], "polNews": ["news", "Новини світу"], "polProd": ["gear", "Виробництво"], "coHome": ["briefcase", "Компанія"], "coJobs": ["box", "Біржа вантажів"], "coTrips": ["road", "Рейси в дорозі"], "coFleet": ["truck", "Автопарк"],
 	"coNet": ["globe", "Мережа хабів"], "coStaff": ["users", "Персонал і менеджмент"], "coFin": ["coins", "Фінанси"], "news": ["news", "Стрічка новин"],
 	"coCargo": ["check", "Прийняті вантажі"]}
@@ -2508,6 +2508,17 @@ func _on_act(res: Dictionary) -> void:
 			_toggle_window("")
 		map_ui.show_inf("ent" if ent else "city", id)
 		map.camera.look_at_point(Vector2(o.x, o.z + .15), 3.0)
+		return
+	if res.has("inf_mark"):   # «Ресурси країни»: the works that stand for one cause, marked on the map
+		InfLayer.mark = res.inf_mark
+		var I := InfWorld.of(session.sim)
+		var c: int = InfGov.me(session.sim)
+		var cen: Vector2 = I.get("cen", {}).get(c, Vector2.ZERO)
+		if win.visible:
+			_toggle_window("")
+		if cen != Vector2.ZERO:
+			map.camera.look_at_point(cen, 7.0)
+		toasts.push("", "Позначено на мапі: %d" % InfLayer.mark.size(), String(res.get("why", "")))
 		return
 	if res.has("inf_line"):   # «Інфраструктура»: a line from «Лінії»: its card, its network's layer, the map over it
 		var L: Array = res.inf_line

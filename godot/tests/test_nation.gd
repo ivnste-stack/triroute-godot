@@ -156,3 +156,61 @@ func test_nation_cards() -> String:
 	if not G.cards.is_empty():
 		return "an expired card stayed"
 	return ""
+
+
+## each state starts with its legacy networks: its towns joined by roads, passenger routes and a grid, its works
+## near a town joined to it — most of them work from the first month; «Ресурси країни» shows why the rest do not
+func test_nation_legacy_and_resources() -> String:
+	if not ClassDB.class_exists("TRWorldGen"):
+		return "no native module"
+	var sim := _nat(777)
+	var I := InfWorld.of(sim)
+	var c0 := InfGov.me(sim)
+	for kind in ["road", "power", "pass"]:
+		if InfRoads.edges(I, kind).is_empty():
+			return "the player's state starts with no %s lines" % kind
+	var near := 0
+	var linked := 0
+	for e in I.ents:
+		if e.get("in", false) or e.k == "oil_rig":
+			continue
+		var ct: int = InfWorld.near_city(I, float(e.x), float(e.z), int(e.cid))
+		if ct < 0 or InfWorld.dist_km(float(e.x), float(e.z), float(I.cities[ct].x), float(I.cities[ct].z)) > InfAI.LEG_KM * .8:
+			continue
+		near += 1
+		if int(e.g) >= 0:
+			linked += 1
+	if near == 0 or float(linked) / near < .85:
+		return "only %d of %d works near a town are on a network at the start" % [linked, near]
+	_days(sim, 30)
+	var mine: Array = I.ents.filter(func(e): return int(e.cid) == c0)
+	var run: int = mine.filter(func(e): return e.st == "ok" or e.st == "short").size()
+	if float(run) / maxi(1, mine.size()) < .6:
+		return "only %d of the player's %d works run after a month" % [run, mine.size()]
+	var w := Windows.new(sim)
+	var marks := [0]
+	w.acted.connect(func(r): if r.has("inf_mark"): marks[0] += 1)
+	for id in ["natRes", "natGov"]:
+		var body := VBoxContainer.new()
+		w.build(id, body)
+		if body.get_child_count() < 3:
+			body.free()
+			return "%s: only %d parts" % [id, body.get_child_count()]
+		if id == "natRes":
+			var cs := []
+			_buttons(body, cs)
+			for c in cs:
+				if not c.disabled:
+					c.pressed.emit()
+		body.free()
+	if mine.any(func(e): return e.st != "ok") and marks[0] == 0:
+		return "«Ресурси країни» marks nothing on the map"
+	InfLayer.mark = []
+	return ""
+
+
+static func _buttons(n: Node, out: Array) -> void:
+	for c in n.get_children():
+		if c is BaseButton:
+			out.append(c)
+		_buttons(c, out)

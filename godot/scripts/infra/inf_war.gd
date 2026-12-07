@@ -522,3 +522,4 @@ static func sync(sim: Variant) -> void:
 			ch = true
 	if ch:
 		I.ver = int(I.ver) + 1
+		I.rver = int(I.get("rver", 0)) + 1   # the flows' tables (InfFlow: whose each member is) anew
