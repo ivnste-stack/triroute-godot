@@ -50,6 +50,22 @@ func gov(body: VBoxContainer) -> void:
 	var gl := Ui.vbox(6, [Ui.hbox(8, [Ui.icon("target", 16, Ui.ACCENT), W._b("Мета: %s" % InfGov.GOALS[G.goal][0], 14), Ui.label(InfGov.GOALS[G.goal][1], 12, Ui.MUTED)]),
 		Windows._meter(float(gs[0]), Ui.ACCENT), Ui.label(String(gs[1]), 12, Ui.FG2)])
 	body.add_child(Windows._blk(gl))
+	# the scenario's tasks on the way
+	var tl := Ui.vbox(8)
+	for T in InfGov.tasks(sim):
+		var A: Array = InfGov.TASKS[T.id]
+		var ts := InfGov.task_state(sim, T)
+		var done: bool = bool(T.done)
+		var nm := Ui.vbox(2, [W._b(String(A[0]), 13), Ui.label(String(A[1]), 11, Ui.MUTED)])
+		nm.custom_minimum_size.x = 260
+		var mt := Windows._meter(1.0 if done else float(ts[0]), Ui.GOOD if done else Ui.ACCENT)
+		mt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var pr := Ui.label("виконано" if done else String(ts[1]), 12, Ui.GOOD if done else Ui.FG2)
+		pr.custom_minimum_size.x = 150
+		tl.add_child(Ui.hbox(10, [Ui.icon("check" if done else String(A[2]), 16, Ui.GOOD if done else Ui.ACCENT), nm, mt, pr]))
+	tl.add_child(Ui.label("За кожне завдання — %s до казни й довіра людей." % _usd(InfGov.task_pay(sim)), 11, Ui.MUTED))
+	body.add_child(W._sect("Завдання сценарію"))
+	body.add_child(Windows._blk(tl))
 	var bal: float = float(X.rev_m) - float(X.exp_m)
 	body.add_child(_stats([
 		_pw()._st("coins", "Казна", _usd(InfGov.cash(sim, c0)), "борг: %s%% на місяць" % roundi(InfGov.DEBT_I * 100) if InfGov.cash(sim, c0) < 0 else "на мережі, армію й програми", "", "bad" if InfGov.cash(sim, c0) < 0 else ""),
@@ -211,6 +227,71 @@ func res(body: VBoxContainer) -> void:
 	body.add_child(Ui.hint("Дефіцит закривають лінії: від своїх шахт, станцій і заводів до міст або через кордон до сусіда, що має надлишок. Надлишок — це експорт: проведіть лінію до сусіда, і його покупці заплатять.", "bulb"))
 
 
+# ====================================================================== «Будівництво»
+const BWHY := {"queue": ["У черзі", "чекає вільної бригади"], "cash": ["Бракує грошей", "на матеріали"],
+	"mat": ["Бракує матеріалів", "імпорт вимкнено"], "winter": ["Зима", "земляні роботи повільніші"]}
+
+
+func build(body: VBoxContainer) -> void:
+	var c0 := _me()
+	var X := InfGov.S(sim, c0)
+	var mine := InfBuild.of_state(sim, c0)
+	var G := _G()
+	var s := InfSim.season(sim)
+	var winter := s < -.2
+	body.add_child(_stats([
+		_pw()._st("crane", "Будується", "%d" % mine.size(), "одночасно працюють %d бригади" % InfBuild.CREWS),
+		_pw()._st("box", "Матеріали цього місяця", _usd(float(X.get("bld_acc", 0.0))), "минулого: %s" % _usd(float(X.get("bld_m", 0.0)))),
+		_pw()._st("down", "З них імпорт", _usd(float(X.get("bimp_acc", 0.0))), "куплено за кордоном на %d%% дорожче" % roundi((InfBuild.IMP_K - 1.0) * 100.0), "", "warn" if float(X.get("bimp_acc", 0.0)) > 0 else ""),
+		_pw()._st("snow" if winter else "sun", "Сезон", "зима" if winter else ("літо" if s > .2 else "міжсезоння"),
+			"дороги й водогони будуються до %d%% повільніше" % roundi(float(InfBuild.WINTER.road) * 100.0) if winter else "будівництво йде на повну швидкість", "", "warn" if winter else "")]))
+	body.add_child(_ctl("Імпорт матеріалів", "Коли своїх матеріалів на ринках країни бракує — купувати за кордоном дорожче. Інакше будівництво чекає своїх.",
+		Ui.seg([[true, "Купувати"], [false, "Чекати своїх"]], bool(G.get("bimp", true)), func(v):
+			InfBuild.act_imp(sim, bool(v))
+			w._do({}))))
+	body.add_child(W._sect("Черга будівництва"))
+	var rows := []
+	for i in mine.size():
+		var P: Dictionary = mine[i]
+		var id: int = int(P.id)
+		var kind: String = String(P.kind)
+		var nm := Ui.vbox(0, [W._b("%s · %s км" % [InfRoads.KINDS[kind][1], Ui._f(float(P.km), 0)], 13),
+			Ui.label("клас «%s»%s" % [InfFlow.CLS_N[kind][int(P.cls)], ", підвищення" if (P.nw as Array).is_empty() else ""], 11, Ui.MUTED)])
+		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var mt := Windows._meter(float(P.prog), Ui.ACCENT)
+		mt.custom_minimum_size.x = 70
+		var why: String = String(P.get("why", ""))
+		var et := InfBuild.eta(sim, P)
+		var stl: Control
+		if BWHY.has(why):
+			stl = Ui.vbox(0, [Ui.label(String(BWHY[why][0]), 12, Ui.FG2 if why in ["queue", "winter"] else Ui.BAD), Ui.label(String(BWHY[why][1]), 10, Ui.MUTED)])
+		else:
+			stl = Ui.label("іде" if float(P.get("imp_d", 0.0)) <= 0 else "іде, з імпортом", 12, Ui.GOOD)
+		rows.append([Ui.hbox(8, [Ui.icon(String(InfRoads.KINDS[kind][4]), 15, Color(InfRoads.KINDS[kind][3])), nm]),
+			Ui.hbox(6, [mt, Ui.num(_pct(float(P.prog)), 12)]),
+			Ui.num("%d дн." % ceili(et) if et >= 0 and why != "queue" else "—", 13, Ui.FG2), stl,
+			Ui.hbox(4, [W._btn("", "sm", "up", func():
+					InfBuild.act_move(sim, id, -1)
+					w._do({}), i > 0, "Вище в черзі"),
+				W._btn("Скасувати", "sm", "close", func(): w._do(InfBuild.act_cancel(sim, id)), true,
+					"Повернеться %d%% вартості невиконаних робіт; куплені матеріали — ні." % roundi(InfBuild.REFUND * 100.0))])])
+	body.add_child(_tb([["Проєкт", 0, false], ["Готово", 110, false], ["Лишилось", 66, true], ["Стан", 130, false], ["", 140, false]], rows,
+		"Нічого не будується. Прокладіть лінію на мапі (інструмент мереж): спершу вона стане проєктом — бригади покладуть її за кілька тижнів."))
+	# the materials the working sites want
+	var md := InfBuild.mat_day(sim, c0)
+	var mr := []
+	for r in md:
+		var a: Array = md[r]
+		var days: float = float(a[1]) * InfBuild.DOM_SH / maxf(1e-9, float(a[0]))
+		mr.append([Ui.label(InfData.rn(r), 13, Ui.FG), Ui.num("%s %s" % [InfData.num(float(a[0])), InfData.unit(r)], 13),
+			Ui.num("%s %s" % [InfData.num(float(a[1])), InfData.unit(r)], 13, Ui.FG2), Ui.num(_usd(float(a[2])), 13),
+			Ui.label("вистачає" if days >= 1.0 else ("частково, решта — імпорт" if bool(G.get("bimp", true)) else "бракує"), 12, Ui.GOOD if days >= 1.0 else Ui.WARN)])
+	body.add_child(W._sect("Матеріали на добу"))
+	body.add_child(_tb([["Матеріал", 0, false], ["Потрібно", 84, true], ["На ринках", 84, true], ["Ціна", 70, true], ["Свої", 170, false]], mr,
+		"Бригади зараз нічого не потребують."))
+	body.add_child(Ui.hint("Половина ціни лінії — роботи, їх платите одразу; друга половина — матеріали, вони купуються щодня за ціною дня. Свої металургійні й цементні заводи, підключені лініями, роблять будівництво дешевшим і незалежним від сусідів.", "bulb"))
+
+
 # ====================================================================== «Торгівля»
 static var tr_o := -1        # the new deal: the partner
 static var tr_buy := true    # … the player buys
@@ -288,6 +369,7 @@ func trade(body: VBoxContainer) -> void:
 				Ui.num("%s %s" % [InfData.num(float(L[0])), InfFlow.UNIT[kind]], 13), Ui.num(_pct(float(L[1])), 13, Ui.BAD if float(L[1]) > 1.0 else Ui.FG2), stc, btn])
 	body.add_child(_tb([["Пункт", 0, false], ["Пропуск", 84, true], ["Завант.", 64, true], ["Стан", 110, false], ["", 92, false]], prow,
 		"Ваші лінії ніде не перетинають кордон. Проведіть дорогу, ЛЕП чи трубу до сусіда — з'явиться пункт, і сусід вирішить, чи пускати."))
+	_transit(body, c0)
 	# the spot: what crosses beyond the deals
 	var sp: Dictionary = _G().get("sp", {})
 	var srows := []
@@ -308,6 +390,50 @@ func trade(body: VBoxContainer) -> void:
 	body.add_child(W._sect("Спот · за ринковою ціною, на добу"))
 	body.add_child(_tb([["Ресурс", 0, false], ["Держава", 130, false], ["Обсяг", 84, true], ["Вартість", 76, true]], srows,
 		"Через кордон поки нічого не йде поза угодами."))
+
+
+## the transit: the player's fees by network, what its lines take of the flows between others and what it pays
+## for its own going through others' lines
+func _transit(body: VBoxContainer, c0: int) -> void:
+	body.add_child(W._sect("Транзит"))
+	var T := InfTrade.transit_of(sim)
+	var X := InfGov.S(sim, c0)
+	body.add_child(_stats([
+		_pw()._st("up", "Збори з транзиту", "%s/добу" % _usd(float(T[0])), "за минулий місяць: %s" % _usd(float(X.get("trn_m", 0.0))), "", "good" if float(T[0]) > 0 else ""),
+		_pw()._st("down", "Ви платите за транзит", "%s/добу" % _usd(float(T[1])), "за минулий місяць: %s" % _usd(float(X.get("trc_m", 0.0))), "", "warn" if float(T[1]) > 0 else "")]))
+	var fees := Ui.vbox(8)
+	var opts := InfTrade.TF_OPTS.map(func(x): return [x, "%d%%" % roundi(x * 100.0)])
+	for kind in InfTrade.KINDS:
+		var k: String = kind
+		var cur := InfTrade.tf_base(sim, c0, k)
+		var nm := Ui.hbox(8, [Ui.icon(String(InfRoads.KINDS[k][4]), 15, Color(InfRoads.KINDS[k][3])), Ui.label(String(InfRoads.KINDS[k][1]), 13, Ui.FG)])
+		nm.custom_minimum_size.x = 150
+		fees.add_child(Ui.hbox(10, [nm, Ui.seg(opts, cur, func(v): w._do(InfTrade.act_tf(sim, k, float(v))))]))
+	var dl := Ui.label("Збір — частка тарифу на кілометрах ваших ліній з потоків між двома іншими державами. Партнерам за торговельною угодою — половина, союзникам — нічого. Завеликий збір — і потоки підуть в обхід, а сусіди збудують свої лінії.", 11, Ui.MUTED)
+	dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	fees.add_child(dl)
+	body.add_child(Windows._blk(fees))
+	var rows := []
+	var tt: Dictionary = T[2]
+	var ks: Array = tt.keys()
+	ks.sort_custom(func(a, b): return float(tt[a][1]) > float(tt[b][1]))
+	for k in ks.slice(0, 12):
+		var v: PackedStringArray = String(k).split("|")
+		var o := int(v[0])
+		var ab: PackedStringArray = v[1].split(">")
+		var a := int(ab[0])
+		var b := int(ab[1])
+		var r: String = v[2]
+		var mine_l: bool = o == c0
+		var who := Ui.vbox(0, [Ui.hbox(4, [_flag_name(a, 11), Ui.label("→", 11, Ui.MUTED), _flag_name(b, 11)]),
+			Ui.label(("вашими лініями" if mine_l else "лініями держави %s" % InfGov.nm(sim, o)), 11, Ui.MUTED)])
+		who.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		rows.append([who, Ui.label(InfData.rn(r), 12, Ui.FG), Ui.num("%s %s" % [InfData.num(float(tt[k][0])), InfData.unit(r)], 13),
+			Ui.num(("+" if mine_l else "−") + _usd(float(tt[k][1])), 13, Ui.GOOD if mine_l else Ui.BAD)])
+	body.add_child(_tb([["Потік", 0, false], ["Ресурс", 110, false], ["На добу", 76, true], ["Збір", 72, true]], rows,
+		"Транзитом через ваші лінії поки нічого не йде, і ви ні за що не платите сусідам."))
+	if float(T[1]) > 0:
+		body.add_child(Ui.hint("Ви платите за транзит: проведіть свою лінію до партнера в обхід (дорога, ЛЕП чи труба) або укладіть з транзитною державою торговельну угоду — збір зменшиться вдвічі, союз — скасує.", "bulb"))
 
 
 ## the form of a new deal: the partner (a state the player's lines reach), buy or sell, the resource, the

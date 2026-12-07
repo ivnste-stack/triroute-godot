@@ -10,6 +10,11 @@ extends RefCounted
 ##    DUE of the month pays the buyer a penalty. The bots offer deals to the player (the cards) and answer the
 ##    player's at once.
 ##  - The spot: whatever else crosses at the market's price.
+##  - The transit: a flow between two states along a third's lines pays that third a fee on top of the fare, a
+##    share of the fare on its km (its owner's choice: the player's for each network, a bot's by its character;
+##    half to a trade partner, none to an ally); the buyer pays it. The flows go round a dear transit where
+##    another way is (InfFlow.tree: its km count as longer by the fee), and the bots that pay much lay their own
+##    lines to their partners (InfAI).
 ## The state in I.gov: bp (the border points), deals, dk (today's deals by "s>b|r"), sp (the smoothed spot).
 
 const KINDS := ["road", "power", "water", "gas", "oil", "net"]   # the networks that carry goods across
@@ -17,7 +22,10 @@ const DUE := .85           # the share of a month's volume a seller must deliver
 const PEN := .3            # the penalty: of the value short
 const BREAK := .1          # breaking a deal: of the value of the months left
 const MONTHS := [6, 12, 24]
-const PRIO := .3           # the way of a deal's flow counts as this share of its km when the flows are matched
+const TF_OPTS := [0.0, .25, .5, 1.0, 2.0]   # the transit fees the player may set: a share of the fare
+const TF0 := .25           # the player's at the start
+const TF_BOT := {"trade": .15, "client": .25, "ideo": .5, "agr": .7, "iso": 1.0}
+const TF_CAP := .03        # a state's transit fee on a flow: at most this share of the value it carries
 
 
 static func G(sim: Variant) -> Dictionary:
@@ -284,6 +292,97 @@ static func act_break(sim: Variant, id: int) -> Dictionary:
 	return {}
 
 
+# ====================================================================== the transit
+## the fee a state's lines take of a flow from a to b of a kind (a share of the fare on its km)
+static func tf(sim: Variant, o: int, kind: String, a: int, b: int) -> float:
+	var x := tf_base(sim, o, kind)
+	if x <= 0:
+		return 0.0
+	if InfDip.has_tr(sim, o, a, "alliance") or InfDip.has_tr(sim, o, b, "alliance"):
+		return 0.0
+	if InfDip.has_tr(sim, o, a, "trade") or InfDip.has_tr(sim, o, b, "trade"):
+		x *= .5
+	return x
+
+
+## … its own, before the treaties
+static func tf_base(sim: Variant, o: int, kind: String) -> float:
+	if o < 0 or kind == "pass":
+		return 0.0
+	var X := InfGov.S(sim, o)
+	if X.is_empty():
+		return 0.0
+	if o == InfGov.me(sim):
+		return float(X.get("tf", {}).get(kind, TF0))
+	return float(TF_BOT.get(String(X.pers), .5))
+
+
+## the ways from a state's node: each other state's lines count longer by its fee (InfFlow.tree)
+static func route_k(sim: Variant, kind: String, from: int) -> Dictionary:
+	var out := {}
+	if kind == "pass":
+		return out
+	for o in G(sim).st:
+		if o != from:
+			var x := tf_base(sim, o, kind)
+			if x > 0:
+				out[o] = 1.0 + x
+	return out
+
+
+## the player sets its fee for a network
+static func act_tf(sim: Variant, kind: String, x: float) -> Dictionary:
+	var X := InfGov.S(sim, InfGov.me(sim))
+	if not X.has("tf"):
+		X.tf = {}
+	X.tf[kind] = x
+	G(sim).tfv = int(G(sim).get("tfv", 0)) + 1   # the ways anew (InfFlow)
+	InfWorld.of(sim).erase("fl_last")
+	return {"tone": "", "t": "Транзитний збір: %s" % InfRoads.KINDS[kind][1], "d": "%d%% тарифу на ваших лініях з потоків між іншими державами." % roundi(x * 100.0)}
+
+
+## the day's fees: to the owners, from the buyers; the month's sums; the player's transit smoothed for the window
+static func transit_day(sim: Variant, trn: Dictionary, trc: Dictionary, tdt: Dictionary) -> void:
+	var g := G(sim)
+	for o in trn:
+		InfGov.add_cash(sim, int(o), float(trn[o]))
+		var X := InfGov.S(sim, int(o))
+		if not X.is_empty():
+			X.trn_acc = float(X.get("trn_acc", 0.0)) + float(trn[o])
+	for c in trc:
+		InfGov.add_cash(sim, int(c), -float(trc[c]))
+		var X := InfGov.S(sim, int(c))
+		if not X.is_empty():
+			X.trc_acc = float(X.get("trc_acc", 0.0)) + float(trc[c])
+	if not g.has("tt"):
+		g.tt = {}
+	var tt: Dictionary = g.tt
+	for k in tt.keys():
+		var n: Array = tdt.get(k, [0.0, 0.0])
+		tt[k] = [float(tt[k][0]) * .9 + float(n[0]) * .1, float(tt[k][1]) * .9 + float(n[1]) * .1]
+		if float(tt[k][1]) < 1.0 and not tdt.has(k):
+			tt.erase(k)
+	for k in tdt:
+		if not tt.has(k):
+			tt[k] = [float(tdt[k][0]) * .1, float(tdt[k][1]) * .1]
+
+
+## the player's transit a day: [what its lines take, what it pays] and the rows ["owner|a>b|r" → [units, fees]]
+static func transit_of(sim: Variant) -> Array:
+	var c0 := InfGov.me(sim)
+	var got := 0.0
+	var paid := 0.0
+	var tt: Dictionary = G(sim).get("tt", {})
+	for k in tt:
+		var v: PackedStringArray = String(k).split("|")
+		var ab: PackedStringArray = v[1].split(">")
+		if int(v[0]) == c0:
+			got += float(tt[k][1])
+		elif int(ab[1]) == c0:
+			paid += float(tt[k][1])
+	return [got, paid, tt]
+
+
 # ====================================================================== the day and the month
 ## what crossed today (InfFlow: "s>b|r" → units): the deals' share of it, their price's difference between the
 ## treasuries; the rest is the spot, smoothed for the window
@@ -338,6 +437,12 @@ static func month(sim: Variant) -> void:
 			if int(d.s) == c0 or int(d.b) == c0:
 				InfSim.news(sim, "", "Скінчилася угода: %s з державою %s" % [InfData.rn(d.r).to_lower(), InfGov.nm(sim, int(d.b) if int(d.s) == c0 else int(d.s))], c0)
 	_index(sim)
+	for c in G(sim).st:   # the month's transit fees: taken and paid
+		var X: Dictionary = G(sim).st[c]
+		X.trn_m = float(X.get("trn_acc", 0.0))
+		X.trc_m = float(X.get("trc_acc", 0.0))
+		X.trn_acc = 0.0
+		X.trc_acc = 0.0
 	_bots(sim)
 
 

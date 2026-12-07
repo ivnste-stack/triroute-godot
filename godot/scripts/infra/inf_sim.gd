@@ -120,6 +120,17 @@ static func season(sim: Variant) -> float:
 	return sin(TAU * (yday(sim) - 90) / 360.0)
 
 
+## the season's weight on a settlement's need of a resource: the heat by the cold (nature's "heat": .1 at the
+## height of summer … 1.9 at the depth of winter); the lights, the stoves and the fuel for them a little
+const SEA_W := {"heat": 1.0, "power": .08, "fuel": .2, "gas": .3}
+
+
+static func sea_k(I: Dictionary, c: int, r: String) -> float:
+	if not SEA_W.has(r) or not I.has("nat") or not I.nat.has(c):
+		return 1.0
+	return maxf(.1, 1.0 + float(SEA_W[r]) * (float(I.nat[c].heat) - 1.0))
+
+
 ## the units of the utilities and goods a day: power and heat — MW, water — thousand m³
 static func is_flow(r: String) -> bool:
 	return FLOWS.has(r)
@@ -421,7 +432,7 @@ static func _demand(sim: Variant, I: Dictionary) -> Dictionary:
 		var nd: Dictionary = ct.nd
 		for r in FLOWS:
 			if nd.has(r):
-				_udem(I, D, ct, r, float(nd[r]) * (float(I.nat[c].heat) if r == "heat" else 1.0))
+				_udem(I, D, ct, r, float(nd[r]) * sea_k(I, c, r))
 	I.wk_k = {}
 	I.wk_sd = [SUP, DEM]
 	for k in DEM:
@@ -778,9 +789,10 @@ static func _cargo(sim: Variant, I: Dictionary) -> void:
 		for r in nd:
 			if is_flow(r):
 				continue
-			var w: float = float(nd[r]) * C_BUF - float(ct.store.get(r, 0.0))
+			var sk := sea_k(I, int(ct.cid), r)
+			var w: float = float(nd[r]) * sk * C_BUF - float(ct.store.get(r, 0.0))
 			if w > 0:
-				_want(W, tot, kof(ct, r), r, ct.store, w, float(nd[r]), int(ct.id))
+				_want(W, tot, kof(ct, r), r, ct.store, w, float(nd[r]) * sk, int(ct.id))
 	for k in pop:   # the group's own lorries, buses and trains: new vehicles for the worn ones
 		var w: float = InfWorld.FLEET * float(pop[k]) * C_BUF - float(I.fleet[k].get("vehicles", 0.0))
 		if w > 0:
@@ -848,7 +860,7 @@ static func _consume(sim: Variant, I: Dictionary) -> void:
 		var nd: Dictionary = ct.nd
 		var got := {}
 		for r in nd:
-			var need: float = float(nd[r]) * (float(I.nat[c].heat) if r == "heat" else 1.0)
+			var need: float = float(nd[r]) * sea_k(I, int(ct.cid), r)
 			if is_flow(r):
 				got[r] = sup(I, ct, r)
 			else:

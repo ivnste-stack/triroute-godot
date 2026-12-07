@@ -1434,7 +1434,10 @@ func _rl() -> Control:
 
 
 func _r_has(a: Vector2i, b: Vector2i) -> bool:
-	return InfRoads.has_edge(InfWorld.of(sim), a, b, road_kind) if InfWorld.on(sim) else PolProd.has_edge(sim, a, b)
+	if InfWorld.on(sim):
+		var I := InfWorld.of(sim)
+		return InfRoads.has_edge(I, a, b, road_kind) or InfBuild.pending_ab(I, a, b, road_kind)
+	return PolProd.has_edge(sim, a, b)
 
 
 var _rw_key := ""

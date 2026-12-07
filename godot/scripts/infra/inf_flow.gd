@@ -88,6 +88,7 @@ static var _mn := {}      # a member → its node
 static var _cid := {}     # a member → its state (the land changes hands with the networks' version: a war's)
 static var _pix := {}     # kind → Vector4i(from, to) → the way's sides' numbers (_eix)
 static var _pda := {}     # kind → Vector4i(from, to) → its sides' ends' km from its start: [a, b, a, b, …]
+static var _pow := {}     # kind → Vector4i(from, to) → its sides' owners → their km on it («Країна»: the transit)
 static var _ix := {}      # kind → [ek → number, number → ek, number → km]
 static var _segs := {}    # kind → the lines cut at the towns, the enterprises and the forks
 
@@ -95,7 +96,7 @@ static var _segs := {}    # kind → the lines cut at the towns, the enterprises
 static func _fresh(sim: Variant, I: Dictionary) -> void:
 	if not I.has("tok"):
 		I.tok = randi()
-	var key := "%d|%d|%d|%d" % [int(I.tok), int(sim.seed_value), int(I.get("rver", 0)), I.ents.size()]
+	var key := "%d|%d|%d|%d|%d" % [int(I.tok), int(sim.seed_value), int(I.get("rver", 0)), I.ents.size(), int(I.get("gov", {}).get("tfv", 0))]
 	if key == _key:
 		return
 	_key = key
@@ -148,14 +149,16 @@ static func graph(sim: Variant, I: Dictionary, kind: String) -> Dictionary:
 	if _g.has(kind):
 		return _g[kind]
 	var adj := {}
+	var gov: bool = I.has("gov")
 	for D in [InfRoads.edges(I, kind), InfRoads.sedges(I, kind)]:
 		for ek in D:
 			var ab: Array = ends(String(ek))
 			var km := float(InfRoads.step_cost(sim, ab[0], ab[1], kind)[0])
+			var o: int = InfGov.edge_owner(I, kind, String(ek)) if gov else -1
 			for i in 2:
 				if not adj.has(ab[i]):
 					adj[ab[i]] = []
-				adj[ab[i]].append([ab[1 - i], String(ek), km])
+				adj[ab[i]].append([ab[1 - i], String(ek), km, o])
 	_g[kind] = adj
 	return adj
 
@@ -168,20 +171,25 @@ static func tree(sim: Variant, I: Dictionary, kind: String, s: Vector2i) -> Arra
 	var TK: Dictionary = _tree[kind]
 	if TK.has(s):
 		return TK[s]
+	# «Країна»: the ways go round the lines of a state that takes a transit fee (InfTrade) as if they were longer by
+	# it — the km stay the km
+	var fk: Dictionary = InfTrade.route_k(sim, kind, InfGov.node_state(sim, s)) if I.has("gov") else {}
 	var d := {s: 0.0}
+	var cst := {s: 0.0}
 	var par := {}
 	var hp := [[0.0, s]]
 	while hp.size():
 		var top: Array = InfRoads._pop(hp)
 		var u: Vector2i = top[1]
-		if float(top[0]) > float(d[u]):
+		if float(top[0]) > float(cst[u]):
 			continue
 		for x in adj.get(u, []):
-			var nd: float = float(d[u]) + float(x[2])
-			if nd < float(d.get(x[0], INF)):
-				d[x[0]] = nd
+			var nc: float = float(cst[u]) + float(x[2]) * float(fk.get(x[3], 1.0))
+			if nc < float(cst.get(x[0], INF)):
+				cst[x[0]] = nc
+				d[x[0]] = float(d[u]) + float(x[2])
 				par[x[0]] = [u, x[1]]
-				InfRoads._push(hp, [nd, x[0]])
+				InfRoads._push(hp, [nc, x[0]])
 	TK[s] = [d, par]
 	return TK[s]
 
@@ -217,12 +225,21 @@ static func path_ix(sim: Variant, I: Dictionary, kind: String, s: Vector2i, t: V
 	var out := PackedInt32Array()
 	var da := PackedFloat64Array()   # each side's ends' km from s along the way
 	var d: Dictionary = tree(sim, I, kind, s)[0]
+	var ok := {}   # the owners → their km on the way
+	var kx: PackedFloat64Array = _eix(sim, I, kind)[2]
+	var gov: bool = I.has("gov")
 	for ek in path(sim, I, kind, s, t):
 		out.append(int(ix[ek]))
 		var ab: Array = ends(String(ek))
 		da.append(float(d.get(ab[0], 0.0)))
 		da.append(float(d.get(ab[1], 0.0)))
+		if gov:
+			var o := InfGov.edge_owner(I, kind, String(ek))
+			ok[o] = float(ok.get(o, 0.0)) + kx[int(ix[ek])]
 	PK[pk] = out
+	if not _pow.has(kind):
+		_pow[kind] = {}
+	_pow[kind][pk] = ok
 	if not _pda.has(kind):
 		_pda[kind] = {}
 	_pda[kind][pk] = da
@@ -404,6 +421,10 @@ static func day(sim: Variant, I: Dictionary) -> void:
 	var own := {}   # «Країна»: a state → the fares on its lines today
 	var tdd := {}   # «Країна»: "a>b" → the value that crossed from state a to state b today
 	var tdr := {}   # «Країна»: "a>b|resource" → the units that crossed today (InfTrade: the deals, the spot)
+	var trn := {}   # «Країна»: a state → the transit fees its lines took today
+	var trc := {}   # … a state → the transit fees it paid (the buyer's)
+	var tdt := {}   # … "owner|a>b|resource" → [units, fees]: the player's transit, for «Торгівля»
+	var tfc := {}   # … the fees looked up today
 	var me := int(I.gov.me) if gov else -1
 	for kind in BL:
 		if not TR.has(kind):
@@ -423,7 +444,7 @@ static func day(sim: Variant, I: Dictionary) -> void:
 			var wk := Vector4i(a_.x, a_.y, b_.x, b_.y)
 			var wy: Variant = WY.get(wk)
 			if wy == null:
-				wy = [path_ix(sim, I, kind, a_, b_), 0.0, 0.0, 0.0, _pda[kind][wk], 1.0]
+				wy = [path_ix(sim, I, kind, a_, b_), 0.0, 0.0, 0.0, _pda[kind][wk], 1.0, _pow.get(kind, {}).get(wk, {})]
 				WY[wk] = wy
 			wy[1] += float(t[4])
 			wof.append(wy)
@@ -486,6 +507,24 @@ static func day(sim: Variant, I: Dictionary) -> void:
 						if not dut.has(tk):
 							dut[tk] = InfDip.duty(sim, ca, cb)
 						X.tar_m = float(X.tar_m) + val * float(dut[tk])
+					var wo: Dictionary = wy[6]
+					if wo.size() > 1 or (wo.size() == 1 and not wo.has(ca) and not wo.has(cb)):   # a third state's lines on the way: its transit fee, the buyer's
+						for o in wo:
+							if o < 0 or o == ca or o == cb:
+								continue
+							var fk_ := "%d|%s|%d|%d" % [o, kind, ca, cb]
+							if not tfc.has(fk_):
+								tfc[fk_] = InfTrade.tf(sim, o, kind, ca, cb)
+							var fee: float = minf(real * rt * float(wo[o]) * float(tfc[fk_]), val * InfTrade.TF_CAP)
+							if fee > 0:
+								trn[o] = float(trn.get(o, 0.0)) + fee
+								trc[cb] = float(trc.get(cb, 0.0)) + fee
+								if o == me or ca == me or cb == me:
+									var xk := "%d|%d>%d|%s" % [o, ca, cb, t[3]]
+									var xa: Array = tdt.get(xk, [0.0, 0.0])
+									xa[0] += real
+									xa[1] += fee
+									tdt[xk] = xa
 				if int(t[7]) >= 0:
 					own[int(t[7])] = float(own.get(int(t[7]), 0.0)) + fare * InfDip.GREY
 					if int(t[7]) == me:
@@ -591,7 +630,8 @@ static func day(sim: Variant, I: Dictionary) -> void:
 				I.gov.st[c].fare_m = float(I.gov.st[c].fare_m) + float(own[c])
 		InfDip.trade_day(sim, I, tdd)
 		InfTrade.day(sim, tdr)
-		I.fl_last = {"key": _key, "r": r_all, "own": own, "tdd": tdd, "tdr": tdr}
+		InfTrade.transit_day(sim, trn, trc, tdt)
+		I.fl_last = {"key": _key, "r": r_all, "own": own, "tdd": tdd, "tdr": tdr, "trn": trn, "trc": trc, "tdt": tdt}
 	I.fin.rev_d = float(I.fin.rev_d) * .9 + r_all * .1
 	I.fin.upk_d = upk
 	I.fin.tot_rev = float(I.fin.tot_rev) + r_all
@@ -615,6 +655,7 @@ static func _replay(sim: Variant, I: Dictionary) -> void:
 			I.gov.st[c].fare_m = float(I.gov.st[c].fare_m) + float(L.own[c])
 	InfDip.trade_day(sim, I, L.tdd)
 	InfTrade.day(sim, L.get("tdr", {}))
+	InfTrade.transit_day(sim, L.get("trn", {}), L.get("trc", {}), L.get("tdt", {}))
 	I.fin.rev_d = float(I.fin.rev_d) * .9 + float(L.r) * .1
 	I.fin.upk_d = upk
 	I.fin.tot_rev = float(I.fin.tot_rev) + float(L.r)

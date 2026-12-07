@@ -125,6 +125,7 @@ func build(id: String, body: VBoxContainer, slice := false) -> void:
 		"natGov": NatWin.new(self).gov(body)
 		"natRes": NatWin.new(self).res(body)
 		"natTrade": NatWin.new(self).trade(body)
+		"natBuild": NatWin.new(self).build(body)
 		"natDip": NatWin.new(self).dip(body)
 		"natWar": NatWin.new(self).war(body)
 		"natCards": NatWin.new(self).cards(body)

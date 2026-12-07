@@ -278,3 +278,122 @@ func test_nation_trade_points_and_deals() -> String:
 	w.build("natTrade", again)
 	again.free()
 	return ""
+
+
+## the transit: a flow between two states along a third's lines pays that third its fee (the buyer pays: the
+## money only moves); the player's fee set to nothing takes nothing; a dear transit sends the ways round
+func test_nation_transit() -> String:
+	if not ClassDB.class_exists("TRWorldGen"):
+		return "no native module"
+	var sim := _nat(777)
+	var I := InfWorld.of(sim)
+	_days(sim, 8)
+	var L: Dictionary = I.get("fl_last", {})
+	var got := 0.0
+	var paid := 0.0
+	for o in L.get("trn", {}):
+		got += float(L.trn[o])
+	for c in L.get("trc", {}):
+		paid += float(L.trc[c])
+	if got <= 0:
+		return "no state took a transit fee"
+	if absf(got - paid) > got * 1e-6:
+		return "the transit fees taken (%.0f) and paid (%.0f) differ" % [got, paid]
+	# the player's fees to nothing: its lines take nothing of the transit
+	var c0 := InfGov.me(sim)
+	for kind in InfTrade.KINDS:
+		InfTrade.act_tf(sim, kind, 0.0)
+	_days(sim, 3)
+	if float(I.fl_last.get("trn", {}).get(c0, 0.0)) > 0:
+		return "the player's lines take a fee set to nothing"
+	# a state's fee: the ways from its neighbours count its lines longer
+	var o := -1
+	for c in InfGov.of(sim).st:
+		if c != c0 and InfTrade.tf_base(sim, c, "road") > 0:
+			o = c
+			break
+	if InfTrade.route_k(sim, "road", -1).get(o, 1.0) <= 1.0:
+		return "a state's fee does not weigh on the ways"
+	return ""
+
+
+## a line laid is a project: built in days of materials, the work paid at once; undone in full; the window; the
+## scenario's tasks; the season's weight on the heat
+func test_nation_build() -> String:
+	if not ClassDB.class_exists("TRWorldGen"):
+		return "no native module"
+	var sim := _nat(777)
+	var I := InfWorld.of(sim)
+	var c0 := InfGov.me(sim)
+	_days(sim, 3)
+	var cts: Array = I.cities.filter(func(ct): return int(ct.cid) == c0)
+	var nodes := []
+	for i in range(1, cts.size()):
+		var ns: Array = InfRoads.route(sim, InfRoads.city_node(sim, cts[0]), InfRoads.city_node(sim, cts[i]), "gas")
+		if ns.size() >= 4 and int(InfRoads.check(sim, ns, "gas")[0]) >= 3 and InfRoads.check(sim, ns, "gas")[3] == "":
+			nodes = ns
+			break
+	if nodes.is_empty():
+		return "no gas main to lay between the player's towns"
+	var ck := InfRoads.check(sim, nodes, "gas")
+	var cash0 := float(sim.CO.cash)
+	var r := InfRoads.act_run(sim, nodes, "gas")
+	if r.tone != "good":
+		return "the run was not ordered: %s" % r
+	var E := InfRoads.edges(I, "gas")
+	for ek in r.new:
+		if E.has(ek):
+			return "a side ordered is there at once"
+	if absf(cash0 - float(sim.CO.cash) - float(ck[2]) * (1.0 - InfBuild.MAT_SH)) > 1.0:
+		return "the work paid (%.0f) is not half the price (%.0f)" % [cash0 - float(sim.CO.cash), float(ck[2])]
+	if InfBuild.of_state(sim, c0).size() != 1:
+		return "no project in the queue"
+	if InfRoads.check(sim, nodes, "gas")[3] != "Тут вона вже будується":
+		return "the sides being built may be ordered again"
+	InfRoads.act_undo(sim, "gas", r.new, r.up)
+	if InfBuild.of_state(sim, c0).size() != 0 or absf(float(sim.CO.cash) - cash0) > 1.0:
+		return "the undo left the project or the money"
+	r = InfRoads.act_run(sim, nodes, "gas")
+	var P: Dictionary = InfBuild.of_state(sim, c0)[0]
+	# no materials and no import: the site stands
+	var G := InfGov.of(sim)
+	G.bimp = false
+	for k in I.m:
+		if InfGov.cid_of(I, int(k) % InfSim.KM_) == c0:
+			I.m[k]["steel"] = 0.0
+			I.m[k]["cement"] = 0.0
+	InfBuild.day(sim)
+	if float(P.prog) > 0 or String(P.why) != "mat":
+		return "the site went on with no steel (%.3f, %s)" % [float(P.prog), P.why]
+	G.bimp = true
+	var days := int(P.days)
+	var w := Windows.new(sim)
+	var body := VBoxContainer.new()
+	w.build("natBuild", body)
+	var parts := body.get_child_count()
+	body.free()
+	if parts < 4:
+		return "«Будівництво»: only %d parts" % parts
+	for d in days * 3 + 30:
+		sim.co_day_begin()
+		if d % 30 == 29:
+			InfSim.month(sim)
+		if not InfBuild.find(sim, int(P.id)).is_empty() and d < days / 2 and float(P.prog) >= 1.0:
+			return "built in under half its days"
+		if InfBuild.find(sim, int(P.id)).is_empty():
+			break
+	if not InfBuild.find(sim, int(P.id)).is_empty():
+		return "not built in %d days (%.0f%%, %s)" % [days * 3 + 30, float(P.prog) * 100.0, P.why]
+	for ek in r.new:
+		if not E.has(ek):
+			return "a side built is not laid"
+	if float(P.got.get("steel", 0.0)) < float(P.need.steel) * .99:
+		return "built of %.0f of %.0f t of steel" % [float(P.got.get("steel", 0.0)), float(P.need.steel)]
+	if float(P.mat_v) <= 0:
+		return "the materials cost nothing"
+	var T: Dictionary = InfGov.tasks(sim).filter(func(t): return t.id == "build")[0]
+	if float(InfGov.task_state(sim, T)[0]) <= 0:
+		return "the build task does not count the line"
+	if absf(InfSim.sea_k(I, c0, "heat") - float(I.nat[c0].heat)) > 1e-9 or InfSim.sea_k(I, c0, "steel") != 1.0:
+		return "the season's weight is wrong"
+	return ""

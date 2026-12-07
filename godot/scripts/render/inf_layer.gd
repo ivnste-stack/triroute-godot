@@ -127,6 +127,7 @@ func _draw_t() -> void:
 	var I := InfWorld.of(session.sim)
 	var h := EH
 	_draft()
+	_sites(I)
 	# the selection: a ring; a settlement picked while too small to be seen from here, drawn here
 	if sel != null and sel.kind == "ent":
 		var e: Dictionary = ent(I, int(sel.id))
@@ -412,6 +413,35 @@ func _net_lines(I: Dictionary) -> void:
 		_lines.build(_sides(I), FD, func(n): return PolProd.rnode_xz(sim, n), InfRoads.hubs(sim, I))
 	_lines.visible = _lines._mm.instance_count > 0
 	_lines.set_camera(camera, size, _lw())
+
+
+## «Країна»: the lines being built (InfBuild) of the layer's network: dashed, the player's with how far along
+func _sites(I: Dictionary) -> void:
+	if not I.has("gov") or I.gov.get("bq", []).is_empty():
+		return
+	var K := MapVis.inf_net
+	var c0 := int(I.gov.me)
+	var rw := _lw()
+	var fnt := TownLayer.F_INTER_SB
+	for P in I.gov.bq:
+		if String(P.kind) != K:
+			continue
+		var mine := int(P.c) == c0
+		var col := Color(String(InfRoads.KINDS[K][3]))
+		col.a = .9 if mine else .5
+		var mid: Variant = null
+		var eks: Array = P.price.keys()
+		for i in eks.size():
+			var ab: Array = InfFlow.ends(String(eks[i]))
+			var qa: Variant = _proj_n(ab[0])
+			var qb: Variant = _proj_n(ab[1])
+			if qa == null or qb == null:
+				continue
+			draw_dashed_line(qa, qb, col, rw * (.7 if mine else .5), rw * 1.6, true, true)
+			if i == eks.size() / 2:
+				mid = (qa + qb) * .5
+		if mine and mid != null and camera.dist <= 40:
+			_label(self, mid, "%d%%" % roundi(float(P.prog) * 100.0), 11, fnt)
 
 
 ## the road being laid

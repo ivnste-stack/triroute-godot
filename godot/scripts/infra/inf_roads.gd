@@ -310,6 +310,7 @@ static func check(sim: Variant, nodes: Array, kind: String = "road", cls: int = 
 	var km := 0.0
 	var cost := 0.0
 	var E := edges(I, kind)
+	var pend := 0
 	for i in range(1, nodes.size()):
 		if not is_step(sim, nodes[i - 1], nodes[i]):
 			return [0, 0.0, 0.0, "Лінія йде лише по сторонах трикутників сітки"]
@@ -317,6 +318,9 @@ static func check(sim: Variant, nodes: Array, kind: String = "road", cls: int = 
 		if float(sc[1]) < 0:
 			return [0, 0.0, 0.0, "Морем ідуть лише нафто- й газопроводи (по дну)"]
 		var ek := PolProd._ek(nodes[i - 1], nodes[i])
+		if InfBuild.pending(I, kind, ek):
+			pend += 1
+			continue
 		if not has_edge(I, nodes[i - 1], nodes[i], kind):
 			n += 1
 			km += float(sc[0])
@@ -326,11 +330,14 @@ static func check(sim: Variant, nodes: Array, kind: String = "road", cls: int = 
 			km += float(sc[0])
 			cost += maxf(0.0, float(sc[1]) * float(InfFlow.CLS_K[cls]) - float(E[ek]))
 	if n == 0:
-		return [0, 0.0, 0.0, "Тут вона вже є"]
-	if I.has("gov"):   # «Країна»: on its own land, or a partner's that lets it
+		return [0, 0.0, 0.0, "Тут вона вже будується" if pend > 0 else "Тут вона вже є"]
+	if I.has("gov"):   # «Країна»: on its own land, or a partner's that lets it; the work paid now (InfBuild)
 		var be := InfGov.build_err(sim, InfGov.me(sim), nodes, kind)
 		if be != "":
 			return [n, km, cost, be]
+		if float(sim.CO.cash) < cost * (1.0 - InfBuild.MAT_SH):
+			return [n, km, cost, "Бракує грошей на роботи: потрібно %s" % Ui.usd(cost * (1.0 - InfBuild.MAT_SH))]
+		return [n, km, cost, ""]
 	if float(sim.CO.cash) < cost:
 		return [n, km, cost, "Бракує грошей: потрібно %s" % Ui.usd(cost)]
 	return [n, km, cost, ""]
@@ -343,6 +350,15 @@ static func act_run(sim: Variant, nodes: Array, kind: String = "road", cls: int 
 	if ck[3] != "":
 		return {"tone": "warn", "t": "Не прокладено", "d": ck[3]}
 	var I := of(sim)
+	if I.has("gov"):   # «Країна»: a project of the state's (InfBuild): built in days, of materials
+		var o := InfBuild.order(sim, InfGov.me(sim), nodes, kind, cls)
+		if o.is_empty():
+			return {"tone": "warn", "t": "Не прокладено", "d": "Тут вона вже є"}
+		if o.merged:   # one more click of the same run: no new toast
+			return {"tone": "", "t": "", "d": "", "cost": float(o.work), "new": o.new, "up": o.up}
+		return {"tone": "good", "t": "Будівництво почато", "d": "%s, %s км: близько %d днів. Роботи — %s зараз, матеріали (%s) — поступово, за ціною дня." % [
+			KINDS[kind][1], Ui._f(float(o.km), 0), roundi(InfBuild.days_of(kind, float(InfBuild.find(sim, int(o.id)).get("km", o.km)), cls)),
+			Ui.usd(float(o.work)), InfBuild.mat_names(kind)], "cost": float(o.work), "new": o.new, "up": o.up}
 	var E := edges(I, kind)
 	var nw := []
 	var up := []
@@ -370,6 +386,12 @@ static func act_run(sim: Variant, nodes: Array, kind: String = "road", cls: int 
 ## a run undone: its new sides taken up and the raised ones lowered back, the money for them all returned
 static func act_undo(sim: Variant, kind: String, nw: Array, up: Array) -> void:
 	var I := of(sim)
+	if I.has("gov"):
+		var eks := nw.duplicate()
+		for u in up:
+			eks.append(u[0])
+		InfBuild.unorder(sim, kind, eks)
+		return
 	var E := edges(I, kind)
 	var back := 0.0
 	for ek in nw:
@@ -393,6 +415,13 @@ static func act_raise(sim: Variant, kind: String, eks: Array, cls: int) -> Dicti
 	var cost := raise_cost(sim, kind, eks, cls)
 	if cost <= 0:
 		return {"tone": "warn", "t": "Нічого підвищувати", "d": "Лінія вже такого класу"}
+	if I.has("gov"):
+		if float(sim.CO.cash) < cost * (1.0 - InfBuild.MAT_SH):
+			return {"tone": "warn", "t": "Бракує грошей", "d": "На роботи потрібно %s" % Ui.usd(cost * (1.0 - InfBuild.MAT_SH))}
+		var o := InfBuild.order_eks(sim, InfGov.me(sim), eks, kind, cls)
+		if o.is_empty():
+			return {"tone": "warn", "t": "Нічого підвищувати", "d": "Лінію вже підвищують"}
+		return {"tone": "good", "t": "Підвищення почато", "d": "%s → «%s»: близько %d днів (вікно «Будівництво»)." % [KINDS[kind][1], InfFlow.CLS_N[kind][cls], roundi(InfBuild.days_of(kind, float(o.km), cls, true))], "cost": float(o.work)}
 	if float(sim.CO.cash) < cost:
 		return {"tone": "warn", "t": "Бракує грошей", "d": "Потрібно %s" % Ui.usd(cost)}
 	for ek in eks:

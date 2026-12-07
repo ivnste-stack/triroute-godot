@@ -158,7 +158,9 @@ static func month(sim: Variant) -> void:
 		if c == c0:
 			continue
 		_govern(sim, c)
-		if _build(sim, c, false):
+		for i in 2:   # up to two projects a month (InfBuild: its crews lay them in days)
+			if not _build(sim, c, false):
+				break
 			any = true
 	if any:
 		InfRoads.relink(sim)
@@ -193,6 +195,8 @@ static func _build(sim: Variant, c: int, start: bool) -> bool:
 	var budget: float = InfGov.cash(sim, c) - (0.0 if start else InfGov.army_cost(sim, c) * RESERVE)
 	if budget <= 1e6:
 		return false
+	if not start and InfBuild.of_state(sim, c).size() >= 6:   # its crews are busy enough
+		return false
 	if not start and _raise(sim, c, budget):
 		return true
 	for p in _projects(sim, I, c):
@@ -204,8 +208,11 @@ static func _build(sim: Variant, c: int, start: bool) -> bool:
 		var cost := cost_of(sim, nodes, p[2], 0)
 		if cost <= 0 or cost > budget:
 			continue   # nothing new to lay (built already), or too dear
-		lay(sim, c, nodes, p[2], 0)
-		X.built = int(X.get("built", 0)) + 1
+		if start:
+			lay(sim, c, nodes, p[2], 0)
+			X.built = int(X.get("built", 0)) + 1
+		elif InfBuild.order(sim, c, nodes, p[2], 0).is_empty():   # a project: built in days, of materials (InfBuild)
+			continue
 		return true
 	return false
 
@@ -222,6 +229,7 @@ static func _raise(sim: Variant, c: int, budget: float) -> bool:
 			if float(InfFlow.fx(I, kind, ek)[0]) > 1.15 and InfFlow.cls_of(I, kind, ek) < 2:
 				eks.append(ek)
 				cl = mini(cl, InfFlow.cls_of(I, kind, ek))
+		eks = eks.filter(func(ek): return not InfBuild.pending(I, kind, ek))
 		if eks.is_empty():
 			continue
 		var cost := 0.0
@@ -230,14 +238,7 @@ static func _raise(sim: Variant, c: int, budget: float) -> bool:
 			cost += float(InfRoads.step_cost(sim, ab[0], ab[1], kind)[1]) * (float(InfFlow.CLS_K[cl + 1]) - float(InfFlow.CLS_K[cl]))
 		if cost > budget:
 			continue
-		var SE := InfRoads.sedges(I, kind)
-		for ek in eks:
-			InfFlow.set_cls(I, kind, ek, cl + 1)
-			var ab: Array = InfFlow.ends(String(ek))
-			SE[ek] = float(InfRoads.step_cost(sim, ab[0], ab[1], kind)[1]) * float(InfFlow.CLS_K[cl + 1])
-		InfGov.add_cash(sim, c, -cost)
-		I.rver = int(I.get("rver", 0)) + 1
-		return true
+		return not InfBuild.order_eks(sim, c, eks, kind, cl + 1).is_empty()
 	return false
 
 
@@ -325,8 +326,10 @@ static func _projects(sim: Variant, I: Dictionary, c: int) -> Array:
 	# line too) — a trader first, the others every third month
 	var pers := String(InfGov.S(sim, c).pers)
 	if pers != "iso" and not cts.is_empty():
-		var tl := _trade_links(sim, I, c, cts, ["road", "power"] if pers == "trade" else ["road"])
-		if pers == "trade" or int(InfGov.of(sim).m) % 3 == 0:
+		# … and first when the transit through a third state costs it much: its own way round (InfTrade)
+		var dear: bool = float(InfGov.S(sim, c).get("trc_m", 0.0)) > InfGov.revenue(sim, c) * .02
+		var tl := _trade_links(sim, I, c, cts, ["road", "power"] if pers == "trade" or dear else ["road"])
+		if pers == "trade" or dear or int(InfGov.of(sim).m) % 3 == 0:
 			out = tl + out
 		else:
 			out += tl
@@ -360,7 +363,7 @@ static func cost_of(sim: Variant, nodes: Array, kind: String, cls: int) -> float
 	var I := InfWorld.of(sim)
 	var cost := 0.0
 	for i in range(1, nodes.size()):
-		if InfRoads.has_edge(I, nodes[i - 1], nodes[i], kind):
+		if InfRoads.has_edge(I, nodes[i - 1], nodes[i], kind) or InfBuild.pending_ab(I, nodes[i - 1], nodes[i], kind):
 			continue
 		var sc := InfRoads.step_cost(sim, nodes[i - 1], nodes[i], kind)
 		if float(sc[1]) < 0:

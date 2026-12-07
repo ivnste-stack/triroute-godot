@@ -1210,6 +1210,25 @@ func _on_world(w: Dictionary) -> void:
 			map.company_colors()
 		elif _args.has("days"):
 			session.run_days(int(_args.days))
+		if _args.has("natsite") and InfGov.on(session.sim):   # test: «Країна» lines being built (InfBuild), a few days on
+			var sm := session.sim
+			var I := InfWorld.of(sm)
+			var k: String = String(_args.natsite)
+			var c0 := InfGov.me(sm)
+			var cts: Array = I.cities.filter(func(ct): return int(ct.cid) == c0)
+			var laid := 0
+			for i in range(1, cts.size()):
+				var ns: Array = InfRoads.route(sm, InfRoads.city_node(sm, cts[0]), InfRoads.city_node(sm, cts[i]), k)
+				if ns.size() >= 4 and InfRoads.check(sm, ns, k)[3] == "":
+					InfRoads.act_run(sm, ns, k)
+					laid += 1
+					I.day = int(I.day) + 1   # the next is a project of its own
+					if laid >= 3:
+						break
+			I.day = int(I.day) - laid
+			MapVis.set_inf_net(k)
+			session.run_days(int(_args.get("natdays", "12")))
+			print("TEST natsite: %d projects of %s" % [InfBuild.of_state(sm, c0).size(), k])
 		session.set_speed(int(_args.get("speed", "0")))
 		if _args.get("select", "") == "net" and session.sim.alt():   # test: the day goes on until a run of the network is on the road
 			var sm := session.sim
@@ -2297,7 +2316,7 @@ func _decision(spec: Dictionary) -> Dictionary:
 
 
 # ---------- windows ----------
-const WIN_HEAD := {"natGov": ["crown", "Уряд"], "natRes": ["scale", "Ресурси країни"], "natTrade": ["trade", "Торгівля"], "natDip": ["handshake", "Дипломатія"], "natWar": ["swords", "Війни"], "natCards": ["mail", "Рішення"], "infCorp": ["org", "Корпорація"], "infLines": ["road", "Лінії"], "infWorld": ["chart", "Економіка світу"], "infEnts": ["factory", "Підприємства"], "infCities": ["home", "Міста"],
+const WIN_HEAD := {"natGov": ["crown", "Уряд"], "natRes": ["scale", "Ресурси країни"], "natTrade": ["trade", "Торгівля"], "natBuild": ["crane", "Будівництво"], "natDip": ["handshake", "Дипломатія"], "natWar": ["swords", "Війни"], "natCards": ["mail", "Рішення"], "infCorp": ["org", "Корпорація"], "infLines": ["road", "Лінії"], "infWorld": ["chart", "Економіка світу"], "infEnts": ["factory", "Підприємства"], "infCities": ["home", "Міста"],
 	"infStates": ["flag", "Держави"], "infCity": ["home", "Місто"], "infCtr": ["briefcase", "Контракти"], "infNews": ["news", "Новини"], "polState": ["flag", "Держава"], "polWorld": ["org", "Світ"], "polEcon": ["factory", "Економіка"], "polMarket": ["chart", "Світовий ринок"], "polDip": ["handshake", "Дипломатія"], "polAlly": ["shield", "Альянси"], "polArmy": ["fist", "Армія"], "polWar": ["swords", "Війни"], "polTech": ["atom", "Технології"], "polNews": ["news", "Новини світу"], "polProd": ["gear", "Виробництво"], "coHome": ["briefcase", "Компанія"], "coJobs": ["box", "Біржа вантажів"], "coTrips": ["road", "Рейси в дорозі"], "coFleet": ["truck", "Автопарк"],
 	"coNet": ["globe", "Мережа хабів"], "coStaff": ["users", "Персонал і менеджмент"], "coFin": ["coins", "Фінанси"], "news": ["news", "Стрічка новин"],
 	"coCargo": ["check", "Прийняті вантажі"]}

@@ -32,6 +32,20 @@ const GOALS := {
 	"econ": ["Економіка №1", "Бути першою економікою світу 12 місяців поспіль."],
 	"bloc": ["Лідер блоку", "Очолити блок щонайменше з 6 держав."],
 	"survive": ["Вижити", "Протриматися 10 років: без перевороту й без втрати столиці."]}
+## the scenario's tasks on the way: [name, what is to be done, icon]; done — a reward (TASK_PAY months of the
+## revenue, at least TASK_MIN) and the people's trust
+const TASKS := {
+	"build": ["Будівник", "Збудувати 400 км нових ліній", "road"],
+	"energy": ["Енергонезалежність", "Виробляти не менше електрики, ніж споживаєте, 3 місяці поспіль", "bolt"],
+	"life": ["Добробут", "Життя в містах — 70%", "home"],
+	"deal": ["Надійний партнер", "Мати 2 діючі угоди на постачання", "trade"],
+	"transit": ["Транзитний коридор", "Транзитний дохід — $5 млн на місяць", "route"],
+	"export": ["Експортер", "Експорт більший за імпорт 3 місяці поспіль", "up"]}
+const SCEN_T := {"free": ["build", "life", "deal"], "small": ["energy", "deal", "life"], "oil": ["export", "build", "deal"],
+	"transit": ["transit", "build", "deal"]}
+const TASK_PAY := 2.0
+const TASK_MIN := 20e6
+const TASK_STAB := .05
 const TAX0 := .15          # the tax on the value made, by default
 const ARMY_COST := 400000.0   # $ a month a thousand soldiers (their pay, their equipment's upkeep)
 const RECRUIT := 2.0       # a new soldier costs this many months of his upkeep
@@ -367,6 +381,7 @@ static func day(sim: Variant) -> void:
 		for ek in G.dmg[kind].keys():
 			if int(G.dmg[kind][ek]) <= d:
 				G.dmg[kind].erase(ek)
+	InfBuild.day(sim)
 	InfOps.day(sim)
 
 
@@ -382,9 +397,11 @@ static func month(sim: Variant) -> void:
 		_stability(sim, c)
 	InfDip.month(sim)
 	InfTrade.month(sim)
+	InfBuild.month(sim)
 	InfAI.month(sim)
 	InfWar.month(sim)
 	InfOps.month(sim)
+	_tasks(sim)
 	_goal(sim)
 	G.ver = int(G.ver) + 1
 	I.ver = int(I.ver) + 1
@@ -502,6 +519,65 @@ static func _coup(sim: Variant, c: int) -> void:
 		if int(t.a) == c or int(t.b) == c:
 			G.tr.erase(t)
 	InfSim.news(sim, "bad", "Переворот у державі %s: новий уряд — «%s»" % [nm(sim, c), PERS[X.pers][0]], c)
+
+
+# ====================================================================== the scenario's tasks
+static func tasks(sim: Variant) -> Array:
+	var G := of(sim)
+	if not G.has("tasks"):
+		G.tasks = []
+		for t in SCEN_T.get(String(G.scen), SCEN_T.free):
+			G.tasks.append({"id": t, "done": false, "n": 0})
+	return G.tasks
+
+
+## a task's progress: [0…1, how far]
+static func task_state(sim: Variant, T: Dictionary) -> Array:
+	var c0 := me(sim)
+	var X := S(sim, c0)
+	match String(T.id):
+		"build":
+			var km := float(X.get("km_b", 0.0))
+			return [clampf(km / 400.0, 0.0, 1.0), "%s з 400 км" % Ui._f(km, 0)]
+		"energy", "export":
+			return [clampf(int(T.n) / 3.0, 0.0, 1.0), "%d з 3 місяців" % int(T.n)]
+		"life":
+			var lf := life(sim, c0)
+			return [clampf(lf / .7, 0.0, 1.0), "%d%% з 70%%" % roundi(lf * 100.0)]
+		"deal":
+			var n: int = InfTrade.mine(sim).size()
+			return [clampf(n / 2.0, 0.0, 1.0), "%d з 2 угод" % n]
+		"transit":
+			var t := float(X.get("trn_m", 0.0))
+			return [clampf(t / 5e6, 0.0, 1.0), "%s з $5 млн на місяць" % Ui.usd(t)]
+	return [0.0, ""]
+
+
+static func task_pay(sim: Variant) -> float:
+	return maxf(TASK_MIN, revenue(sim, me(sim)) * TASK_PAY)
+
+
+## a month: the counters of the tasks that want months in a row; the done ones paid
+static func _tasks(sim: Variant) -> void:
+	var c0 := me(sim)
+	var I := InfWorld.of(sim)
+	for T in tasks(sim):
+		if bool(T.done):
+			continue
+		match String(T.id):
+			"energy":
+				var f := InfSim.flow(I, c0, "power")
+				T.n = int(T.n) + 1 if float(f[0]) >= float(f[1]) and float(f[1]) > 0 else 0
+			"export":
+				var tr: Array = InfDip.trade_of(sim, c0)
+				T.n = int(T.n) + 1 if float(tr[0]) > float(tr[1]) else 0
+		if float(task_state(sim, T)[0]) >= 1.0:
+			T.done = true
+			var pay := task_pay(sim)
+			add_cash(sim, c0, pay)
+			var X := S(sim, c0)
+			X.stab = minf(1.0, float(X.stab) + TASK_STAB)
+			InfSim.news(sim, "up", "Завдання виконано: «%s». Казна отримала %s, довіра людей зросла." % [TASKS[T.id][0], Ui.usd(pay)], c0)
 
 
 # ====================================================================== the goal
