@@ -332,12 +332,12 @@ func act_lic() -> Dictionary:
 ## the next licence: in «Альтернативний баланс» there is no «Міжнародні перевезення» — the whole map is open and
 ## each country wants its own permit to work (cp_*), so after the second licence comes the fourth
 func lic_nx() -> int:
-	return 4 if CO.tier + 1 == 3 and CO.get("alt", false) else CO.tier + 1
+	return 4 if CO.tier + 1 == 3 and CO.get("alt", false) and not CO.has("ind") else CO.tier + 1
 
 
 ## a licence shown in the game: there the third one is skipped, what it opened comes with the fourth
 func lic_skip(i: int) -> bool:
-	return i == 3 and CO.get("alt", false)
+	return i == 3 and CO.get("alt", false) and not CO.has("ind")   # the industry: the international licence before the countries' permits
 
 
 func lic_n(i: int) -> String:
@@ -348,7 +348,7 @@ func lic_n(i: int) -> String:
 ## CO.wp: {cid: {"st": "wait" | "ok", "d": the day it is ready}}. The home country needs none. Without it the
 ## company takes no orders that start or end there and has no hubs there; the trucks may pass through.
 func wp_ok(cid: int) -> bool:
-	if not CO.get("alt", false) or CO.hq == null or cid == PL[CO.hq].cid or CO.has("ind"):   # «Альтернатива»: the world open
+	if not CO.get("alt", false) or CO.hq == null or cid == PL[CO.hq].cid:
 		return true
 	return CO.get("wp", {}).get(str(cid), {}).get("st", "") == "ok"
 
@@ -384,6 +384,8 @@ func _cty_land(cid: int) -> int:
 func act_wp(cid: int) -> Dictionary:
 	if wp_ok(cid) or wp_wait(cid):
 		return {}
+	if CO.has("ind") and CO.tier < 3:
+		return _toast("warn", "Спершу потрібна ліцензія", "«%s»: тоді можна укладати угоди з іншими країнами" % D.LIC[3].n)
 	if in_conf(cid):
 		return _toast("warn", "Країна у стані конфлікту", "Поки триває конфлікт, дозволи там не видають")
 	var c := wp_cost(cid)

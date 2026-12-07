@@ -6,6 +6,9 @@ extends RefCounted
 
 const MODE_IC := {"road": "truck", "rail": "train", "sea": "ship", "air": "plane"}
 const MODE_N := {"road": "Авто", "rail": "Залізниця", "sea": "Море", "air": "Авіа"}
+## the exchange's tags, each in its own colour
+const TAG := {"plan": "#5cc8f2", "dl": "#f1c453", "own": "#c08bff", "land": "#4fd1c5", "border": "#ffb347", "cold": "#8fd8ff", "again": "#5fd08a", "days": "#9fb3c8"}
+const FILT := [["all", "Усі"], ["local", "Локальні"], ["intl", "Міжнародні"], ["multi", "Мультимодальні"], ["dang", "Небезпечні"]]
 
 var w: Windows
 var sim: Sim
@@ -67,22 +70,33 @@ func board(body: VBoxContainer) -> void:
 		L = L.filter(func(O): return sim.PL[O.from].cid == cty or sim.PL[O.to].cid == cty)
 	else:
 		body.add_child(Windows._sect("Біржа контрактів · весь світ"))
-	var srt: String = w.st.get("isort", "near")
-	body.add_child(Ui.hbox(10, [Ui.lbl("Спершу"), Ui.seg([["near", "Біля ваших хабів"], ["rev", "Найбільша виручка"], ["new", "Нові"]], srt, func(x):
-		w.st.isort = x
+	var flt: String = w.st.get("ifilt", "all")
+	var cnt := {}
+	for f in FILT:
+		cnt[f[0]] = 0
+	var kk := {}
+	for O in L:
+		kk[O.id] = NetInd.kinds(sim, O)
+		cnt.all += 1
+		for f in kk[O.id]:
+			if kk[O.id][f]:
+				cnt[f] += 1
+	body.add_child(Ui.hbox(10, [Ui.lbl("Показати"), Ui.seg(FILT.map(func(f): return [f[0], "%s · %d" % [f[1], cnt[f[0]]]]), flt, func(x):
+		w.st.ifilt = x
+		w.st.bmore = 0
 		w._do({}))]))
+	if flt != "all":
+		L = L.filter(func(O): return kk[O.id].get(flt, false))
 	if L.is_empty():
-		body.add_child(Windows._note("Пропозицій поки немає — вони з'являються щодня." if cty < 0 else "З цієї країни зараз пропозицій немає. Клацніть на іншу країну або «Весь світ»."))
+		body.add_child(Windows._note("Пропозицій поки немає — вони з'являються щодня." if cty < 0 and flt == "all" else "Таких пропозицій зараз немає. Оберіть іншу групу%s." % (" або «Весь світ»" if cty >= 0 else "")))
 		return
-	if srt == "rev":
-		L.sort_custom(func(a, b): return float(a.rate) * float(a.tpm) > float(b.rate) * float(b.tpm))
-	elif srt == "new":
-		L.sort_custom(func(a, b): return int(a.id) > int(b.id))
-	else:
-		var dd := {}
-		for O in L:
-			dd[O.id] = minf(sim._hub_d(sim.PL[O.from]), sim._hub_d(sim.PL[O.to]))
-		L.sort_custom(func(a, b): return float(dd[a.id]) < float(dd[b.id]))
+	# first what the company may take now, near its hubs first
+	var dd := {}
+	var ok := {}
+	for O in L:
+		dd[O.id] = minf(sim._hub_d(sim.PL[O.from]), sim._hub_d(sim.PL[O.to]))
+		ok[O.id] = NetInd.why(sim, O) == ""
+	L.sort_custom(func(a, b): return (ok[a.id] and not ok[b.id]) or (ok[a.id] == ok[b.id] and float(dd[a.id]) < float(dd[b.id])))
 	var n: int = maxi(w.st.bmore, 15)
 	var v := Ui.vbox(8)
 	for O in L.slice(0, n):
@@ -129,31 +143,38 @@ func offer_card(O: Dictionary) -> PanelContainer:
 	var pills := HFlowContainer.new()
 	pills.add_theme_constant_override("h_separation", 6)
 	pills.add_theme_constant_override("v_separation", 6)
-	var sp := Ui.pill("Поставка кожні %d дн. · %s т" % [int(O.every), Ui.loc(one * float(O.n), 1)], "", "refresh")
+	var sp := Ui.pill("Поставка кожні %d дн. · %s т" % [int(O.every), Ui.loc(one * float(O.n), 1)], TAG.plan, "refresh")
 	sp.tooltip_text = Windows._tip("Графік", "Кожні %d дн. у місті %s з'являється партія%s. На кожну — %s, щоб довезти." % [int(O.every), A.name, (" з %d вантажів" % int(O.n)) if int(O.n) > 1 else "", Ui.days(float(O.dl))])
 	pills.add_child(sp)
-	pills.add_child(Ui.pill("Дедлайн %s" % Ui.days(float(O.dl)), "", "info"))
+	pills.add_child(Ui.pill("Дедлайн %s" % Ui.days(float(O.dl)), TAG.dl, "info"))
 	if O.get("own"):
-		var op := Ui.pill("Між заводами концерну", "acc", "org")
+		var op := Ui.pill("Між заводами концерну", TAG.own, "org")
 		op.tooltip_text = Windows._tip("Мережа одного концерну", "Концерн переміщує свої товари між власними заводами в різних країнах.")
 		pills.add_child(op)
 	if A.land != B.land:
-		pills.add_child(Ui.pill("Інший материк", "acc", "globe"))
+		pills.add_child(Ui.pill("Інший материк", TAG.land, "globe"))
 	elif A.cid != B.cid:
-		pills.add_child(Ui.pill("Через кордон", "", "flag"))
+		pills.add_child(Ui.pill("Через кордон", TAG.border, "flag"))
 	if cg.get("reefer"):
-		pills.add_child(Ui.pill("Холодний ланцюг", "", "snow"))
-	for id in sim.perm_need(cg, String(O.mode)):
-		pills.add_child(Ui.pill(sim.perm_i[id].n.split(":")[0], "good" if sim.perm_ok(id) else "bad", sim.perm_i[id].ic))
+		pills.add_child(Ui.pill("Холодний ланцюг", TAG.cold, "snow"))
+	var pseen := {}
+	for m in O.ref:
+		for id in sim.perm_need(cg, String(m)):
+			if not pseen.has(id):
+				pseen[id] = true
+				pills.add_child(Ui.pill(sim.perm_i[id].n.split(":")[0], "good" if sim.perm_ok(id) else "bad", sim.perm_i[id].ic))
 	if O.get("again"):
-		pills.add_child(Ui.pill("Продовження вашого контракту", "good", "handshake"))
-	pills.add_child(Ui.pill("%d дн. на біржі" % maxi(0, int(float(O.exp) - sim.day)), "", "clock" if Icons.has("clock") else "info"))
+		pills.add_child(Ui.pill("Продовження вашого контракту", TAG.again, "handshake"))
+	pills.add_child(Ui.pill("%d дн. на біржі" % maxi(0, int(float(O.exp) - sim.day)), TAG.days, "clock" if Icons.has("clock") else "info"))
 	if P == null:
 		pills.add_child(Ui.pill("Шляху немає", "bad", "alert"))
+	var why := NetInd.why(sim, O)
+	if why != "":
+		pills.add_child(Ui.pill(why, "bad", "lock"))
 	var oid: int = O.id
-	var shw := w.show_btn(-2000000 - oid, {"id": -2000000 - oid, "from": O.from, "to": O.to})
-	var take := Windows._btn("Укласти контракт", "pri sm", "handshake", func(): w._do(NetInd.take(sim, oid)), P != null,
-		Windows._tip("Укласти контракт", "%s т на місяць з міста %s до %s протягом %d міс., %s за тонну. Оплата за кожну доставлену партію; якщо за місяць вчасно доставлено менше %d%%, штраф %d%% від ставки за недовезене. Три такі місяці — і концерн розриває контракт." % [
+	var shw := w.show_btn(-2000000 - oid, {"id": -2000000 - oid, "from": O.from, "to": O.to, "ioff": oid})
+	var take := Windows._btn("Укласти контракт", "pri sm", "handshake", func(): w._do(NetInd.take(sim, oid)), P != null and why == "",
+		why if why != "" else Windows._tip("Укласти контракт", "%s т на місяць з міста %s до %s протягом %d міс., %s за тонну. Оплата за кожну доставлену партію; якщо за місяць вчасно доставлено менше %d%%, штраф %d%% від ставки за недовезене. Три такі місяці — і концерн розриває контракт." % [
 			Ui.grp(O.tpm), A.name, B.name, int(O.months), Ui.usd(float(O.rate)), roundi(NetInd.OK_SHARE * 100), roundi(NetInd.PEN * 100)]))
 	return Windows._blk(Ui.vbox(8, [Ui.hbox(10, [mi, info, Ui.vbox(2, [rate, mon])]), pills, Windows._card_rule(), Ui.hbox(8, [shw, Ui.spacer(), take])]))
 
@@ -198,6 +219,7 @@ func ctr_card(C: Dictionary) -> PanelContainer:
 		Ui.BAD if int(C.miss) >= 2 else Ui.MUTED, 12))
 	var bs := Ui.hbox(8)
 	var cid: int = C.id
+	bs.add_child(w.show_btn(-3000000 - cid, {"id": -3000000 - cid, "from": C.from, "to": C.to, "ictr": cid}))
 	var hb := _near_hub(int(C.from))
 	if hb >= 0:
 		var way: Array = ([C.from] if int(C.from) != hb else []) + [C.to] + ([hb] if int(C.to) != hb else [])

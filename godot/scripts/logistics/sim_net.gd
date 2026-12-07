@@ -82,6 +82,8 @@ func alt() -> bool:
 ## «Альтернативний баланс»: the whole map is open from the start (the permits of each country instead of the
 ## international licence)
 func co_scope(p: Dictionary) -> bool:
+	if CO.has("ind"):   # the industry: the home country, abroad with the international licence and the permit
+		return NetInd.cty_ok(self, p.cid)
 	return true if alt() and CO.tier >= 1 else super.co_scope(p)
 
 
@@ -118,6 +120,8 @@ func n_kind(pid: int) -> String:
 	if hub_at(pid) != null:
 		return "hub"
 	var p: Dictionary = PL[pid]
+	if CO.has("ind") and CO.hq != null and p.cid != PL[CO.hq].cid:   # the industry: abroad only the terminals you buy
+		return ""
 	return "part" if p.port != null or p.rail or p.air else ""
 
 

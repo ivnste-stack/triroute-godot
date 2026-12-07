@@ -273,7 +273,7 @@ static func xbtn(cb: Callable) -> Button:
 
 ## .pill (tone: "", "good", "warn", "bad", "acc")
 static func pill(text: String, tone: String = "", ic: String = "") -> PanelContainer:
-	var col: Color = {"good": GOOD, "warn": WARN, "bad": BAD, "acc": ACCENT}.get(tone, FG2)
+	var col: Color = Color(tone) if tone.begins_with("#") else {"good": GOOD, "warn": WARN, "bad": BAD, "acc": ACCENT}.get(tone, FG2)   # or a colour of its own: "#rrggbb"
 	var brd: Color = Color(col, .45) if tone != "" else LINE_HI
 	var p := PanelContainer.new()
 	p.add_theme_stylebox_override("panel", box(Color.TRANSPARENT, brd, 1, Vector4(7, 3, 7, 3)))

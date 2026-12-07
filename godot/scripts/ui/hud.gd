@@ -863,14 +863,11 @@ func _process_t(delta: float) -> void:
 	var la: int = 1 if CO.get("alt", false) else 0   # «Альтернативний баланс»: no third licence
 	var lt := int(studio.get("lic", CO.tier))
 	var kl: Label = _kpis.get_child(7).get_child(0).get_child(0)
-	if CO.has("ind"):   # «Альтернатива»: no licences — the contracts under way instead
-		if kl.text != "Контракти":
-			kl.text = "Контракти"
-		_put(_kpi_vals[7], [[str(NetInd.of(sim).ctr.size())]])
-	else:
-		if kl.text != "Ліцензія":
-			kl.text = "Ліцензія"
-		_put(_kpi_vals[7], [["%d/%d" % [lt - (la if lt >= 4 else 0), GameData.LIC.size() - 1 - la]]])
+	if kl.text != "Ліцензія":
+		kl.text = "Ліцензія"
+	if CO.has("ind"):   # the industry: every licence in its turn
+		la = 0
+	_put(_kpi_vals[7], [["%d/%d" % [lt - (la if lt >= 4 else 0), GameData.LIC.size() - 1 - la]]])
 	# the bottom bar
 	_speed_state()
 	var fr := session.fraction()

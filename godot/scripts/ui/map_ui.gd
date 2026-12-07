@@ -663,7 +663,13 @@ func _pv_draw() -> void:
 		planner._wave(_pv_node, sim.PL[c.at], Planner.DEP)
 		planner._wave(_pv_node, sim.PL[c.k.to], Planner.ARR)
 		return
-	if not sim.CO.board.any(func(x): return is_same(x, prev_k)):
+	if prev_k.has("ioff") or prev_k.has("ictr"):   # «Альтернатива»: a contract on the exchange or under way
+		var gone: bool = NetInd.offer(sim, int(prev_k.ioff)).is_empty() if prev_k.has("ioff") else NetInd.ctr(sim, int(prev_k.ictr)).is_empty()
+		if gone:
+			prev_k = null
+			prev_gone.emit()
+			return
+	elif not sim.CO.board.any(func(x): return is_same(x, prev_k)):
 		prev_k = null
 		prev_gone.emit()
 		return
@@ -1987,16 +1993,25 @@ func _build_insp(keep: bool = false) -> void:
 			var hq: bool = h.pid == CO.hq
 			var pid: int = q.id
 			var nveh: int = CO.veh.filter(func(v): return v.loc == pid).size()
-			var row := W._lrow("star" if hq else "building", Ui.vbox(2, [W._b(("Штаб · " if hq else "") + sim.hub_lv(h.lvl), 14), W._note("%s · %d од. техніки" % [q.name, nveh])]), Ui.pill("На мапі", "warn", "pin"))
+			var row := W._lrow("star" if hq else "building", Ui.vbox(2, [W._b(("Штаб · " if hq else "") + sim.hub_lv(h.lvl), 14), W._note("%s · %d од. техніки" % [q.name, nveh])]), Control.new())
+			row.tooltip_text = "Клік — показати на мапі"
 			row.add_theme_stylebox_override("panel", Ui.box(Color(1, 179 / 255.0, 71 / 255.0, .07), Color(1, 179 / 255.0, 71 / 255.0, .45), 1, Vector4(12, 10, 12, 10)))
 			row.get_child(0).get_child(0).texture = Icons.tex("star" if hq else "building", Ui.WARN, 18)
 			row.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 			row.gui_input.connect(func(e): if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT: fly(pid))
 			B.add_child(row)
-			if sim.alt():   # the alternative balance: the terminal of this hub
-				var tb := W._btn("Термінал · склад %s / %s т · черга %s" % [Ui.loc(sim.n_stored(pid)), Ui.grp(sim.n_cap(pid)), Ui.days(sim.n_queue(pid)) if sim.n_queue(pid) > .05 else "немає"], "sm", "building", func(): open_window.emit("coNet"))
-				tb.size_flags_horizontal = Control.SIZE_FILL
-				B.add_child(tb)
+			if sim.alt():   # the alternative balance: the terminal of this hub — as tall as the hub's plate, how full it is
+				var fill: float = sim.n_stored(pid) / maxf(1.0, sim.n_cap(pid))
+				var qd: float = sim.n_queue(pid)
+				var tv := Ui.vbox(4, [Ui.hbox(6, [W._b("Термінал", 14), Ui.spacer(), Ui.num("%s / %s т" % [Ui.loc(sim.n_stored(pid)), Ui.grp(sim.n_cap(pid))], 12, Ui.FG2)]),
+					W._meter(fill, Ui.BAD if fill > .9 else (Ui.WARN if fill > .65 else Ui.ACCENT)),
+					W._note("черга %s · %s т/добу" % [Ui.days(qd) if qd > .05 else "немає", Ui.grp(sim.n_thr(pid))], Ui.MUTED, 12)])
+				var tr := W._lrow("building", tv, Control.new())
+				tr.tooltip_text = "Клік — вікно «Термінали»"
+				tr.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+				tr.gui_input.connect(func(e): if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT: open_window.emit("coNet"))
+				W._pass_clicks(tr)
+				B.add_child(tr)
 	# the settlements
 	B.add_child(W._sect("Поруч" if sp != null else "Міста й села"))
 	for p in pls:
@@ -2020,6 +2035,9 @@ func _wp_sect(B: VBoxContainer, k: int) -> void:
 		B.add_child(W._icl("check", "Дозвіл є: замовлення звідси й сюди, хаби тут", Ui.GOOD))
 	elif sim.wp_wait(k):
 		B.add_child(W._icl("doc", "Документи на розгляді: ще %s" % Ui.days(maxf(0, CO.wp[str(k)].d - sim.day)), Ui.WARN))
+	elif CO.has("ind") and CO.tier < NetInd.LIC_INTL:   # the industry: abroad only with the international licence
+		B.add_child(W._icl("lock", "Потрібна ліцензія «%s»" % GameData.LIC[NetInd.LIC_INTL].n, Ui.MUTED))
+		B.add_child(W._note("З нею можна укладати угоди з іншими країнами: дозвіл на роботу відкриває контракти звідси й сюди та хаби тут."))
 	else:
 		var c := sim.wp_cost(k)
 		B.add_child(W._note("Без дозволу не можна брати замовлення, що починаються або закінчуються тут, і відкривати хаби. Транзитом проїжджати можна."))
@@ -2029,7 +2047,9 @@ func _wp_sect(B: VBoxContainer, k: int) -> void:
 		b.size_flags_horizontal = Control.SIZE_FILL
 		B.add_child(b)
 	var n: int = CO.board.filter(func(x): return not x.get("taken") and sim.PL[x.from].cid == k).size()
-	var jb := W._btn("Біржа: замовлення звідси" + (" · %d" % n if n else ""), "sm", "box", func(): open_window.emit("coJobs"))
+	if NetInd.on(sim):
+		n = NetInd.of(sim).off.filter(func(O): return sim.PL[O.from].cid == k or sim.PL[O.to].cid == k).size()
+	var jb := W._btn(("Біржа: контракти країни" if NetInd.on(sim) else "Біржа: замовлення звідси") + (" · %d" % n if n else ""), "sm", "box", func(): open_window.emit("coJobs"))
 	jb.size_flags_horizontal = Control.SIZE_FILL
 	B.add_child(jb)
 

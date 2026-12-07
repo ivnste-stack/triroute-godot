@@ -74,7 +74,8 @@ static func cg_of(p: String) -> String:
 # ====================================================================== the start
 static func init(sim: Variant) -> void:
 	var CO: Dictionary = sim.CO
-	CO.tier = 7   # the whole world and every kind of transport open from the start
+	CO.tier = 1   # licences step by step: the roads of the home country, then abroad, then rail, sea and air
+	sim.fuel_off()   # no filling stations: a trip's fuel is counted and paid as it goes
 	CO.board = []
 	var I := {"corp": [], "pl": [], "ln": [], "off": [], "ctr": [], "uid": 1, "d0": sim.day}
 	CO.ind = I
@@ -100,18 +101,20 @@ static func init(sim: Variant) -> void:
 			elif at == "port":
 				w *= 3.0 if p.port != null else .5
 			w *= 2.5 if p.land == home else .35
-			if near != null:   # near the headquarters (the first contracts)
+			if near != null:   # near the headquarters (the first contracts): in its country, which the first licence covers
 				var d: float = JS.hypot(p.x - near.x, p.z - near.z)
-				w = (w + .1) * (8.0 if p.land == near.land and d < 2.4 and d > .2 else .01)
+				w = (w + .1) * (8.0 if p.cid == near.cid and p.id != near.id else (.1 if p.land == near.land and d < 2.4 and d > .2 else .01))
 			w /= 1.0 + float(used.get(p.id, 0)) * 1.5
 			if w > bw:
 				bw = w
 				best = p.id
 		used[best] = int(used.get(best, 0)) + 1
 		return best
-	var add_pl := func(k: String, corp: int, pid: int) -> void:
+	var add_pl := func(k: String, corp: int, pid: int, small := false) -> void:
 		var P: Dictionary = PL[pid]
 		var sz := clampf(.5 + sqrt(maxf(.05, P.pop)) * .45 + r.next() * .3, .5, 1.8)
+		if small:   # the first contracts' plants: small flows for the first light trucks
+			sz = .5 + r.next() * .2
 		I.pl.append({"id": I.pl.size(), "k": k, "corp": corp, "pid": pid, "sz": snappedf(sz, .01), "e": .9 + r.next() * .1, "good": 0})
 	var ci := 0
 	for C in CORP:
@@ -125,14 +128,16 @@ static func init(sim: Variant) -> void:
 				var k2: String = C[2][int(r.next() * C[2].size())]
 				add_pl.call(k2, ci, place.call(k2, lands.keys()[int(r.next() * lands.size())], null))
 			ci += 1
-	# the first contracts: a retail centre in the headquarters' town and three small plants round it
+	# the first contracts: a retail centre in the headquarters' town and small plants round it in its country
+	# (the first licence covers it): furniture, medicines, electronics, explosives, a second retail centre,
+	# components and a refinery's chemicals for them — light flows between them for the first trucks
 	var H: Dictionary = PL[CO.hq]
 	var ret: Array = I.corp.filter(func(c): return c.ind == "retail")
 	if not I.pl.any(func(P): return P.k == "dc" and int(P.pid) == int(CO.hq)):
-		add_pl.call("dc", int(ret[0].id), CO.hq)
-	for k in ["foodp", "furn", "pharma"]:
+		add_pl.call("dc", int(ret[0].id), CO.hq, true)
+	for k in ["furn", "pharma", "elec", "explp", "dc", "parts", "refin"]:
 		var cs: Array = I.corp.filter(func(c): return k in _kinds(String(c.ind)))
-		add_pl.call(k, int(cs[int(r.next() * cs.size())].id), place.call(k, H.land, H))
+		add_pl.call(k, int(cs[int(r.next() * cs.size())].id), place.call(k, H.land, H), true)
 	_links(sim, I, r)
 	for i in 6:
 		day(sim)
@@ -170,7 +175,7 @@ static func _links(sim: Variant, I: Dictionary, r: Mulberry) -> void:
 				for A in ms:
 					var Pa: Dictionary = PL[A.pid]
 					var d: float = JS.hypot(Pa.x - Pb.x, Pa.z - Pb.z)
-					var w: float = (5.0 if A.corp == B.corp else 1.0) / (1.0 + d / 3.0) * (1.0 if Pa.land == Pb.land else .3) * (0.0 if got.has(A) else 1.0)
+					var w: float = (5.0 if A.corp == B.corp else 1.0) / (1.0 + d / 3.0) * (1.0 if Pa.land == Pb.land else .3) * (3.0 if Pa.cid == Pb.cid else 1.0) * (0.0 if got.has(A) else 1.0)
 					w *= sqrt(float(A.sz))
 					tw += w
 					ws.append(w)
@@ -242,12 +247,15 @@ static func terms(sim: Variant, L: Dictionary) -> Variant:
 	if main == "air" and t > 30:   # no bulk freight by air: cement or ore at hundreds of tonnes a month goes by sea or rail, or not at all
 		return null
 	var piece: float = PIECE.get(main, 20.0)
-	if main == "road":   # no more than the company's largest truck takes (a light truck's 5 t at the start)
-		var big := 5.0
+	if main == "road":   # no more than the company's largest truck takes, by weight and by volume (a light truck's 5 t at the start)
+		var cv: float = float(sim.cargo_i[cg_of(L.p)].get("v", 0))
+		if cv <= 0:
+			cv = 3.0
+		var big := minf(float(D.VT.ltruck.cap), float(D.VT.ltruck.vol) / cv)
 		for v in sim.CO.veh:
 			if String(D.VT[v.t].mode) == "road":
-				big = maxf(big, float(D.VT[v.t].cap))
-		piece = minf(piece, big)
+				big = maxf(big, minf(float(D.VT[v.t].cap), float(D.VT[v.t].get("vol", 1e9)) / cv))
+		piece = minf(piece, floorf(big * 10.0) / 10.0)
 	var every := clampi(int(floor(piece * 30.0 / t)), 1, 15)   # a shipment fills the vehicle, no more
 	var batch: float = t * every / 30.0
 	var n := maxi(1, int(ceil(batch / piece)))
@@ -302,6 +310,8 @@ static func _fill(sim: Variant) -> void:
 						d = minf(d, JS.hypot(P.x - q.x, P.z - q.z))
 			var t: float = tpm(sim, L)
 			var w: float = .25 + 3.0 * exp(-d * d / 8.0)
+			if not (cty_ok(sim, Pa.cid) and cty_ok(sim, Pb.cid)):   # mostly what the company may take now
+				w *= .3
 			if early > 0:   # the first offers: small and round the headquarters
 				var dh: float = JS.hypot(Pa.x - H.x, Pa.z - H.z) + JS.hypot(Pb.x - H.x, Pb.z - H.z) if Pa.land == H.land and Pb.land == H.land else 1e9
 				w *= 1.0 + early * 40.0 * exp(-dh * dh / 10.0) * (1.0 if t <= 40 else .03)
@@ -331,6 +341,55 @@ static func _fill(sim: Variant) -> void:
 			L.off = -1
 
 
+## the licence a contract's kind of transport needs (D.LIC): the roads of the home country with the first one
+const LIC_M := {"rail": 4, "sea": 5, "air": 6}
+const LIC_INTL := 3
+
+
+## the company may work in the country: at home always; abroad with the international licence and the
+## country's permit (CO.wp, «Дозвіл на роботу» in the country's card)
+static func cty_ok(sim: Variant, cid: int) -> bool:
+	var CO: Dictionary = sim.CO
+	if CO.hq == null or cid == int(sim.PL[CO.hq].cid):
+		return true
+	return int(CO.tier) >= LIC_INTL and sim.wp_ok(cid)
+
+
+## why the company may not take the contract now ("" — it may): a licence for the kind of transport, abroad
+## the international one and the countries' permits, the permit for the dangerous or special cargo
+static func why(sim: Variant, O: Dictionary) -> String:
+	var CO: Dictionary = sim.CO
+	for pid in [int(O.from), int(O.to)]:
+		var cid: int = sim.PL[pid].cid
+		if cty_ok(sim, cid):
+			continue
+		if int(CO.tier) < LIC_INTL:
+			return "Потрібна ліцензія «%s»" % D.LIC[LIC_INTL].n
+		if sim.wp_wait(cid):
+			return "Дозвіл у країні %s ще оформлюється" % sim.states[cid].name
+		return "Потрібен дозвіл на роботу в країні %s" % sim.states[cid].name
+	for m in O.ref:
+		var t: int = LIC_M.get(m, 1)
+		if int(CO.tier) < t:
+			return "Потрібна ліцензія «%s»" % D.LIC[t].n
+	var cg: Dictionary = sim.cargo_i[O.cg]
+	for m in O.ref:
+		for id in sim.perm_need(cg, m):
+			if not sim.perm_ok(id):
+				return "Потрібна ліцензія «%s»" % String(sim.perm_i[id].n).split(":")[0]
+	return ""
+
+
+## the exchange's groups: «Локальні» (in one country by road), «Міжнародні» (across a border), «Мультимодальні»
+## (a train, a ship or a plane on the way), «Небезпечні» (a permit for the cargo)
+static func kinds(sim: Variant, O: Dictionary) -> Dictionary:
+	var A: Dictionary = sim.PL[int(O.from)]
+	var B: Dictionary = sim.PL[int(O.to)]
+	var multi: bool = O.ref.any(func(m): return m != "road")
+	var cg: Dictionary = sim.cargo_i[O.cg]
+	return {"local": A.cid == B.cid and not multi, "intl": A.cid != B.cid, "multi": multi, "dang": bool(cg.get("dg", false)) or bool(cg.get("cls", false))}
+
+
 static func offer(sim: Variant, oid: int) -> Dictionary:
 	for O in of(sim).off:
 		if int(O.id) == oid:
@@ -344,6 +403,9 @@ static func take(sim: Variant, oid: int) -> Dictionary:
 	var O := offer(sim, oid)
 	if O.is_empty():
 		return {}
+	var y := why(sim, O)
+	if y != "":
+		return SimActions._toast("warn", "Контракт поки недоступний", y)
 	I.off.erase(O)
 	var C: Dictionary = O.duplicate(true)
 	C.id = int(I.uid)
@@ -519,7 +581,7 @@ static func bot(sim: Variant) -> void:
 	var capm := 0.0
 	for v in CO.veh:
 		capm += D.VT[v.t].cap * 5.0
-	var L: Array = I.off.filter(func(O): return area.has(O.from) and area.has(O.to))
+	var L: Array = I.off.filter(func(O): return area.has(O.from) and area.has(O.to) and why(sim, O) == "")
 	L.sort_custom(func(a, b): return a.rate * a.tpm > b.rate * b.tpm)
 	for O in L:
 		var add: float = O.tpm * (1.0 if O.from == CO.hq or O.to == CO.hq else 2.0)

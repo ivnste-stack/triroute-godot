@@ -524,7 +524,7 @@ func advice() -> Array:
 		A.append(["warn", "%d од. техніки зношені (стан нижче 45%%): більше аварій і поломок. Ремонт — у вікні «Автопарк»." % lo])
 	if CO.morale < 40:
 		A.append(["warn", "Моральний дух %.0f/100 — ризик страйку й аварій. Підніміть зарплати або найміть HR-директора." % CO.morale])
-	if not CO.has("ind") and sim.lic_ok().ok:
+	if sim.lic_ok().ok:
 		A.append(["good", "Можна отримати ліцензію [b]«%s»[/b]!" % D.LIC[sim.lic_nx()].n])
 	if CO.tier >= 1 and not CO.veh.any(func(v): return D.VT[v.t].mode == "road"):
 		A.append(["warn", "Ліцензія дозволяє міжміські рейси, але у вас немає фургона чи вантажівки."])
@@ -568,40 +568,39 @@ func _home(body: VBoxContainer) -> void:
 	body.add_child(_sect("Порадник"))
 	for a in advice():
 		body.add_child(_adv(a[0], a[1]))
-	if not CO.has("ind"):   # the industry mode: an open world, no licences or permits
-		body.add_child(_sect("Ліцензії"))
-		var lic := sim.lic_ok()
-		var lv := Ui.vbox(6)
-		for i in D.LIC.size():
-			var l: Dictionary = D.LIC[i]
-			if l.get("hide") or sim.lic_skip(i):
-				continue
-			var got: bool = i <= CO.tier
-			var cur: bool = i == CO.tier
-			var nx: bool = i == sim.lic_nx()
-			var pill_t: String = "Поточна" if cur else ("Отримано" if got else ("Наступна" if nx else "%.1f★ · %s" % [(maxf(3.0, l.rat - .5) if CO.get("fast", false) and l.rat > 0 else l.rat), Ui.usd(l.cost)]))
-			var head := Ui.hbox(10, [_tt("%d. %s" % [i - (1 if i >= 4 and sim.lic_skip(3) else 0), l.n], l.d, "check" if got else "lock", Ui.GOOD if got else (Ui.WARN if nx else Ui.MUTED)),
-				Ui.pill(pill_t, "acc" if cur else ("good" if got else ("warn" if nx else "")))])
-			var v := Ui.vbox(10, [head])
-			if nx:
-				var kv := GridContainer.new()
-				kv.columns = 2
-				kv.add_theme_constant_override("h_separation", 12)
-				kv.add_theme_constant_override("v_separation", 6)
-				for x in lic.r:
-					var a := _icl("check" if x[0] else "lock", x[1], Ui.GOOD if x[0] else Ui.MUTED)
-					a.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-					kv.add_child(a)
-					var n := Ui.num(x[2], 13, Ui.GOOD if x[0] else Ui.FG)
-					n.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-					kv.add_child(n)
-				v.add_child(kv)
-				var b := _btn("Отримати ліцензію · " + Ui.usd(l.cost), "pri sm" if lic.ok else "sm", "doc", func(): _do(sim.act_lic()), lic.ok)
-				b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-				v.add_child(b)
-			lv.add_child(_blk(v, Ui.ACCENT if cur else (Color(241 / 255.0, 196 / 255.0, 83 / 255.0, .45) if nx else Ui.LINE), 1.0 if got or nx else .55))
-		body.add_child(lv)
-		_perm_sect(body)
+	body.add_child(_sect("Ліцензії"))
+	var lic := sim.lic_ok()
+	var lv := Ui.vbox(6)
+	for i in D.LIC.size():
+		var l: Dictionary = D.LIC[i]
+		if l.get("hide") or sim.lic_skip(i):
+			continue
+		var got: bool = i <= CO.tier
+		var cur: bool = i == CO.tier
+		var nx: bool = i == sim.lic_nx()
+		var pill_t: String = "Поточна" if cur else ("Отримано" if got else ("Наступна" if nx else "%.1f★ · %s" % [(maxf(3.0, l.rat - .5) if CO.get("fast", false) and l.rat > 0 else l.rat), Ui.usd(l.cost)]))
+		var head := Ui.hbox(10, [_tt("%d. %s" % [i - (1 if i >= 4 and sim.lic_skip(3) else 0), l.n], l.d, "check" if got else "lock", Ui.GOOD if got else (Ui.WARN if nx else Ui.MUTED)),
+			Ui.pill(pill_t, "acc" if cur else ("good" if got else ("warn" if nx else "")))])
+		var v := Ui.vbox(10, [head])
+		if nx:
+			var kv := GridContainer.new()
+			kv.columns = 2
+			kv.add_theme_constant_override("h_separation", 12)
+			kv.add_theme_constant_override("v_separation", 6)
+			for x in lic.r:
+				var a := _icl("check" if x[0] else "lock", x[1], Ui.GOOD if x[0] else Ui.MUTED)
+				a.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				kv.add_child(a)
+				var n := Ui.num(x[2], 13, Ui.GOOD if x[0] else Ui.FG)
+				n.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+				kv.add_child(n)
+			v.add_child(kv)
+			var b := _btn("Отримати ліцензію · " + Ui.usd(l.cost), "pri sm" if lic.ok else "sm", "doc", func(): _do(sim.act_lic()), lic.ok)
+			b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+			v.add_child(b)
+		lv.add_child(_blk(v, Ui.ACCENT if cur else (Color(241 / 255.0, 196 / 255.0, 83 / 255.0, .45) if nx else Ui.LINE), 1.0 if got or nx else .55))
+	body.add_child(lv)
+	_perm_sect(body)
 	var ch := []
 	for g in [["coins", "Гроші на кінець місяця", CO.hist.cash, Ui.WARM, true], ["chart", "Виручка за місяць", CO.hist.rev, Ui.ACCENT, false]]:
 		var v := Ui.vbox(8, [_icl(g[0], g[1].to_upper(), Ui.MUTED, 10)])
@@ -1396,7 +1395,7 @@ func _fleet(body: VBoxContainer) -> void:
 		var stv: Array = ST.get(v.st, ["—", ""])
 		var pc := Ui.hbox(0, [Ui.pill(stv[0], stv[1])])
 		var cond_c: Control = _meter(cond / 100, Ui.GOOD if cond > 65 else (Ui.WARN if cond > 40 else Ui.BAD))
-		if D.TANK.has(v.t):   # the tank: what is left (on a trip: what will be left at its end)
+		if D.TANK.has(v.t) and sim.tanks_on():   # the tank: what is left (on a trip: what will be left at its end)
 			var fl := 0.0
 			for x in g:
 				fl += sim.v_fl(x)

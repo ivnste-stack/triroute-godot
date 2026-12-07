@@ -896,6 +896,8 @@ func load_state(d: Dictionary) -> void:
 			set(k, c[k])
 	R._a = c.R
 	RX._a = c.RX
+	if not tanks_on():
+		fuel_off()
 	_cps_road = null   # caches over the places and the board: built again for the loaded game
 	_rc_t = -1
 	_nh_key = ""   # the nearest hubs and the firms' weights of the old game

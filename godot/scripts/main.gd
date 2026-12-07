@@ -1221,6 +1221,11 @@ func _on_world(w: Dictionary) -> void:
 			map.company_colors()
 		elif _args.has("days"):
 			session.run_days(int(_args.days))
+		if _args.has("cty") and session.sim.CO.hq != null:   # test: a country's card (--cty=hq: the headquarters')
+			map_ui.show_country(int(session.sim.PL[session.sim.CO.hq].cid) if String(_args.cty) == "hq" else int(_args.cty))
+		if _args.has("indshow") and NetInd.on(session.sim) and NetInd.of(session.sim).off.size():   # test: an offer's towns on the map
+			var O0: Dictionary = NetInd.of(session.sim).off[int(_args.indshow)]
+			map_ui.show_order({"id": -2000000 - int(O0.id), "from": O0.from, "to": O0.to, "ioff": int(O0.id)})
 		if _args.has("natsite") and InfGov.on(session.sim):   # test: «Країна» lines being built (InfBuild), a few days on
 			var sm := session.sim
 			var I := InfWorld.of(sm)

@@ -52,8 +52,32 @@ func test_world_of_plants_and_contract_offers() -> String:
 			return "bulk freight by air: %s t/month of %s" % [O.tpm, O.p]
 	if not sim.CO.board.is_empty() or sim.co_board_max() != 0:
 		return "one-off orders on the board"
-	if not sim.wp_ok(sim.PL[I.pl.back().pid].cid) or not sim.perm_ok("adr"):
-		return "the world is not open: permits needed"
+	# licences step by step: the home country's roads first; abroad the international licence and the permits
+	if int(sim.CO.tier) != 1 or sim.perm_ok("adr"):
+		return "the start: licence %d, ADR %s" % [sim.CO.tier, sim.perm_ok("adr")]
+	var home: int = sim.PL[sim.CO.hq].cid
+	var abroad: Array = I.off.filter(func(O): return sim.PL[O.from].cid != home or sim.PL[O.to].cid != home)
+	if abroad.is_empty() or abroad.any(func(O): return NetInd.why(sim, O) == ""):
+		return "a contract abroad without the international licence"
+	if NetInd.take(sim, int(abroad[0].id)).get("tone", "") != "warn" or not I.ctr.is_empty():
+		return "a contract abroad was taken"
+	if sim.act_wp(sim.PL[abroad[0].to if sim.PL[abroad[0].to].cid != home else abroad[0].from].cid).get("tone", "") != "warn":
+		return "a country's permit before the international licence"
+	sim.CO.tier = 3
+	var cid: int = sim.PL[abroad[0].to].cid if sim.PL[abroad[0].to].cid != home else sim.PL[abroad[0].from].cid
+	sim.CO.cash = 1e6
+	sim.act_wp(cid)
+	sim.CO.wp[str(cid)].d = sim.day
+	sim.wp_day()
+	if not NetInd.cty_ok(sim, cid) or not sim.co_scope(sim.PL.filter(func(p): return p.cid == cid)[0]):
+		return "the permit does not open the country"
+	# no filling stations: the fuel is paid as the trips go
+	if not sim.fst.is_empty() or sim.tanks_on():
+		return "filling stations in the industry"
+	# abroad the partners' terminals are not open: only the hubs the company buys
+	for p in sim.PL:
+		if p.cid != home and sim.n_kind(p.id) == "part":
+			return "a partner's terminal abroad in %s" % p.name
 	return ""
 
 
@@ -95,7 +119,10 @@ func test_breaking_a_contract_costs_a_fine() -> String:
 		return "no native module"
 	var sim := _game(777)
 	var I := NetInd.of(sim)
-	var O: Dictionary = I.off[0]
+	var av: Array = I.off.filter(func(O): return NetInd.why(sim, O) == "")
+	if av.is_empty():
+		return "no contract the company may take at the start"
+	var O: Dictionary = av[0]
 	NetInd.take(sim, int(O.id))
 	if I.ctr.size() != 1 or I.off.has(O):
 		return "the contract was not taken"

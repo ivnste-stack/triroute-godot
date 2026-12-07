@@ -615,8 +615,6 @@ func perm_need(cg: Variant, mode: String) -> Array:
 
 
 func perm_ok(id: String) -> bool:
-	if CO.has("ind"):   # the industry mode: an open world, no permits
-		return true
 	return CO.has("perm") and CO.perm.has(id) and CO.perm[id].until > day
 
 
@@ -1330,6 +1328,18 @@ func fst_name(i: int) -> String:
 	return "%s · %s" % [D.FUEL_BRANDS[fst[i].br].n, fst[i].nm]
 
 
+## the tanks and the filling stations: not in «Альтернатива» of the industry, where a trip's fuel is simply
+## counted and paid as it goes (the month's «Пальне»)
+func tanks_on() -> bool:
+	return not CO.has("ind")
+
+
+## «Альтернатива» of the industry: no filling stations on the map or in the routes
+func fuel_off() -> void:
+	fst = []
+	fst_at = {}
+
+
 func tank(t: String) -> float:
 	return float(D.TANK.get(t, 0))
 
@@ -1469,7 +1479,7 @@ func fst_near(x: float, z: float) -> int:
 ## the fuel of a planned road trip without doing it (what the panels show): P is a plan of co_plan1; fill0: fill
 ## up at the station where the vehicle stands before it leaves
 func fuel_plan(k: Dictionary, P: Dictionary, chosen: Array = [], auto: bool = false, fill0: bool = false) -> Variant:
-	if k.mode != "road" or P.get("vids", []).is_empty() or P.get("chain") or not D.TANK.has(P.t):
+	if k.mode != "road" or P.get("vids", []).is_empty() or P.get("chain") or not D.TANK.has(P.t) or not tanks_on():
 		return null
 	var fl0 := 1e9
 	var hub := true
