@@ -142,6 +142,47 @@ static func line(mu: Node, sim: Variant, kind: String, ek: String) -> bool:
 	return true
 
 
+# ====================================================================== a deposit («Країна» from scratch)
+static func dep(mu: Node, sim: Variant, id: int) -> bool:
+	var I := InfWorld.of(sim)
+	if id < 0 or id >= I.deps.size():
+		return false
+	var d: Dictionary = I.deps[id]
+	var r: String = String(d.r)
+	var c0 := InfGov.me(sim)
+	mu._pol_head("Родовище: %s" % InfZone.name_of(r).to_lower(), "%s · %s" % [InfGov.nm(sim, int(d.cid)), InfReg.name_of(sim, InfReg.at(sim, float(d.x), float(d.z)))], String(InfData.DEP[r][1]), InfLayer.ICON)
+	mu.map.infl.sel = {"kind": "dep", "id": id}
+	var B: VBoxContainer = mu._insp_body
+	var tw := InfEnt.dep_town(sim, d)
+	var rich: float = float(d.rich)
+	B.add_child(_chips([_chip(String(InfData.DEP[r][1]), "Багатство", "%d%%" % roundi(rich * 100), Ui.GOOD if rich >= 1.0 else (Ui.FG if rich >= .6 else Ui.WARN)),
+		_chip("home", "Місто", I.cities[int(tw[0])].name if int(tw[0]) >= 0 else "—"),
+		_chip("road", "Відстань", "%d км" % roundi(float(tw[1])) if int(tw[0]) >= 0 else "далеко")]))
+	if int(d.cid) != c0:
+		B.add_child(_wrap("Родовище іншої держави: розробляти його може лише вона.", 12, Ui.MUTED))
+		return true
+	B.add_child(W._sect("Що тут можна збудувати"))
+	for k in InfEnt.types_dep(r):
+		var F: Dictionary = InfData.FAC[k]
+		var kk: String = k
+		var err := InfEnt.err_dep(sim, c0, d, k)
+		var r0: String = F.out.keys()[0]
+		var made := float(F.out[r0]) * InfEnt.cap_of(k, 1) * clampf(rich, .3, 2.0)
+		var nm := Ui.vbox(0, [Ui.label(F.n, 13, Ui.FG if err == "" else Ui.MUTED), Ui.label("%s %s/добу · %s · %d дн." % [InfData.num(made), InfData.unit(r0), Ui.usd(InfEnt.cost_of(k)), roundi(InfEnt.days_of(k))], 11, Ui.MUTED)])
+		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var act: Control
+		if err == "":
+			act = W._btn("Будувати", "pri sm", "crane", func():
+				mu.acted.emit(InfEnt.order(sim, c0, kk, -1, id))
+				mu._build_pol())
+		else:
+			act = _wrap(err, 11, Ui.MUTED)
+			act.custom_minimum_size.x = 110
+		B.add_child(Ui.margin(Ui.hbox(9, [Ui.icon(InfData.CLS[int(F.c)][2], 16, Color(InfData.CLS[int(F.c)][3])), nm, act]), 0, 4, 0, 4))
+	B.add_child(Ui.hint("Підприємство на родовищі працює від найближчого міста: його люди їздять сюди, його ринок забирає видобуте. Що багатше родовище, то більше воно дає. Окремої лінії до міста не потрібно, але дорога до сусідніх міст розширить ринок.", "bulb"))
+	return true
+
+
 # ====================================================================== an enterprise
 static func ent(mu: Node, sim: Variant, id: int) -> bool:
 	var I := InfWorld.of(sim)
@@ -152,6 +193,8 @@ static func ent(mu: Node, sim: Variant, id: int) -> bool:
 	var cls: Array = InfData.CLS[int(e.c)]
 	var ct: Dictionary = I.cities[int(e.city)]
 	var where: String = ("у місті %s" if e.get("in", false) else "за містом %s") % ct.name
+	if e.get("at", false):
+		where = "на родовищі, працює від міста %s" % ct.name
 	mu._pol_head(F.n, "%s · %s, %s" % [cls[0], where, sim.states[int(e.cid)].name], cls[2], InfLayer.ICON)
 	var B: VBoxContainer = mu._insp_body
 	var why := InfSim.why(e)
@@ -159,6 +202,22 @@ static func ent(mu: Node, sim: Variant, id: int) -> bool:
 	wl.custom_minimum_size.x = 0
 	wl.size_flags_horizontal = Control.SIZE_EXPAND_FILL   # the reason wraps by the state: the card keeps its width
 	B.add_child(Ui.hbox(8, [_state_pill(e.st), wl]))
+	if InfEnt.on(I):   # «Країна» from scratch: its level, and one up for the points of experience
+		var l: int = int(e.get("lvl", 1))
+		var u := InfEnt.up_of(e)
+		var row := Ui.hbox(8, [Ui.icon("star", 15, Ui.WARN), Ui.label("Рівень %d з %d" % [l, InfEnt.MAX_LVL], 13, Ui.FG)])
+		var sp := Control.new()
+		sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(sp)
+		if u.size() and int(e.cid) == InfGov.me(sim):
+			var eid: int = int(e.id)
+			var c: int = int(e.cid)
+			row.add_child(W._btn("Покращити · %d ★" % int(u[2]), "pri sm", "up", func():
+				mu.acted.emit(InfEnt.order_up(sim, c, eid))
+				mu._build_pol(), InfEnt.xp(sim, c) >= float(u[2]),
+				"Рівень %d: потужність ×%.1f, обладнання краще. %d очок досвіду (є %d) і %s, %d дн." % [l + 1, float(InfEnt.LVL_CAP[l + 1]) / float(InfEnt.LVL_CAP[l]),
+				int(u[2]), int(InfEnt.xp(sim, c)), Ui.usd(float(u[0])), roundi(float(u[1]))]))
+		B.add_child(row)
 	if not e.get("in", false):   # the networks it needs, joined or not
 		B.add_child(W._sect("Мережі"))
 		var first := ""

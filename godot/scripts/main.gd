@@ -1231,6 +1231,28 @@ func _on_world(w: Dictionary) -> void:
 			MapVis.set_inf_net(k)
 			session.run_days(int(_args.get("natdays", "12")))
 			print("TEST natsite: %d projects of %s" % [InfBuild.of_state(sm, c0).size(), k])
+		if _args.has("natbuild") and InfGov.on(session.sim):   # test: «Країна» from scratch — the player orders a few works, days on
+			var sm := session.sim
+			var I := InfWorld.of(sm)
+			var c0 := InfGov.me(sm)
+			var cts: Array = I.cities.filter(func(ct): return int(ct.cid) == c0)
+			cts.sort_custom(func(a, b): return float(a.pop) > float(b.pop))
+			InfWin.city_pick = int(cts[0].id)
+			var res := [InfEnt.order(sm, c0, "solar", int(cts[0].id)), InfEnt.order(sm, c0, "pump", int(cts[0].id))]
+			for k in ["grain_farm", "forestry", "stone_q"]:
+				for d in I.deps:
+					if InfEnt.err_dep(sm, c0, d, k) == "":
+						res.append(InfEnt.order(sm, c0, k, -1, int(d.id)))
+						break
+			session.run_days(int(_args.get("natdays", "12")))
+			if _args.natbuild == "grain":
+				res.append(InfEnt.order(sm, c0, "grain_mill", int(cts[0].id)))
+			print("TEST natbuild: ", res.map(func(r): return r.get("t", "")), " ents ", I.ents.filter(func(e): return int(e.cid) == c0).size())
+			if _args.has("infzoom"):
+				map.camera.look_at_point(Vector2(cts[0].x, cts[0].z + .1), float(_args.infzoom))
+				map.camera.tx = map.camera.ttx
+				map.camera.tz = map.camera.ttz
+				map.camera.dist = map.camera.tdist
 		if _args.has("maplayer"):   # test: the map's layer (--maplayer=res)
 			hud.mode_changed.emit(String(_args.maplayer))
 		session.set_speed(int(_args.get("speed", "0")))

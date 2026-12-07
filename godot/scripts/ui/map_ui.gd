@@ -1122,7 +1122,7 @@ func show_inf(kind: String, id: int) -> void:
 		return
 	if kind == "ent":   # a factory inside a town is not on the map: its town is ringed
 		var e: Dictionary = InfLayer.ent(InfWorld.of(session.sim), id)
-		if e.get("in", false):
+		if e.get("in", false) and not e.get("at", false):
 			map.infl.sel = {"kind": "city", "id": int(e.city)}
 	_build_pol()
 
@@ -1176,7 +1176,13 @@ func _build_pol() -> void:
 		if _pol_panel.kind == "inf_line":
 			ok = InfCard.line(self, sim, String(_pol_panel.net), String(_pol_panel.ek))
 		else:
-			ok = InfCard.ent(self, sim, int(_pol_panel.id)) if _pol_panel.kind == "inf_ent" else InfCard.city(self, sim, int(_pol_panel.id))
+			match String(_pol_panel.kind):
+				"inf_ent":
+					ok = InfCard.ent(self, sim, int(_pol_panel.id))
+				"inf_dep":
+					ok = InfCard.dep(self, sim, int(_pol_panel.id))
+				_:
+					ok = InfCard.city(self, sim, int(_pol_panel.id))
 		if not ok:
 			close_insp()
 			return

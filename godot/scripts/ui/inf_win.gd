@@ -509,7 +509,10 @@ func city(body: VBoxContainer) -> void:
 		_pw()._st("heart", "Здоров'я", _pct(float(ct.health)), "забруднення %s" % _pct(float(ct.pol)), "", "" if float(ct.health) >= .85 else "warn"),
 		_pw()._st("factory", "Підприємства", "%d" % mine.size(), "у місті %d · поруч %d" % [inside.size(), near.size()])]))
 	var nxt: int = int(ct.lvl) + 1
-	if nxt < InfData.LVL.size():
+	if InfEnt.on(I) and InfGov.on(sim):   # «Країна» from scratch: what may be built here
+		if int(ct.cid) == InfGov.me(sim):
+			_build_in(body, ct)
+	elif nxt < InfData.LVL.size():
 		body.add_child(Ui.hint("Рівень «%s» — від %s жителів. Без ваших ліній власні дрібні джерела дають місту лише %d%% потреб — воно тримається, але не росте. Що більше потреб привозять ваші лінії, то швидше воно росте, а з ним і попит: лінії, що вистачали, згодом доведеться підвищувати." % [InfData.LVL[nxt][0], Ui.people(float(InfData.LVL[nxt][1])), roundi(InfSim.BASE * 100)], "bulb"))
 	# the provision and the needs side by side
 	var prov := Ui.vbox(2)
@@ -562,11 +565,122 @@ func city(body: VBoxContainer) -> void:
 			var eid: int = int(e.id)
 			var nm := Ui.hbox(8, [Ui.icon(cls[2], 16, Color(cls[3])), Ui.vbox(0, [Windows._b(F.n, 13), Ui.label(cls[0], 11, Ui.MUTED)])])
 			var stc := _st_tip(e)
+			if InfEnt.on(I):   # from scratch: its level, and one up for the points of experience
+				var u := InfEnt.up_of(e)
+				var mine_: bool = int(e.cid) == InfGov.me(sim)
+				var ub: Control = Ui.label("макс.", 12, Ui.MUTED)
+				if u.size() and mine_:
+					var ok: bool = InfEnt.xp(sim, int(e.cid)) >= float(u[2])
+					ub = Windows._btn("%d ★" % int(u[2]), "sm", "up", func(): w._do(InfEnt.order_up(sim, int(e.cid), eid)), ok,
+						"Покращити до рівня %d: %d очок досвіду й %s, %d дн. Потужність ×%.1f." % [int(e.get("lvl", 1)) + 1, int(u[2]), _usd(float(u[0])), roundi(float(u[1])),
+						float(InfEnt.LVL_CAP[int(e.get("lvl", 1)) + 1]) / float(InfEnt.LVL_CAP[int(e.get("lvl", 1))])])
+				rows.append([nm, Ui.num("%d" % int(e.get("lvl", 1)), 13), Ui.num(_pct(float(e.f)), 13, _q_col(float(e.f))), stc, ub])
+				go.append(func(): w._do({"inf_ent": eid}))
+				continue
 			rows.append([nm, Ui.num(_pct(float(e.f)), 13, _q_col(float(e.f))), stc])
 			go.append(func(): w._do({"inf_ent": eid}))
+		if InfEnt.on(I):
+			var tbl := _tb([["Підприємство", 0, false], ["Рів.", 34, true], ["Завант.", 56, true], ["Стан", 120, false, true], ["", 74, false]], rows)
+			_link_rows(tbl, go)
+			body.add_child(tbl)
+			continue
 		var tb := _tb([["Підприємство", 0, false], ["Завант.", 56, true], ["Стан", 128, false, true]], rows)
 		_link_rows(tb, go)
 		body.add_child(tb)
+
+
+# ---------------------------------------------------------------------- «Країна» from scratch: building in a town
+static var b_cls := -1   # the class of works shown (-1: what the town lacks most, those it can have)
+
+
+func _build_in(body: VBoxContainer, ct: Dictionary) -> void:
+	var c: int = int(ct.cid)
+	var lv := InfEnt.level(sim, c)
+	var X := InfGov.S(sim, c)
+	var nx: int = mini(lv + 1, InfEnt.XP_L.size() - 1)
+	body.add_child(W._sect("Будівництво в місті"))
+	body.add_child(_stats([
+		_pw()._st("star", "Досвід", "рівень %d" % lv, "%d очок · до рівня %d: %d" % [int(InfEnt.xp(sim, c)), nx, maxi(0, int(InfEnt.XP_L[nx]) - int(X.get("xp_t", 0.0)))] if lv < InfEnt.XP_L.size() - 1 else "%d очок" % int(InfEnt.xp(sim, c))),
+		_pw()._st("coins", "Казна", _usd(InfGov.cash(sim, c)), "половина ціни — одразу, решта — матеріали щодня")]))
+	if String(ct.get("cap_b", "")) != "":
+		body.add_child(Ui.hint("Місто впирається в межу свого рівня: щоб рости далі, йому потрібна будівля «%s»." % InfEnt.CITY_B[ct.cap_b].n, "alert"))
+	# the town's own buildings
+	var rows := []
+	for b in InfEnt.CITY_B:
+		var B: Dictionary = InfEnt.CITY_B[b]
+		var bid: String = b
+		var err := InfEnt.err_b(sim, c, ct, b)
+		var have: bool = ct.get("bld", {}).has(b)
+		var nm := Ui.hbox(8, [Ui.icon(String(B.ic), 16, Ui.GOOD if have else Ui.ACCENT), Ui.vbox(0, [Windows._b(String(B.n), 13), _wrap(String(B.d), 11)])])
+		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var act: Control
+		if have:
+			act = Ui.label("є", 12, Ui.GOOD)
+		elif err != "":
+			act = _why(err)
+		else:
+			act = Windows._btn("Будувати", "pri sm", "crane", func(): w._do(InfEnt.order_b(sim, c, int(ct.id), bid)), true)
+		rows.append([nm, Ui.num(_usd(float(B.cost)), 12), Ui.num("%d дн." % roundi(float(B.days)), 12, Ui.FG2), act])
+	body.add_child(_tb([["Будівля міста", 0, false], ["Ціна", 70, true], ["Строк", 54, true], ["", 110, false]], rows))
+	# the works: what the town lacks first
+	var opts := [[-1, "Чого бракує місту", "alert"]]
+	for i in InfData.CLS.size():
+		if i in [15]:
+			continue
+		opts.append([i, InfData.CLS[i][0], InfData.CLS[i][2]])
+	body.add_child(Ui.hbox(10, [Ui.lbl("Підприємства"), Dropdown.make(opts, b_cls, func(v):
+		b_cls = int(v)
+		w._do({}), 30)]))
+	var ks: Array = InfEnt.types_city()
+	var got: Dictionary = ct.get("got", {})
+	if b_cls < 0:   # the makers of what the town gets least of, and of what its works stand for
+		var want := {}
+		for r in ct.get("nd", {}):
+			if float(got.get(r, 1.0)) < .9:
+				want[r] = true
+		for e in I.ents:
+			if int(e.city) == int(ct.id) and str(e.get("lim", "")).begins_with("raw:"):
+				want[str(e.lim).substr(4)] = true
+		ks = ks.filter(func(k): return want.has(String(InfData.FAC[k].out.keys()[0])))
+	else:
+		ks = ks.filter(func(k): return int(InfData.FAC[k].c) == b_cls)
+	ks = ks.filter(func(k): return InfEnt.tier(k) <= lv + 1)
+	ks.sort_custom(func(a, b): return InfEnt.tier(a) * 1e12 + InfEnt.cost_of(a) < InfEnt.tier(b) * 1e12 + InfEnt.cost_of(b))
+	rows = []
+	for k in ks:
+		var F: Dictionary = InfData.FAC[k]
+		var kk: String = k
+		var err := InfEnt.err_city(sim, c, ct, k)
+		var r0: String = F.out.keys()[0]
+		var made := float(F.out[r0]) * InfEnt.cap_of(k, 1)
+		var cls: Array = InfData.CLS[int(F.c)]
+		var ins := []
+		for r in InfData.ins(k, 0):
+			if not InfSim.minor(k, r):
+				ins.append(InfData.rn(r).to_lower())
+		var sub_ := "%s %s %s/добу" % ["дає" if ins.is_empty() else "з: " + ", ".join(ins) + " → ", InfData.num(made), InfData.unit(r0)]
+		var nm := Ui.hbox(8, [Ui.icon(cls[2], 16, Color(cls[3]) if err == "" else Ui.MUTED), Ui.vbox(0, [Windows._b(F.n, 13), _wrap(sub_, 11)])])
+		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var act: Control = _why(err) if err != "" else Windows._btn("Будувати", "pri sm", "crane", func(): w._do(InfEnt.order(sim, c, kk, int(ct.id))), true,
+			"%s: %s, %d дн. Рівень 1 — %d%% звичайної потужності; далі покращуйте за досвід." % [F.n, _usd(InfEnt.cost_of(k)), roundi(InfEnt.days_of(k)), roundi(float(InfEnt.LVL_CAP[1]) * 100)])
+		rows.append([nm, Ui.num(_usd(InfEnt.cost_of(k)), 12), Ui.num("%d дн." % roundi(InfEnt.days_of(k)), 12, Ui.FG2), act])
+	body.add_child(_tb([["Підприємство", 0, false], ["Ціна", 70, true], ["Строк", 54, true], ["", 110, false]], rows,
+		"Місту всього вистачає з того, що можна збудувати тут. Шахти, кар'єри, свердловини, ферми й лісгоспи будуються на родовищах — клікніть родовище на мапі."))
+	body.add_child(Ui.hint("Шахти, ферми, лісгоспи й свердловини стоять на родовищах своїх зон (шар «Природні ресурси») і працюють від найближчого міста до %d км. Досвід держави росте з виробництва й будівництва: нові рівні відкривають складніші заводи, очки досвіду йдуть на покращення." % roundi(InfEnt.REACH), "bulb"))
+
+
+static func _why(t: String) -> Label:
+	var l := Ui.label(t, 11, Ui.MUTED)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size.x = 110
+	return l
+
+
+static func _wrap(t: String, fs: int) -> Label:
+	var l := Ui.label(t, fs, Ui.MUTED)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size.x = 160
+	return l
 
 
 # ====================================================================== «Держави»

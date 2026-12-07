@@ -296,9 +296,11 @@ func _entries() -> Array:
 				if nk != "":   # the network of the layer (the player's and the states' alike)
 					var cs := Color(InfRoads.KINDS[nk][3]).lerp(Color(.42, .46, .5), .2) * .92
 					out.append([{"t": "line", "c": Color(cs, 1.0), "h": 3.0}, InfRoads.KINDS[nk][0]])
+				if InfEnt.on(InfWorld.of(sim)):   # from scratch: the deposits no works stands on yet
+					out.append([{"t": "infq", "i": "ore", "c": Color("#e6cf86")}, "Родовища (колір — зона ресурсу)"])
 				var have := {}
 				for e in InfWorld.of(sim).ents:
-					if not e.get("in", false):
+					if not e.get("in", false) or e.get("at", false):
 						have[int(e.c)] = true
 				for i in InfData.CLS.size():
 					if have.has(i):

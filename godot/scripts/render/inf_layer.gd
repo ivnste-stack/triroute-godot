@@ -57,7 +57,7 @@ func _process(_d: float) -> void:
 	_mk.set_camera(camera, size)
 	# the few drawn here (the road being laid, the rings of the selection and the contracts, the hovered name):
 	# again with the camera only while there are any
-	var few: bool = draft.size() > 0 or draft_hover.size() > 0 or sel != null or (hover != null and hover.kind == "ent") or InfCtr.taken(I).size() > 0 \
+	var few: bool = draft.size() > 0 or draft_hover.size() > 0 or sel != null or (hover != null and hover.kind in ["ent", "dep"]) or InfCtr.taken(I).size() > 0 \
 		or I.has("gov")   # «Країна»: the regions' names and the sites being built
 	var gk: String = "%d|%d" % [int(I.gov.get("bver", 0)), int(I.day)] if I.has("gov") else ""
 	var k := "%s|%s|%d|%s|%s|%d|%d|%d|%s|%s|%s" % [camera.global_transform if few else "", size, int(I.get("ver", 0)) / 3, hover, sel, MapVis.ver, int(I.get("rver", 0)), draft.size(), draft_hover, draft_ok, InfCtr.taken(I).map(func(x): return x.id)] + gk
@@ -134,7 +134,7 @@ func _draw_t() -> void:
 	# the selection: a ring; a settlement picked while too small to be seen from here, drawn here
 	if sel != null and sel.kind == "ent":
 		var e: Dictionary = ent(I, int(sel.id))
-		var q: Variant = _proj(e.x, e.z) if not e.is_empty() and not e.get("in", false) else null
+		var q: Variant = _proj(e.x, e.z) if not e.is_empty() and (not e.get("in", false) or e.get("at", false)) else null
 		if q != null and camera.dist <= FAR:
 			draw_rect(Rect2(q - Vector2(ES, ES), Vector2(ES, ES) * 2.0).grow(4.0), Ui.ACCENT, false, 2.0)
 	if sel != null and sel.kind == "line":   # a line picked: the whole stretch, bright
@@ -192,6 +192,15 @@ func _draw_t() -> void:
 				continue
 			draw_arc(q, h * 1.6 + 6.0, 0.0, TAU, 32, Color(GOLD, .9), 2.0, true)
 			draw_texture_rect(Icons.tex("briefcase", GOLD, 13), Rect2(q + Vector2(h * 1.1 + 2.0, -h * 1.6 - 12.0), Vector2(13, 13)), false)
+	# a deposit hovered or picked: its name
+	for o in [hover, sel]:
+		if o != null and o.kind == "dep" and int(o.id) >= 0 and int(o.id) < I.deps.size():
+			var dp: Dictionary = I.deps[int(o.id)]
+			var q: Variant = _proj(float(dp.x), float(dp.z))
+			if q != null:
+				if o == sel:
+					draw_arc(q, 12.0, 0.0, TAU, 28, Ui.ACCENT, 2.0, true)
+				_label(self, q + Vector2(14.0, 0), "%s · %s" % [InfZone.name_of(String(dp.r)), I18n.t(InfGov.nm(session.sim, int(dp.cid))) if InfGov.on(session.sim) else ""], 11, TownLayer.F_INTER_SB)
 	# the hovered enterprise's name and state: the map's label plate
 	if hover != null and hover.kind == "ent":
 		var e: Dictionary = ent(I, int(hover.id))
@@ -210,6 +219,7 @@ const OFF := 60.0   # and past which nothing of the world is drawn
 
 var _mk_key := ""
 var _em: Array = []   # the enterprises out of town: [world point, id]
+var _dm: Array = []   # «Країна» from scratch: the deposits no works stands on yet: [world point, id]
 var _cm: Array = []   # the settlements: [world point, id, level, label rectangle round the place]
 
 
@@ -222,6 +232,7 @@ func _marks(I: Dictionary) -> void:
 	_hk = ""
 	_em = []
 	_cm = []
+	_dm = []
 	var hid := {}
 	for i in InfData.CLS.size():
 		if not MapVis.vis("ic:%d" % i):
@@ -231,8 +242,25 @@ func _marks(I: Dictionary) -> void:
 		sc[k] = Color(InfData.STATE[k][1])
 	var ms := []
 	var ic := 16.0
+	if InfEnt.on(I) and MapVis.vis("inf_dep"):   # from scratch: the deposits — a ring in the zone's colour, its icon
+		var c0 := InfGov.me(session.sim) if InfGov.on(session.sim) else -1
+		var ds := 6.5
+		for d in I.deps:
+			if int(d.ent) >= 0:
+				continue
+			var zi := InfZone.idx(String(d.r))
+			var zc := Color(String(InfZone.Z[zi][1])) if zi >= 0 else Color(.8, .7, .5)
+			var own: bool = int(d.cid) == c0
+			var icn: String = String(InfData.DEP[d.r][1])
+			var p := Vector2(float(d.x), float(d.z))
+			_dm.append([p, int(d.id)])
+			ms.append(["d|%s|%s|%s" % [icn, zc.to_html(), own], func(ci: CanvasItem) -> void:
+				ci.draw_circle(Vector2.ZERO, ds + 1.5, PLATE if own else Color(PLATE, .6))
+				ci.draw_arc(Vector2.ZERO, ds + .5, 0.0, TAU, 20, Color(zc, .95 if own else .5), 1.6, true)
+				ci.draw_texture_rect(Icons.tex(icn, Color(zc.lightened(.25), 1.0 if own else .55), 9.0, 2.0), Rect2(-4.5, -4.5, 9, 9), false),
+				Rect2(-ds - 2, -ds - 2, ds * 2 + 4, ds * 2 + 4), p.x, p.y, 0.0, FAR])
 	for e in I.ents:
-		if e.get("in", false) or hid.has(int(e.c)):
+		if (e.get("in", false) and not e.get("at", false)) or hid.has(int(e.c)):
 			continue
 		var p := Vector2(e.x, e.z)
 		_em.append([p, int(e.id)])
@@ -304,6 +332,12 @@ func _near(mp: Vector2) -> Variant:
 			var q: Variant = _proj(m[0].x, m[0].y)
 			if q != null:
 				out.append({"kind": "ent", "id": m[1], "p": q, "r": 5.0 if d > FAR else EH + 4.0})
+	if d <= FAR:
+		for m in _dm:
+			if (m[0] as Vector2).distance_squared_to(g) < R * R:
+				var q: Variant = _proj(m[0].x, m[0].y)
+				if q != null:
+					out.append({"kind": "dep", "id": m[1], "p": q, "r": 9.0})
 	for m in _cm:
 		if d < SHOW[m[2]] and (m[0] as Vector2).distance_squared_to(g) < R * R:
 			var q: Variant = _proj(m[0].x, m[0].y)
@@ -334,6 +368,12 @@ func _hits() -> void:
 		var q: Variant = _proj(m[0].x, m[0].y)
 		if q != null and q.x > -30 and q.y > -30 and q.x < vw.x + 30 and q.y < vw.y + 30:
 			hits.append({"kind": "ent", "id": m[1], "p": q, "r": 5.0 if d > FAR else EH + 4.0})
+	for m in (_dm if d <= FAR else []):
+		if cull and not V.has_point(m[0]):
+			continue
+		var q: Variant = _proj(m[0].x, m[0].y)
+		if q != null and q.x > -30 and q.y > -30 and q.x < vw.x + 30 and q.y < vw.y + 30:
+			hits.append({"kind": "dep", "id": m[1], "p": q, "r": 9.0})
 	for m in _cm:
 		if d >= SHOW[m[2]]:
 			continue

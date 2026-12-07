@@ -18,6 +18,14 @@ const RESERVE := 2.0       # months of its army's upkeep a bot keeps
 static func start(sim: Variant) -> void:
 	var G := InfGov.of(sim)
 	var c0 := InfGov.me(sim)
+	if InfEnt.on(InfWorld.of(sim)):   # from scratch: no lines, no works — each bot orders its first works
+		for c in G.st:
+			if c != c0:
+				for i in 2:
+					if not InfEnt.ai(sim, c, InfGov.cash(sim, c) * .5):
+						break
+		InfTrade.scan(sim)
+		return
 	legacy(sim)
 	InfRoads.relink(sim)
 	for c in G.st:
@@ -198,6 +206,8 @@ static func _build(sim: Variant, c: int, start: bool) -> bool:
 	if not start and InfBuild.of_state(sim, c).size() >= 6:   # its crews are busy enough
 		return false
 	if not start and _raise(sim, c, budget):
+		return true
+	if InfEnt.on(I) and InfEnt.ai(sim, c, budget):   # from scratch: the works first
 		return true
 	for p in _projects(sim, I, c):
 		var nodes: Array = InfRoads.route(sim, p[0], p[1], p[2])

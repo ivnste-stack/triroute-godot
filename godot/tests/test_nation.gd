@@ -435,3 +435,73 @@ func test_nation_regions() -> String:
 	if InfReg.adj("Веренбург") != "Веренбурзька область" or InfReg.adj("Хмелополь") != "Хмелопольська область" or InfReg.adj("Сенія") != "Сенійська область":
 		return "region names: %s, %s, %s" % [InfReg.adj("Веренбург"), InfReg.adj("Хмелополь"), InfReg.adj("Сенія")]
 	return ""
+
+
+func test_nation_blank_start() -> String:
+	if not ClassDB.class_exists("TRWorldGen"):
+		return "no native module"
+	var sim: Sim = TI._game(777, true)
+	var I := InfWorld.of(sim)
+	if not InfEnt.on(I):
+		return "«Країна» does not start from scratch"
+	if not I.ents.is_empty():
+		return "%d works at the start" % I.ents.size()
+	for kind in I.get("sown", {}):
+		if not I.sown[kind].is_empty():
+			return "lines of %s at the start" % kind
+	# a deposit lies in a zone of its own resource
+	if I.deps.size() < 50:
+		return "only %d deposits" % I.deps.size()
+	for d in I.deps:
+		if InfZone.at(sim, int(d.t)) != String(d.r):
+			return "a deposit of %s in the zone «%s»" % [d.r, InfZone.at(sim, int(d.t))]
+	InfGov.init(sim, "free", "econ")
+	var G := InfGov.of(sim)
+	var c0 := InfGov.me(sim)
+	if I.ents.any(func(e): return int(e.cid) == c0) or InfGov.cash(sim, c0) < 10e6:
+		return "the player starts with works or without money"
+	if G.bq.is_empty():
+		return "the bots ordered nothing at the start"
+	# the player's orders: a works in a town, one on a deposit
+	var cts: Array = I.cities.filter(func(ct): return int(ct.cid) == c0)
+	cts.sort_custom(func(a, b): return float(a.pop) > float(b.pop))
+	var r1 := InfEnt.order(sim, c0, "solar", int(cts[0].id))
+	if String(r1.get("tone", "")) != "good":
+		return "a solar plant in the capital: %s" % r1.get("d", "")
+	var dep := -1
+	for d in I.deps:
+		if InfEnt.err_dep(sim, c0, d, "forestry") == "":
+			dep = int(d.id)
+			break
+	if dep < 0 or String(InfEnt.order(sim, c0, "forestry", -1, dep).get("tone", "")) != "good":
+		return "no forestry on the player's deposits"
+	if String(InfEnt.order(sim, c0, "solar", int(cts[0].id)).get("tone", "")) == "good":
+		return "a second solar plant ordered in the same town"
+	for d in 60:
+		sim.co_day_begin()
+		if d % 30 == 29:
+			InfSim.month(sim)
+	var mine: Array = I.ents.filter(func(e): return int(e.cid) == c0)
+	var sol: Array = mine.filter(func(e): return e.k == "solar")
+	var fo: Array = mine.filter(func(e): return e.k == "forestry")
+	if sol.is_empty() or fo.is_empty():
+		return "the orders did not become works: %s" % [mine.map(func(e): return e.k)]
+	if not sol[0].get("in") or sol[0].get("at") or not fo[0].get("at") or int(I.deps[dep].ent) != int(fo[0].id):
+		return "the works are not in their town or on their deposit"
+	if I.ents.filter(func(e): return int(e.cid) != c0).size() < 10:
+		return "the bots built only %d works in two months" % I.ents.filter(func(e): return int(e.cid) != c0).size()
+	# an improvement costs experience
+	var e0: Dictionary = sol[0]
+	InfGov.S(sim, c0).xp = 0.0
+	if String(InfEnt.order_up(sim, c0, int(e0.id)).get("t", "")) != "Бракує досвіду":
+		return "an improvement without experience"
+	var need: float = float(InfEnt.up_of(e0)[2])
+	InfGov.S(sim, c0).xp = need + 5.0
+	InfGov.add_cash(sim, c0, 50e6)
+	if String(InfEnt.order_up(sim, c0, int(e0.id)).get("tone", "")) != "good" or absf(InfEnt.xp(sim, c0) - 5.0) > .01:
+		return "the improvement did not spend its points"
+	for d in 90:
+		sim.co_day_begin()
+	if int(e0.get("lvl", 1)) != 2:
+		return "the works is still at level %d" % int(e0.get("lvl", 1))
+	return ""

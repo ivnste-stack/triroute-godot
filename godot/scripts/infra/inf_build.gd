@@ -17,14 +17,15 @@ const MAT := {
 	"gas": {"steel": .9, "cement": .1},
 	"oil": {"steel": .9, "cement": .1},
 	"net": {"cement": .6, "steel": .4},       # the ducts and the masts
-	"pass": {"steel": .6, "cement": .4}}      # the rails, the stations
+	"pass": {"steel": .6, "cement": .4},      # the rails, the stations
+	"ent": {"cement": .5, "steel": .4, "machinery": .1}}   # a works, a town's building (InfEnt)
 const MAT_SH := .5          # the materials' share of a line's price (at the usual prices)
 const SPEED := {"road": 4.0, "power": 6.0, "water": 4.0, "gas": 3.0, "oil": 3.0, "net": 12.0, "pass": 5.0}   # km a day
 const DAY0 := 10.0          # the days any project takes at least (the survey, the site)
 const CLS_T := .3           # each class up: this much longer
 const MAX_D := 360.0
 ## how much the winter slows a kind (at its depth): the earthworks most
-const WINTER := {"road": .5, "water": .4, "pass": .4, "gas": .3, "oil": .3, "power": .2, "net": .1}
+const WINTER := {"ent": .35, "road": .5, "water": .4, "pass": .4, "gas": .3, "oil": .3, "power": .2, "net": .1}
 const CREWS := 3            # the player's projects at once
 const CREWS_BOT := 3
 const DOM_SH := .3          # a day: the share of its markets' stock of a material a state's sites may take
@@ -239,6 +240,9 @@ static func act_cancel(sim: Variant, id: int) -> Dictionary:
 	var P := find(sim, id)
 	if P.is_empty():
 		return {}
+	if String(P.kind) == "ent":
+		var b := InfEnt.cancel(sim, P)
+		return {"tone": "", "t": "Будівництво скасовано", "d": "%s: повернуто %s за невиконані роботи. Куплені матеріали не повертаються." % [InfEnt.p_name(P), Ui.usd(b)]}
 	var eks: Array = P.price.keys()
 	var back := unorder(sim, String(P.kind), eks)
 	return {"tone": "", "t": "Будівництво скасовано", "d": "%s: повернуто %s за невиконані роботи. Куплені матеріали не повертаються." % [InfRoads.KINDS[P.kind][1], Ui.usd(back)]}
@@ -402,6 +406,11 @@ static func _work(sim: Variant, I: Dictionary, G: Dictionary, P: Dictionary, min
 
 ## a project done: its sides laid (those someone else laid meanwhile skipped), raised ones raised
 static func _finish(sim: Variant, I: Dictionary, G: Dictionary, P: Dictionary) -> void:
+	if String(P.kind) == "ent":   # a works or a town's building (InfEnt)
+		G.bq.erase(P)
+		G.bver = int(G.get("bver", 0)) + 1
+		InfEnt.finish(sim, P)
+		return
 	var c: int = int(P.c)
 	var kind: String = String(P.kind)
 	var cls: int = int(P.cls)

@@ -116,19 +116,24 @@ static func init(sim: Variant, nat: bool = false) -> void:
 	var R := Mulberry.new((sim.seed_value * 9173 + 0x1f) & 0xFFFFFFFF)
 	var I := {"cities": [], "deps": [], "ents": [], "uid": 1, "day": 0, "c": {}, "price": {}, "transit": [], "flow": {}, "news": [], "ver": 0}
 	if nat:
-		I.zoned = true   # «Країна»: the deposits from the resource zones
+		I.zoned = true   # «Країна»: the deposits from the resource zones …
+		I.blank = true   # … and the world from scratch: small towns, no works (InfEnt)
 	sim.CO.pol.inf = I
 	for r in InfData.RES:
 		I.price[r] = float(InfData.RES[r][3])
 	_cities(sim, I, R)
 	if nat:
 		_zone_deps(sim, I, R)
+		for ct in I.cities:
+			ct.pop = float(ct.pop) * InfEnt.POP_K
+			ct.lvl = InfData.lvl_of(float(ct.pop))
+			ct.bld = {}
 	else:
 		_deposits(sim, I, R)
-	var plan := _plan(sim, I, R)
-	_place(sim, I, R, plan)
-	_pumps(sim, I, R)
-	_villages_near_work(sim, I, R)
+		var plan := _plan(sim, I, R)
+		_place(sim, I, R, plan)
+		_pumps(sim, I, R)
+		_villages_near_work(sim, I, R)
 	_snap(sim, I)
 	InfRoads.relink(sim)   # no lines at the start: the towns live on their own (InfSim.BASE), the player joins them
 	InfSim.prime(sim)

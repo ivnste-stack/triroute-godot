@@ -255,7 +255,9 @@ func build(body: VBoxContainer) -> void:
 		var P: Dictionary = mine[i]
 		var id: int = int(P.id)
 		var kind: String = String(P.kind)
-		var nm := Ui.vbox(0, [W._b("%s · %s км" % [InfRoads.KINDS[kind][1], Ui._f(float(P.km), 0)], 13),
+		var ent: bool = kind == "ent"   # a works or a town's building (InfEnt)
+		var nm := Ui.vbox(0, [W._b(InfEnt.p_name(P), 13), Ui.label("%s%s" % [I.cities[int(P.city)].name, " · на родовищі" if int(P.get("dep", -1)) >= 0 else ""], 11, Ui.MUTED)]) if ent else \
+			Ui.vbox(0, [W._b("%s · %s км" % [InfRoads.KINDS[kind][1], Ui._f(float(P.km), 0)], 13),
 			Ui.label("клас «%s»%s" % [InfFlow.CLS_N[kind][int(P.cls)], ", підвищення" if (P.nw as Array).is_empty() else ""], 11, Ui.MUTED)])
 		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var mt := Windows._meter(float(P.prog), Ui.ACCENT)
@@ -267,7 +269,7 @@ func build(body: VBoxContainer) -> void:
 			stl = Ui.vbox(0, [Ui.label(String(BWHY[why][0]), 12, Ui.FG2 if why in ["queue", "winter"] else Ui.BAD), Ui.label(String(BWHY[why][1]), 10, Ui.MUTED)])
 		else:
 			stl = Ui.label("іде" if float(P.get("imp_d", 0.0)) <= 0 else "іде, з імпортом", 12, Ui.GOOD)
-		rows.append([Ui.hbox(8, [Ui.icon(String(InfRoads.KINDS[kind][4]), 15, Color(InfRoads.KINDS[kind][3])), nm]),
+		rows.append([Ui.hbox(8, [Ui.icon(InfEnt.p_icon(P) if ent else String(InfRoads.KINDS[kind][4]), 15, Ui.ACCENT if ent else Color(InfRoads.KINDS[kind][3])), nm]),
 			Ui.hbox(6, [mt, Ui.num(_pct(float(P.prog)), 12)]),
 			Ui.num("%d дн." % ceili(et) if et >= 0 and why != "queue" else "—", 13, Ui.FG2), stl,
 			Ui.hbox(4, [W._btn("", "sm", "up", func():
@@ -276,7 +278,7 @@ func build(body: VBoxContainer) -> void:
 				W._btn("Скасувати", "sm", "close", func(): w._do(InfBuild.act_cancel(sim, id)), true,
 					"Повернеться %d%% вартості невиконаних робіт; куплені матеріали — ні." % roundi(InfBuild.REFUND * 100.0))])])
 	body.add_child(_tb([["Проєкт", 0, false], ["Готово", 110, false], ["Лишилось", 66, true], ["Стан", 130, false], ["", 140, false]], rows,
-		"Нічого не будується. Прокладіть лінію на мапі (інструмент мереж): спершу вона стане проєктом — бригади покладуть її за кілька тижнів."))
+		"Нічого не будується. Збудуйте підприємство (вікно міста чи клік на родовище) або прокладіть лінію на мапі (інструмент мереж): спершу це стане проєктом — бригади зведуть його за кілька тижнів."))
 	# the materials the working sites want
 	var md := InfBuild.mat_day(sim, c0)
 	var mr := []
@@ -289,7 +291,7 @@ func build(body: VBoxContainer) -> void:
 	body.add_child(W._sect("Матеріали на добу"))
 	body.add_child(_tb([["Матеріал", 0, false], ["Потрібно", 84, true], ["На ринках", 84, true], ["Ціна", 70, true], ["Свої", 170, false]], mr,
 		"Бригади зараз нічого не потребують."))
-	body.add_child(Ui.hint("Половина ціни лінії — роботи, їх платите одразу; друга половина — матеріали, вони купуються щодня за ціною дня. Свої металургійні й цементні заводи, підключені лініями, роблять будівництво дешевшим і незалежним від сусідів.", "bulb"))
+	body.add_child(Ui.hint("Половина ціни лінії чи підприємства — роботи, їх платите одразу; друга половина — матеріали, вони купуються щодня за ціною дня. Свої металургійні й цементні заводи, підключені лініями, роблять будівництво дешевшим і незалежним від сусідів.", "bulb"))
 
 
 # ====================================================================== «Торгівля»

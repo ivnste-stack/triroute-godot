@@ -209,7 +209,10 @@ static func power(sim: Variant, c: int) -> float:
 ## the month's revenue it would have: the tax on what it makes, as much as it collects
 static func revenue(sim: Variant, c: int) -> float:
 	var X := S(sim, c)
-	return gdp_d(sim, c) * 30.0 * float(X.tax) * (.6 + .4 * float(X.stab))
+	var r := gdp_d(sim, c) * 30.0 * float(X.tax) * (.6 + .4 * float(X.stab))
+	if InfEnt.on(InfWorld.of(sim)):   # from scratch: the head tax too, while there is little else
+		r += InfEnt.head_tax(sim, c)
+	return r
 
 
 static func army_cost(sim: Variant, c: int) -> float:
@@ -250,13 +253,14 @@ static func init(sim: Variant, scen: String = "free", goal: String = "") -> void
 			"hist": {"gdp": [], "stab": []}, "cool": 0}
 	_clients(sim, G)
 	InfDip.init(sim)
-	for c in n:   # the bots' money: a few months of their revenue to build their first lines
+	var blank := InfEnt.on(I)
+	for c in n:   # the bots' money: a few months of their revenue to build their first lines (from scratch: the start's sum)
 		var X: Dictionary = G.st[c]
-		X.cash = revenue(sim, c) * 8.0 + 4e7
+		X.cash = InfEnt.start_cash(sim, c) if blank else revenue(sim, c) * 8.0 + 4e7
 		X.army = minf(float(X.army), revenue(sim, c) * .3 / ARMY_COST + 2.0)
 		X.army_t = X.army
 	_scenario(sim, G, scen, R)
-	sim.CO.cash = maxf(float(sim.CO.cash), revenue(sim, c0) * 6.0 + 6e7)
+	sim.CO.cash = InfEnt.start_cash(sim, c0) if blank else maxf(float(sim.CO.cash), revenue(sim, c0) * 6.0 + 6e7)
 	sim.CO.name = String(sim.states[c0].get("full", sim.states[c0].name))
 	InfAI.start(sim)   # the bots' first networks: their towns to their power and their water
 	InfSim.news(sim, "up", "Ви — уряд держави %s. Мета: %s." % [nm(sim, c0), GOALS[G.goal][1]], c0)
@@ -398,6 +402,7 @@ static func month(sim: Variant) -> void:
 	InfDip.month(sim)
 	InfTrade.month(sim)
 	InfBuild.month(sim)
+	InfEnt.month(sim)
 	InfAI.month(sim)
 	InfWar.month(sim)
 	InfOps.month(sim)

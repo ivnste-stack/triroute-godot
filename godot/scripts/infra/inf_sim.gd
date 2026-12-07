@@ -391,6 +391,7 @@ static func _nat_f(I: Dictionary, e: Dictionary, F: Dictionary) -> float:
 ## the day's wants of each group: the utilities (MW, thousand m³, Gbit/s) and the workers
 static func _demand(sim: Variant, I: Dictionary) -> Dictionary:
 	var D := {}
+	I.dem_e = {}   # a group → a utility → what its enterprises want of it (from scratch they come first: sup)
 	for k in I.keys:
 		D[k] = {"power": 0.0, "heat": 0.0, "water_t": 0.0, "water_p": 0.0, "internet": 0.0}
 	var SUP := {}   # a passenger group → a class → the specialists living there
@@ -453,6 +454,10 @@ static func _udem(I: Dictionary, D: Dictionary, o: Dictionary, r: String, a: flo
 	if k < 0 or a <= 0:
 		return
 	D[k][r] += a
+	if o.has("k"):
+		if not I.dem_e.has(k):
+			I.dem_e[k] = {}
+		I.dem_e[k][r] = float(I.dem_e[k].get(r, 0.0)) + a
 	var m := InfFlow.mid(o)
 	if not I.uw.has(m):
 		I.uw[m] = {}
@@ -636,7 +641,21 @@ static func kratio(I: Dictionary, k: int, r: String) -> float:
 		return float(AUTO.get(r, 0.0))
 	var p: Array = I.pool.get(k, {}).get(r, [1.0, 1.0, 0.0])
 	var q: float = clampf(float(p[0]) / float(p[1]), 0.0, 1.0) if float(p[1]) > 0 else 1.0
+	if I.has("blank"):
+		q = _q_split(I, k, r, p, false)
 	return maxf(q, BASE) if I.get("ckeys", {}).has(k) else q
+
+
+## from scratch (InfEnt): a group's works get their power and water first, its people the rest (the town's own
+## small sources give them BASE anyway) — a first power station runs the first factories
+static func _q_split(I: Dictionary, k: int, r: String, p: Array, ent: bool) -> float:
+	var made: float = float(p[0])
+	var want: float = float(p[1])
+	var we: float = minf(want, float(I.get("dem_e", {}).get(k, {}).get(r, 0.0)))
+	if ent:
+		return clampf(made / we, 0.0, 1.0) if we > 0 else 1.0
+	var wt := want - we
+	return clampf((made - minf(made, we)) / wt, 0.0, 1.0) if wt > 0 else 1.0
 
 
 ## the share of what it wants of a utility a settlement or an enterprise gets today: its group's, as far as the
@@ -647,6 +666,8 @@ static func sup(I: Dictionary, o: Dictionary, r: String) -> float:
 		return float(AUTO.get(r, 0.0))
 	var p: Array = I.pool.get(k, {}).get(r, [1.0, 1.0, 0.0])
 	var q: float = clampf(float(p[0]) / float(p[1]), 0.0, 1.0) if float(p[1]) > 0 else 1.0
+	if I.has("blank"):
+		q = _q_split(I, k, r, p, o.has("k"))
 	q *= InfFlow.thr(I, net_of(r), InfFlow.mid(o))
 	return maxf(q, BASE) if I.get("ckeys", {}).has(k) else q
 
@@ -760,6 +781,7 @@ static func _fl(I: Dictionary, k: int, r: String, made: float, used: float) -> v
 ## market lacks the old trade of a network with a settlement in it brings, up to BASE of a day's need — to the
 ## shops and to the enterprises of that network (not to an enterprise no network joins to a settlement)
 static func _cargo(sim: Variant, I: Dictionary) -> void:
+	var blank := I.has("blank")   # «Країна» from scratch: the towns' small works serve the shops, not a factory's main inputs (InfEnt)
 	var W := {}
 	var tot := {}
 	for k in I.keys:
@@ -777,7 +799,7 @@ static func _cargo(sim: Variant, I: Dictionary) -> void:
 				continue
 			var w: float = float(ins[r]) * y * BUF - float(e.inp.get(r, 0.0))
 			if w > 0:   # in a settlement's network its own small sources bring up to BASE of a day; else only what is there
-				_want(W, tot, kof(e, r), r, e.inp, w, float(ins[r]) * y, m)
+				_want(W, tot, kof(e, r), r, e.inp, w, float(ins[r]) * y, m, not blank or minor(e.k, r))
 		var mc: float = float(F.get("mc", 0.0)) * y / 1000.0 * BUF * 2.0 - float(e.inp.get("machinery", 0.0))
 		if mc > 0:
 			_want(W, tot, kof(e, "machinery"), "machinery", e.inp, mc, float(F.get("mc", 0.0)) * y / 1000.0, m)
@@ -817,19 +839,38 @@ static func _cargo(sim: Variant, I: Dictionary) -> void:
 					rx[r] = a
 					I.rx[int(w[3])] = rx
 				out += got
-				if ck.has(k) and net_of(r) == "road":   # the town's own small works and gardens: up to BASE of a day's need (what a pipe carries — gas, crude — comes only from its wells)
+				if ck.has(k) and net_of(r) == "road" and w[4]:   # the town's own small works and gardens: up to BASE of a day's need (what a pipe carries — gas, crude — comes only from its wells)
 					got += clampf(BASE * float(w[2]) - got, 0.0, float(w[1]) - got)
 				w[0][r] = float(w[0].get(r, 0.0)) + got
 			I.m[k][r] = have - out
 
 
-static func _want(W: Dictionary, tot: Dictionary, k: int, r: String, store: Dictionary, a: float, day: float, m: int = -1) -> void:
+static func _want(W: Dictionary, tot: Dictionary, k: int, r: String, store: Dictionary, a: float, day: float, m: int = -1, base: bool = true) -> void:
 	if k < 0:
 		return
 	if not W[k].has(r):
 		W[k][r] = []
-	W[k][r].append([store, a, day, m])
+	W[k][r].append([store, a, day, m, base])
 	tot[k][r] = float(tot[k].get(r, 0.0)) + a
+
+
+static var _minor := {}
+
+
+## a minor input of a works: worth less than MINOR of what it makes (the fuel of a quarry, the paper of a mill) —
+## the town's small trade brings it even to a works from scratch (InfEnt)
+const MINOR := .1
+
+
+static func minor(k: String, r: String) -> bool:
+	var key := k + "|" + r
+	if not _minor.has(key):
+		var F: Dictionary = InfData.FAC[k]
+		var ov := 0.0
+		for o in F.out:
+			ov += float(F.out[o]) * float(InfData.RES[o][3])
+		_minor[key] = float(InfData.ins(k, 0).get(r, 0.0)) * float(InfData.RES[r][3]) < ov * MINOR
+	return bool(_minor[key])
 
 
 # ---------------------------------------------------------------------- 6. production
@@ -1106,7 +1147,7 @@ static func _develop(sim: Variant, I: Dictionary) -> void:
 		if b < BASE - .05:   # worse than its own sources give: people leave
 			g = -.004 * (BASE - b) / BASE - .001
 			moved[int(ct.cid)] = float(moved.get(int(ct.cid), 0.0)) - float(ct.pop) * g
-		elif ct.get("on", false):   # on the player's networks: each of its needs the networks bring over what its own sources give: it grows by their average
+		elif ct.get("on", false) or I.has("blank"):   # on the player's networks (from scratch: whatever brings it, its own works too): each of its needs the networks bring over what its own sources give: it grows by their average
 			var up := 0.0
 			var n := 0
 			for r in ct.get("got", {}):
@@ -1114,6 +1155,15 @@ static func _develop(sim: Variant, I: Dictionary) -> void:
 					up += clampf((float(ct.got[r]) - BASE) / (1.0 - BASE), 0.0, 1.0)
 					n += 1
 			g = GROW * up / maxi(1, n) * (.5 + .5 * float(ct.health))
+		ct.erase("cap_b")
+		if I.has("blank") and g > 0:   # from scratch: a big city wants its railway station, a metropolis its airport (InfEnt)
+			g *= InfEnt.GROW_K
+			for lv in InfEnt.LVL_NEED:
+				var th: float = float(InfData.LVL[lv][1])
+				if not ct.get("bld", {}).has(InfEnt.LVL_NEED[lv]) and float(ct.pop) * (1.0 + g) >= th:
+					g = maxf(0.0, th * .999 / float(ct.pop) - 1.0)
+					ct.cap_b = InfEnt.LVL_NEED[lv]
+					break
 		ct.grow = g
 		ct.pop = maxf(.002, float(ct.pop) * (1.0 + g))
 		ct.lvl = InfData.lvl_of(float(ct.pop))
