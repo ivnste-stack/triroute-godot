@@ -1,0 +1,189 @@
+class_name NetRoutes
+extends RefCounted
+## The player's runs of the network (CO.net.routes): a route laid by hand — the start terminal, the towns and
+## hubs one after another, and at every stop what the vehicle does there: loads, unloads, both, or only passes.
+## «Призначити рейс» in a terminal's window puts a consignment on such a run with a vehicle (or a partner): the
+## run takes it from that terminal and leaves it where the route unloads it — at its consignee, at the terminal
+## of its next step, or at the last hub on the way that brings it nearer. What else waits at the stops goes
+## along if it fits, as the stops' actions allow.
+## A route: {id, m, stops: [pid…], act: ["both" | "load" | "unload" | "pass"…]}
+
+const D = preload("res://scripts/logistics/game_data.gd")
+const ACTS := [["both", "Завантаження й вивантаження"], ["load", "Лише завантаження"], ["unload", "Лише вивантаження"], ["pass", "Проїзд"]]
+const ACT_S := {"both": "↑↓", "load": "↑", "unload": "↓", "pass": "→"}
+
+
+static func all(sim: Variant) -> Array:
+	if not sim.CO.net.has("routes"):
+		sim.CO.net.routes = []
+	return sim.CO.net.routes
+
+
+static func of(sim: Variant, id: int) -> Dictionary:
+	for R in all(sim):
+		if int(R.id) == id:
+			return R
+	return {}
+
+
+static func name(sim: Variant, R: Dictionary) -> String:
+	var ns: Array = R.stops.map(func(p): return String(sim.PL[p].name))
+	if ns.size() > 5:
+		return "%s → %s → … → %s · %d зупинок" % [ns[0], ns[1], ns.back(), ns.size()]
+	return " → ".join(ns)
+
+
+static func can_load(R: Dictionary, i: int) -> bool:
+	return String(R.act[i]) in ["both", "load"]
+
+
+static func can_unload(R: Dictionary, i: int) -> bool:
+	return String(R.act[i]) in ["both", "unload"]
+
+
+## why a route cannot be saved ("" — it can): two stops at least, each reached by its kind of transport
+static func check(sim: Variant, R: Dictionary) -> String:
+	var st: Array = R.stops
+	if st.size() < 2:
+		return "Додайте хоча б одну зупинку після старту"
+	if R.act.size() != st.size():
+		return "Дії зупинок не збігаються з маршрутом"
+	for i in st.size():
+		if not sim.node_ok(R.m, sim.PL[st[i]]):
+			return "%s: сюди не дістатися цим транспортом" % sim.PL[st[i]].name
+		if i and st[i] == st[i - 1]:
+			return "Одне місто двічі поспіль: %s" % sim.PL[st[i]].name
+		if i and sim.co_route(R.m, st[i - 1], st[i]) == null:
+			return "Немає шляху %s → %s" % [sim.PL[st[i - 1]].name, sim.PL[st[i]].name]
+	if not range(st.size()).any(func(i): return can_load(R, i)):
+		return "Ніде не завантажується"
+	if not range(st.size()).any(func(i): return can_unload(R, i)):
+		return "Ніде не вивантажується"
+	return ""
+
+
+static func save(sim: Variant, R: Dictionary) -> Dictionary:
+	var why := check(sim, R)
+	if why != "":
+		return SimActions._toast("warn", "Рейс не збережено", why)
+	var x := {"m": String(R.m), "stops": R.stops.duplicate(), "act": R.act.duplicate()}
+	var old := of(sim, int(R.get("id", -1)))
+	if not old.is_empty():
+		old.merge(x, true)
+		return SimActions._toast("good", "Рейс змінено", name(sim, old))
+	x.id = int(sim.CO.net.uid)
+	sim.CO.net.uid = int(sim.CO.net.uid) + 1
+	all(sim).append(x)
+	return SimActions._toast("good", "Рейс створено", name(sim, x))
+
+
+static func del(sim: Variant, id: int) -> Dictionary:
+	var R := of(sim, id)
+	if R.is_empty():
+		return {}
+	all(sim).erase(R)
+	return SimActions._toast("", "Рейс видалено", name(sim, R))
+
+
+## the routes that go through a terminal
+static func at(sim: Variant, pid: int) -> Array:
+	return all(sim).filter(func(R): return R.stops.has(pid))
+
+
+## where a run of the route from stop i0 leaves a consignment (-1: it does not take it): its consignee first,
+## then the terminal of its next step, else the terminal on the way nearest to its consignee that brings it nearer
+static func off_of(sim: Variant, R: Dictionary, i0: int, c: Dictionary) -> int:
+	var st: Array = R.stops
+	for j in range(i0 + 1, st.size()):
+		if can_unload(R, j) and int(st[j]) == int(c.k.to):
+			return j
+	var nx: Variant = sim.net_next(c)
+	if nx != null:
+		for j in range(i0 + 1, st.size()):
+			if can_unload(R, j) and int(st[j]) == int(nx.b) and sim.n_kind(st[j]) != "":
+				return j
+	var Z: Dictionary = sim.PL[int(c.k.to)]
+	var best := -1
+	var bd := 1e9
+	for j in range(i0 + 1, st.size()):
+		if can_unload(R, j) and sim.n_kind(st[j]) != "" and int(st[j]) != int(c.at) and sim._goes(c, st[j], R.m):
+			var P: Dictionary = sim.PL[st[j]]
+			var d := JS.hypot(P.x - Z.x, P.z - Z.z)
+			if d < bd:
+				bd = d
+				best = j
+	return best
+
+
+## the runs that could take a consignment from where it is: [{R, i0, off}]
+static func for_cs(sim: Variant, c: Dictionary) -> Array:
+	var out := []
+	for R in all(sim):
+		for i0 in R.stops.size() - 1:
+			if int(R.stops[i0]) == int(c.at) and can_load(R, i0):
+				var off := off_of(sim, R, i0, c)
+				if off >= 0:
+					out.append({"R": R, "i0": i0, "off": off})
+					break
+	return out
+
+
+## a run of the route from stop i0 (where the vehicle stands) with a vehicle (vid -1: a partner): the
+## consignments it takes — the chosen ones first, then whatever else fits that the stops load and unload.
+## The spec SimNet.net_calc / net_go take
+static func spec(sim: Variant, R: Dictionary, i0: int, vid: int, must: Array = []) -> Dictionary:
+	var sub := {"m": R.m, "stops": R.stops.slice(i0), "act": R.act.slice(i0)}
+	var stops: Array = sub.stops
+	var n := stops.size()
+	var sp := {"vid": vid, "m": String(R.m), "stops": stops.duplicate(), "picks": {}, "offs": {}, "route": int(R.id)}
+	var cap := 1e9
+	var cv := 1e9
+	if vid >= 0:
+		var v: Variant = sim._veh(vid)
+		if v == null:
+			return sp
+		cap = float(D.VT[v.t].cap)
+		cv = float(D.VT[v.t].get("vol", 1e9))
+	var lt := []
+	var lv := []
+	for i in n - 1:
+		lt.append(0.0)
+		lv.append(0.0)
+	var taken := {}
+	var now: float = sim.co_now()
+	for i in n - 1:
+		if not can_load(sub, i):
+			continue
+		var here: int = stops[i]
+		var L: Array = sim.CO.net.cs.filter(func(c): return int(c.at) == here and int(c.run) < 0 and not taken.has(c.id) \
+			and (c.st == "ready" or c.st == "wait" or (c.st == "proc" and float(c.rdy) - now < 1)))
+		L.sort_custom(func(a, b): return (must.has(a.id) and not must.has(b.id)) or (must.has(a.id) == must.has(b.id) and float(a.dl) < float(b.dl)))
+		for c in L:
+			var off := off_of(sim, sub, i, c)
+			if off < 0:
+				continue
+			var fits := true
+			for q in range(i, off):
+				if float(lt[q]) + float(c.k.tons) > cap + 1e-6 or float(lv[q]) + sim._kv(c.k) > cv + 1e-6:
+					fits = false
+					break
+			if not fits:
+				continue
+			for q in range(i, off):
+				lt[q] = float(lt[q]) + float(c.k.tons)
+				lv[q] = float(lv[q]) + sim._kv(c.k)
+			taken[c.id] = true
+			if not sp.picks.has(i):
+				sp.picks[i] = []
+			sp.picks[i].append(c.id)
+			sp.offs[c.id] = off
+	return sp
+
+
+## «Відправити рейс»: the run goes now with the chosen consignment on board
+static func go(sim: Variant, R: Dictionary, i0: int, vid: int, must: Array) -> Dictionary:
+	var sp := spec(sim, R, i0, vid, must)
+	for id in must:
+		if not sp.offs.has(id):
+			return SimActions._toast("warn", "Рейс не відправлено", "Вантаж не вміщається або рейс не вивантажує його ніде по дорозі")
+	return sim.net_go(sp)

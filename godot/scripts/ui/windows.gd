@@ -1518,6 +1518,7 @@ func _net(body: VBoxContainer) -> void:
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var acts := _right([])
 		if alt:
+			acts.add_child(_btn("Вантажі й рейси", "sm", "box", func(): net_dialog.emit("term", {"a": pid})))
 			acts.add_child(_btn("Керування терміналом", "sm", "gear", func(): net_dialog.emit("manage", {"a": pid})))
 		elif lvl < 4:
 			var up: float = sim.hub_cost(p) * D.HUB_UP[lvl]

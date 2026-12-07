@@ -12,6 +12,7 @@ signal acted(res: Dictionary)
 signal open_window(id: String)
 signal ask(spec: Dictionary)      # a dialog of ModalLayer
 signal reroute(j: Dictionary)     # «Змінити курс» in the trip card
+signal net_dialog(kind: String, args: Dictionary)   # the alternative balance: the terminal's window
 
 const D = preload("res://scripts/logistics/game_data.gd")
 const W = preload("res://scripts/ui/windows.gd")
@@ -2007,9 +2008,9 @@ func _build_insp(keep: bool = false) -> void:
 					W._meter(fill, Ui.BAD if fill > .9 else (Ui.WARN if fill > .65 else Ui.ACCENT)),
 					W._note("черга %s · %s т/добу" % [Ui.days(qd) if qd > .05 else "немає", Ui.grp(sim.n_thr(pid))], Ui.MUTED, 12)])
 				var tr := W._lrow("building", tv, Control.new())
-				tr.tooltip_text = "Клік — вікно «Термінали»"
+				tr.tooltip_text = "Клік — вантажі в терміналі й рейси"
 				tr.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-				tr.gui_input.connect(func(e): if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT: open_window.emit("coNet"))
+				tr.gui_input.connect(func(e): if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT: net_dialog.emit("term", {"a": pid}))
 				W._pass_clicks(tr)
 				B.add_child(tr)
 	# the settlements

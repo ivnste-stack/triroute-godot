@@ -198,6 +198,7 @@ func _ready() -> void:
 	map_ui.acted.connect(_on_act)
 	map_ui.open_window.connect(func(id): if hud.open_window != id: _toggle_window(id))
 	map_ui.ask.connect(func(spec): modals.push(spec))
+	map_ui.net_dialog.connect(_net_dialog)
 	map_ui.close_modals.connect(func(): modals.clear())
 	_ui.add_child(map_ui)
 	hud = Hud.new()
@@ -1449,6 +1450,28 @@ func _on_world(w: Dictionary) -> void:
 						_net_dialog("route", {"a": sm.CO.hq, "focus": c0.id})
 				"manage":
 					_net_dialog("manage", {"a": sm.CO.hq})
+				"term", "assign", "edit":   # the terminal's window: --netdlg=assign a run on, edit a run being laid
+					var hq0: int = sm.CO.hq
+					if NetInd.on(sm):   # a shipment of every contract now: cargo to show
+						for C in NetInd.of(sm).ctr:
+							C.next = sm.day
+						NetInd.day(sm)
+					var L: Array = sm.CO.net.cs.filter(func(c): return c.run < 0 and c.st != "done" and c.st != "move" and c.k.to != hq0)
+					for c in L.slice(0, 4):
+						c.at = hq0
+						c.st = "ready"
+					_net_dialog("term", {"a": hq0})
+					if _args.netdlg != "term" and L.size():
+						var c0: Dictionary = L[0]
+						var nx: Variant = sm.net_next(c0)
+						var to: int = int(nx.b) if nx != null and nx.m == "road" else int(c0.k.to)
+						var R := {"id": -1, "m": "road", "stops": [hq0, to, hq0], "act": ["load", "both", "unload"]}
+						if _args.netdlg == "assign":
+							print("TEST term route: ", NetRoutes.save(sm, R))
+							_tw.s.cs = c0.id
+						else:
+							_tw.s.ed = R
+						_tw.redraw_cb.call()
 				"trunk", "route":
 					var ta := {"a": sm.CO.hq}
 					if _args.has("netempty"):   # test: a route from the headquarters that only picks up on the way
@@ -2621,6 +2644,9 @@ func _on_act(res: Dictionary) -> void:
 
 
 ## the alternative balance: a run of the network (a round of a hub's area, a haul, a pick-up) in a dialog
+var _tw: TermWin = null   # the terminal window open last (the test hooks)
+
+
 func _net_dialog(kind: String, args: Dictionary) -> void:
 	var sim := session.sim
 	if kind == "route":   # the route on the map: the windows and the cards step aside
@@ -2631,6 +2657,12 @@ func _net_dialog(kind: String, args: Dictionary) -> void:
 		map_ui.close_card()
 		hud.set_planning(true)
 		netp.open_net(args.a, args)
+		return
+	if kind == "term":   # a terminal: its cargo, «Призначити рейс», the runs laid by hand
+		var tw := TermWin.new(wins)
+		_tw = tw
+		modals.push({"icon": "building", "eyebrow": "Термінали · " + sim.PL[args.a].name, "title": "Термінал", "close": true, "width": 840,
+			"content": tw.terminal(args.a, func(): modals.clear())})
 		return
 	if kind == "manage":
 		modals.push({"icon": "gear", "eyebrow": "Термінали · " + sim.PL[args.a].name, "title": "Керування терміналом", "close": true, "width": 780,

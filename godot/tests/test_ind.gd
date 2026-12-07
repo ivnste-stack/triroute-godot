@@ -190,6 +190,86 @@ func test_windows_of_the_industry() -> String:
 	return ""
 
 
+## the terminal's window: the runs laid by hand (the stops and what the vehicle does at each) — a bad one is
+## refused, «Призначити рейс» puts a consignment that arrived in the terminal on a run with a vehicle, the run
+## leaves it at the stop that unloads it; the window, the assign panel and the editor build with no error
+func test_runs_laid_by_hand_carry_terminal_cargo() -> String:
+	if not ClassDB.class_exists("TRWorldGen"):
+		return "no native module"
+	var sim := _game(777)
+	var I := NetInd.of(sim)
+	var hq: int = sim.CO.hq
+	var av: Array = I.off.filter(func(O): return NetInd.why(sim, O) == "" and int(O.to) != hq and int(O.from) != int(O.to))
+	if av.is_empty():
+		return "no contract to take"
+	NetInd.take(sim, int(av[0].id))
+	var C: Dictionary = I.ctr[0]
+	C.next = sim.day
+	NetInd.day(sim)
+	var cs: Array = sim.CO.net.cs.filter(func(c): return int(c.k.get("ictr", -1)) == int(C.id))
+	if cs.is_empty():
+		return "the contract shipped nothing"
+	var c: Dictionary = cs[0]
+	c.at = hq   # arrived in the terminal
+	c.st = "ready"
+	var to: int = int(c.k.to)
+	# bad runs
+	for bad in [{"m": "road", "stops": [hq], "act": ["load"]}, {"m": "road", "stops": [hq, hq], "act": ["load", "unload"]},
+			{"m": "road", "stops": [hq, to], "act": ["load", "pass"]}, {"m": "road", "stops": [hq, to], "act": ["unload", "unload"]}]:
+		if NetRoutes.check(sim, bad) == "" or NetRoutes.save(sim, bad).tone != "warn":
+			return "a bad run saved: %s" % [bad]
+	if not NetRoutes.all(sim).is_empty():
+		return "a bad run is kept"
+	# a run that only passes the consignee does not take the cargo; one that unloads there does
+	NetRoutes.save(sim, {"id": -1, "m": "road", "stops": [hq, to, hq], "act": ["load", "pass", "unload"]})
+	if not NetRoutes.for_cs(sim, c).is_empty():
+		return "a run that passes the consignee took its cargo"
+	var R: Dictionary = NetRoutes.all(sim)[0]
+	R.act[1] = "both"
+	var opts := NetRoutes.for_cs(sim, c)
+	if opts.size() != 1 or int(opts[0].off) != 1:
+		return "the run does not leave the cargo at its consignee: %s" % [opts]
+	if NetRoutes.at(sim, hq).size() != 1 or NetRoutes.at(sim, to).size() != 1:
+		return "the run is not listed at its terminals"
+	# the window: the cargo with «Призначити рейс», the assign panel, the editor
+	var w := Windows.new(sim)
+	var tw := TermWin.new(w)
+	var box: Control = tw.terminal(hq, func(): pass)
+	var bs := []
+	_buttons(box, bs)
+	if not bs.any(func(b): return b.text == "Призначити рейс"):
+		box.free()
+		return "no «Призначити рейс» in the terminal's window"
+	tw.s.cs = c.id
+	tw.redraw_cb.call()
+	bs = []
+	_buttons(box, bs)
+	var go: Array = bs.filter(func(b): return b.text == "Відправити рейс")
+	if go.is_empty() or go[0].disabled:
+		box.free()
+		return "the assign panel cannot send the run"
+	tw.s.ed = R.duplicate(true)
+	tw.redraw_cb.call()
+	bs = []
+	_buttons(box, bs)
+	var has_save: bool = bs.any(func(b): return b.text == "Зберегти рейс")
+	box.free()
+	if not has_save:
+		return "the run editor did not open"
+	# sent with the truck of the headquarters, the cargo reaches its consignee
+	var vs: Array = sim.net_idle_at(hq, "road")
+	if vs.is_empty():
+		return "no free truck at the headquarters"
+	var done0: int = int(sim.CO.net.stat.done)
+	var res: Dictionary = NetRoutes.go(sim, R, 0, int(vs[0].id), [c.id])
+	if res.tone != "good" or int(c.run) < 0:
+		return "the run was not sent: %s" % [res]
+	_days(sim, 12, false)
+	if int(sim.CO.net.stat.done) <= done0 or sim.CO.net.cs.has(c) and c.st != "done":
+		return "the cargo did not reach %s: %s at %s" % [sim.PL[to].name, c.st, sim.PL[c.at].name]
+	return ""
+
+
 static func _buttons(n: Node, out: Array) -> void:
 	for c in n.get_children():
 		if c is Button:
