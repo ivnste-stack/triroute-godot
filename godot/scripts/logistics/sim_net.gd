@@ -1674,7 +1674,8 @@ func _goes(c: Dictionary, b: int, m: String) -> bool:
 
 ## the vehicles that can start a run at a place now
 func net_idle_at(pid: int, m: String = "") -> Array:
-	return CO.veh.filter(func(v): return v.st == "idle" and v.loc == pid and not v.get("resv") and (m == "" or D.VT[v.t].mode == m) and D.VT[v.t].mode != "local")
+	var lk := NetInd.locked(self)   # a vehicle kept for a contract («Автоматичне відправлення») takes nothing else
+	return CO.veh.filter(func(v): return v.st == "idle" and v.loc == pid and not v.get("resv") and (m == "" or D.VT[v.t].mode == m) and D.VT[v.t].mode != "local" and not lk.has(int(v.id)))
 
 
 ## for a consignment waiting in a town: the hubs on its land with a free road vehicle, the nearest first

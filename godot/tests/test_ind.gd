@@ -318,6 +318,44 @@ func test_contract_waits_for_a_route_and_one_offs() -> String:
 	return ""
 
 
+## «Автоматичне відправлення»: the contract's route laid with a vehicle; on, the vehicle is kept for the contract
+## (no other run gets it) and goes by itself with every shipment
+func test_contract_auto_dispatch_keeps_its_vehicle() -> String:
+	if not ClassDB.class_exists("TRWorldGen"):
+		return "no native module"
+	var sim := _game(777)
+	var I := NetInd.of(sim)
+	var hq: int = sim.CO.hq
+	var av: Array = I.off.filter(func(O): return NetInd.why(sim, O) == "" and not O.get("once") and int(O.from) != int(O.to))
+	if av.is_empty():
+		return "no contract to take"
+	NetInd.take(sim, int(av[0].id))
+	var C: Dictionary = I.ctr[0]
+	if NetInd.set_auto(sim, int(C.id), true).tone != "warn" or C.get("auto", false):
+		return "auto dispatch with no route and no vehicle"
+	var v: Dictionary = sim.CO.veh[0]
+	var a: int = C.from
+	var b: int = C.to
+	var stops: Array = [hq] + ([a] if a != hq else []) + [b] + ([hq] if b != hq else [])
+	var act: Array = ["load"]
+	for i in range(1, stops.size()):
+		act.append("unload" if i == stops.size() - 1 or int(stops[i]) == b else "load")
+	NetRoutes.save(sim, {"id": -1, "m": "road", "stops": stops, "act": act, "vid": int(v.id), "ctr": int(C.id)})
+	if not NetInd.live(C):
+		return "the contract's route did not start it"
+	NetInd.set_auto(sim, int(C.id), true)
+	if not NetInd.locked(sim).has(int(v.id)) or sim.net_idle_at(int(v.loc)).has(v):
+		return "the contract's vehicle is still free for other runs"
+	var done0: int = int(sim.CO.net.stat.done)
+	_days(sim, 25, false)
+	if float(C.tot.sent) <= 0 or float(C.tot.ok) <= 0 or int(sim.CO.net.stat.done) <= done0:
+		return "the vehicle on auto dispatch carried nothing: sent %.1f t, on time %.1f t" % [C.tot.sent, C.tot.ok]
+	NetInd.set_auto(sim, int(C.id), false)
+	if NetInd.locked(sim).has(int(v.id)):
+		return "the vehicle stays kept after auto dispatch is off"
+	return ""
+
+
 static func _buttons(n: Node, out: Array) -> void:
 	for c in n.get_children():
 		if c.is_queued_for_deletion():   # a window rebuilt: the old parts go at the end of the frame

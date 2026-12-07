@@ -17,7 +17,9 @@ var _C := {}
 ## opens at a terminal; args: m (the kind of transport), way (stops already chosen)
 func open_net(a: int, args: Dictionary = {}) -> void:
 	st = {"a": a, "m": args.get("m", "road"), "vid": -2, "way": args.get("way", []).duplicate(), "every": int(args.get("every", 0)), "fill": 0.0, "back": false,
-		"focus": int(args.get("focus", -1)), "foci": [], "av": "", "future": [], "a0": a, "cfg": [], "sel": -1, "res": []}
+		"focus": int(args.get("focus", -1)), "foci": [], "av": "", "future": [], "a0": a, "cfg": [], "sel": -1, "res": [], "ctr": int(args.get("ctr", -1))}
+	if args.has("vid"):   # a contract's route laid before: its vehicle
+		st.cfg = [{"vid": int(args.vid), "av": ""}]
 	st.nm = st.m   # the kind of transport for the next click
 	st.seq = st.way.duplicate()   # what the player clicked, in order: towns and road (rail) points
 	st.mseq = []   # the kind of transport each point was reached by
@@ -251,8 +253,9 @@ func _cars() -> Array:
 ## there from (they go there empty first)
 func _leg_cars() -> Array:
 	var out := []
+	var lk := NetInd.locked(sim)   # kept for a contract: only for that contract's own route
 	for v in sim.CO.veh:
-		if v.st != "idle" or v.get("resv") or D.VT[v.t].mode != st.m:
+		if v.st != "idle" or v.get("resv") or D.VT[v.t].mode != st.m or int(lk.get(int(v.id), st.get("ctr", -1))) != int(st.get("ctr", -1)):
 			continue
 		if v.loc == st.a or sim.lp_seg(st.m, v.loc, st.a) != null:
 			out.append(v)
@@ -501,9 +504,14 @@ func _panel_build() -> void:
 	var A: Dictionary = sim.PL[st.a_show]
 	LP.pts = [st.a] + st.seq
 	# head
-	B.add_child(_row(Ui.hbox(8, [Ui.icon("road", 18, Ui.FG), W._b("Новий маршрут", 15)]), MapUi._xbtn(cancel)))
-	B.add_child(Ui.margin(Ui.hint(("[b]Старт — %s.[/b] Клікайте міста по черзі: де забрати й куди доставити вантаж, останнім — хаб або термінал для решти. Клік на дорозі задає, якою дорогою їхати. Інший транспорт угорі — нова ділянка з останнього міста. Ctrl+Z — крок назад." if sim.net_multi_ok() else \
-		"[b]Старт — %s.[/b] Клікайте міста по черзі: де забрати й куди доставити вантаж, останнім — хаб для решти. Клік на дорозі задає, якою дорогою їхати. Ctrl+Z — крок назад.") % A.name, "pin"), 0, 4, 0, 0))
+	var CT: Dictionary = NetInd.ctr(sim, int(st.ctr)) if int(st.ctr) >= 0 else {}
+	B.add_child(_row(Ui.hbox(8, [Ui.icon("road", 18, Ui.FG), W._b("Маршрут контракту" if CT.size() else "Новий маршрут", 15)]), MapUi._xbtn(cancel)))
+	if CT.size():
+		B.add_child(Ui.margin(Ui.hint("[b]%s: %s → %s, %s т/міс.[/b] Оберіть машину й клікайте міста по черзі зі старту %s: %s — забрати поставку, %s — доставити, далі куди машина повертається. Клік на дорозі задає, якою дорогою їхати. Ctrl+Z — крок назад." % [
+			NetInd.pname(CT.p), sim.PL[CT.from].name, sim.PL[CT.to].name, Ui.grp(CT.tpm), A.name, sim.PL[CT.from].name, sim.PL[CT.to].name], "handshake"), 0, 4, 0, 0))
+	else:
+		B.add_child(Ui.margin(Ui.hint(("[b]Старт — %s.[/b] Клікайте міста по черзі: де забрати й куди доставити вантаж, останнім — хаб або термінал для решти. Клік на дорозі задає, якою дорогою їхати. Інший транспорт угорі — нова ділянка з останнього міста. Ctrl+Z — крок назад." if sim.net_multi_ok() else \
+			"[b]Старт — %s.[/b] Клікайте міста по черзі: де забрати й куди доставити вантаж, останнім — хаб для решти. Клік на дорозі задає, якою дорогою їхати. Ctrl+Z — крок назад.") % A.name, "pin"), 0, 4, 0, 0))
 	# the route's legs (computed above): a run of points of one kind of transport each; a later leg starts where
 	# the one before ends and takes its cargo on
 	A = sim.PL[st.a]
@@ -581,6 +589,9 @@ func _panel_build() -> void:
 		B.add_child(NetWin.new(_wins()).way_editor(st, _panel_build))
 	if st.tail.size() and st.get("auto_end", -1) < 0:
 		B.add_child(Ui.margin(Ui.hint("Останні точки на дорозі: доведіть маршрут до міста.", "alert", Ui.WARN), 0, 4, 0, 0))
+	if CT.size():   # a contract's route: saved, not sent — its vehicle goes with every shipment
+		_ctr_end(B, keep, CT)
+		return
 	if st.way.is_empty():
 		B.add_child(Ui.margin(W._note("Клікніть на мапі перше місто маршруту.", Ui.MUTED), 0, 6, 0, 0))
 		_cargo_list(B)
@@ -687,6 +698,60 @@ func _panel_build() -> void:
 		bs.add_child(W._btn("Чекати заповнення", "pri", "clock" if Icons.has("clock") else "refresh", _make_line, C.ok or C.rows.is_empty(), W._tip("Чекати заповнення", "Машина стоїть у хабі й рушить цим маршрутом, щойно заповнення досягне %d%%." % int(st.fill * 100))))
 	else:
 		bs.add_child(W._btn("Відправити", "pri", "send", _go, C.ok))
+	B.add_child(Ui.margin(bs, 0, 14, 0, 0))
+	_end(B, keep)
+
+
+## the contract's route as the player's runs (NetRoutes), one a leg: the stops clicked from the start; the
+## sender loads, the consignee unloads, a terminal both, the last stop unloads what is left
+func _ctr_routes(CT: Dictionary) -> Array:
+	var out := []
+	for R in st.get("res", []):
+		if R.way.is_empty():
+			continue
+		var stops: Array = [R.a] + R.way
+		var act := ["load"]
+		for i in range(1, stops.size()):
+			var p: int = stops[i]
+			act.append("unload" if i == stops.size() - 1 or p == int(CT.to) else ("load" if p == int(CT.from) else "both"))
+		out.append({"id": -1, "m": R.m, "stops": stops, "act": act, "vid": int(_cfg(R.k).vid), "via": R.via.duplicate(true), "ctr": int(CT.id)})
+	return out
+
+
+func _ctr_end(B: VBoxContainer, keep: int, CT: Dictionary) -> void:
+	var rs := _ctr_routes(CT)
+	var why := ""
+	if rs.is_empty():
+		why = "Клікніть на мапі міста маршруту: %s, потім %s" % [sim.PL[CT.from].name, sim.PL[CT.to].name]
+	for R in rs:
+		if why == "":
+			why = NetRoutes.check(sim, R)
+	if why == "" and NetRoutes.chain(sim, int(CT.from), int(CT.to), rs).is_empty():
+		why = "Маршрут має пройти через %s (забрати) і далі через %s (доставити)" % [sim.PL[CT.from].name, sim.PL[CT.to].name]
+	if why == "" and rs.any(func(R): return int(R.vid) < 0):
+		B.add_child(Ui.margin(W._note("Партнер-перевізник: автоматичне відправлення контракту працює лише з вашою машиною.", Ui.MUTED, 12), 0, 6, 0, 0))
+	if why != "":
+		B.add_child(Ui.margin(W._icl("alert", why, Ui.WARN, 12), 0, 8, 0, 0))
+	else:
+		var km := 0.0
+		for R in rs:
+			for i in range(1, R.stops.size()):
+				var r: Variant = sim.net_leg_route(R.m, R.stops[i - 1], R.stops[i], R.via.get(i - 1, []))
+				if r != null:
+					km += float(r.len)
+		B.add_child(Ui.margin(W._icl("check", "Маршрут з'єднує %s і %s · %s" % [sim.PL[CT.from].name, sim.PL[CT.to].name, Ui.km(km)], Ui.GOOD, 12), 0, 8, 0, 0))
+	var bs := Ui.hbox(8)
+	bs.add_child(W._btn("Очистити маршрут", "", "trash", clear_route, true))
+	bs.add_child(Ui.spacer())
+	var cid: int = CT.id
+	bs.add_child(W._btn("Зберегти маршрут", "pri", "check", func():
+		for R in NetRoutes.of_ctr(sim, cid):   # laid again: the old runs of the contract go
+			NetRoutes.del(sim, int(R.id))
+		for R in rs:
+			NetRoutes.save(sim, R)
+		NetInd.routed(sim)
+		close("coCargo")
+		acted.emit({"tone": "good", "t": "Маршрут контракту збережено", "d": "%s → %s · %s" % [sim.PL[CT.from].name, sim.PL[CT.to].name, " · ".join(rs.map(func(R): return NetRoutes.name(sim, R)))]}), why == ""))
 	B.add_child(Ui.margin(bs, 0, 14, 0, 0))
 	_end(B, keep)
 
@@ -846,6 +911,11 @@ func _draw_route() -> void:
 				var c2: Color = LP_C[st.mseq[i] if i < st.mseq.size() else m]
 				n.draw_circle(s2, 5.25, c2, true, -1.0, true)
 				n.draw_circle(s2, 2.75, Color.WHITE, true, -1.0, true)
+	if int(st.get("ctr", -1)) >= 0:   # a contract's route: where its shipments wait and where they go
+		var CT: Dictionary = NetInd.ctr(sim, int(st.ctr))
+		if CT.size():
+			_wave(n, sim.PL[int(CT.from)], DEP)
+			_wave(n, sim.PL[int(CT.to)], ARR)
 	for fid in st.get("foci", []):
 		var fc: Variant = sim._cs(fid)
 		if fc != null:

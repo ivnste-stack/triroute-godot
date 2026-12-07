@@ -4,6 +4,7 @@ extends RefCounted
 ## one-off orders), the contracts under way in «Прийняті вантажі», «Промисловість» (the concerns, their plants
 ## in many countries and the flows between them: who supplies what to whom and who carries it).
 
+const D = preload("res://scripts/logistics/game_data.gd")
 const MODE_IC := {"road": "truck", "rail": "train", "sea": "ship", "air": "plane"}
 const MODE_N := {"road": "Авто", "rail": "Залізниця", "sea": "Море", "air": "Авіа"}
 ## the exchange's tags, each in its own colour
@@ -226,20 +227,23 @@ func ctr_card(C: Dictionary) -> PanelContainer:
 	if NetInd.live(C):
 		v.add_child(Ui.hbox(10, [bar, Ui.label("%d%% вчасно" % roundi(sh * 100), 12, col), mline]))
 	var cid: int = C.id
+	var hb0 := _near_hub(int(C.from))
+	if hb0 < 0:
+		hb0 = int(sim.CO.hq)
+	var mine: Array = NetRoutes.of_ctr(sim, cid)
+	var plan := func() -> void:   # the route on the map: the vehicle and the towns clicked by the player
+		var a: Dictionary = {"a": hb0, "ctr": cid}
+		if mine.size():   # laid before: from its start, its towns, its vehicle
+			var R0: Dictionary = mine[0]
+			a = {"a": int(R0.stops[0]), "ctr": cid, "m": String(R0.m), "way": R0.stops.slice(1), "vid": int(R0.get("vid", -2))}
+		w.net_dialog.emit("route", a)
 	if not NetInd.live(C):   # taken, the route not laid yet: nothing ships
 		var dl: float = maxf(0.0, float(C.plan_by) - sim.day)
-		v.add_child(Ui.hint("[b]Потрібен рейс.[/b] Поставки почнуться, щойно ваші рейси з'єднають %s і %s: зупинки по черзі (хаби й міста) і що робити на кожній. Ще %s — інакше концерн віддасть контракт іншим." % [_pl(C.from), _pl(C.to), Ui.days(dl)],
+		v.add_child(Ui.hint("[b]Потрібен маршрут.[/b] Оберіть машину й прокладіть на мапі маршрут через %s (забрати) і %s (доставити) — тоді поставки почнуться. Ще %s — інакше концерн віддасть контракт іншим." % [_pl(C.from), _pl(C.to), Ui.days(dl)],
 			"road", Ui.WARN if dl > 3 else Ui.BAD))
 		var bp := Ui.hbox(8, [w.show_btn(-3000000 - cid, {"id": -3000000 - cid, "from": C.from, "to": C.to, "ictr": cid}), Ui.spacer()])
-		var hb0 := _near_hub(int(C.from))
-		if hb0 < 0:
-			hb0 = int(sim.CO.hq)
-		var st: Array = [hb0] + ([C.from] if int(C.from) != hb0 else []) + [C.to] + ([hb0] if int(C.to) != hb0 else [])
-		var act: Array = ["load"]
-		for i in range(1, st.size()):
-			act.append("unload" if i == st.size() - 1 else ("load" if int(st[i]) == int(C.from) else "both"))
-		bp.add_child(Windows._btn("Прокласти рейс", "pri sm", "road", func(): w.net_dialog.emit("term", {"a": hb0, "ed": {"id": -1, "m": "road", "stops": st, "act": act}}), true,
-			Windows._tip("Прокласти рейс", "Редактор рейсу в терміналі %s: уже додано %s (завантажити) і %s (вивантажити). Змініть зупинки й дії як потрібно та збережіть." % [_pl(hb0), _pl(C.from), _pl(C.to)])))
+		bp.add_child(Windows._btn("Прокласти маршрут", "pri sm", "road", plan, true,
+			Windows._tip("Прокласти маршрут", "Маршрут на мапі зі старту %s: оберіть машину, клікайте %s, %s і куди повернутися. Збережіть — і контракт у роботі." % [_pl(hb0), _pl(C.from), _pl(C.to)])))
 		v.add_child(Windows._card_rule())
 		v.add_child(bp)
 		return Windows._blk(v, Ui.WARN)
@@ -254,7 +258,15 @@ func ctr_card(C: Dictionary) -> PanelContainer:
 		Ui.BAD if int(C.miss) >= 2 else Ui.MUTED, 12))
 	var bs := Ui.hbox(8)
 	bs.add_child(w.show_btn(-3000000 - cid, {"id": -3000000 - cid, "from": C.from, "to": C.to, "ictr": cid}))
+	bs.add_child(Windows._btn("Змінити маршрут", "sm", "road", plan, true, "Маршрут контракту на мапі: машина й міста"))
 	bs.add_child(Ui.spacer())
+	var au: bool = C.get("auto", false)
+	var vs := NetInd.ctr_vehs(sim, C)
+	var ab := Windows._btn("Автоматичне відправлення", "pri sm" if au else "sm", "check", func(): w._do(NetInd.set_auto(sim, cid, not au)), au or vs.size() > 0,
+		Windows._tip("Автоматичне відправлення", ("Увімкнено: %s їде маршрутом контракту, щойно надходить партія, і не береться за інші рейси, поки діє контракт. Клік — вимкнути." if au else \
+			"%s поїде маршрутом контракту, щойно надійде партія, і не братиметься за інші рейси, поки діє контракт.") % ", ".join(vs.map(func(x): return "%s #%d" % [D.VT[x.t].n, x.id]))) if vs.size() or au \
+			else "Спершу прокладіть маршрут контракту зі своєю машиною")
+	bs.add_child(ab)
 	var fine := NetInd.end_fine(C, sim.day)
 	bs.add_child(Windows._btn("Розірвати · %s" % Ui.usd(fine), "sm", "close", func(): w._do(NetInd.end(sim, cid)), true, "Неустойка — за решту строку (до 3 місяців), рейтинг −0.2"))
 	v.add_child(Windows._card_rule())

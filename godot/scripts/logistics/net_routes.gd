@@ -67,6 +67,11 @@ static func save(sim: Variant, R: Dictionary) -> Dictionary:
 	if why != "":
 		return SimActions._toast("warn", "Рейс не збережено", why)
 	var x := {"m": String(R.m), "stops": R.stops.duplicate(), "act": R.act.duplicate()}
+	for k in ["vid", "ctr"]:   # the vehicle laid with it, the contract it was laid for
+		if R.has(k):
+			x[k] = int(R[k])
+	if R.has("via"):   # the roads the player clicked: leg k (stop k → k+1) → its points
+		x.via = R.via.duplicate(true)
 	var old := of(sim, int(R.get("id", -1)))
 	if not old.is_empty():
 		old.merge(x, true)
@@ -91,14 +96,16 @@ static func del(sim: Variant, id: int) -> Dictionary:
 
 ## how the player's runs carry cargo from `a` to `b`: the pieces [{R, i, j}] — a run loads at stop i and unloads
 ## at stop j, at `b` itself or at a terminal the next piece starts from ([] — no way yet). The fewest pieces
-static func chain(sim: Variant, a: int, b: int) -> Array:
+static func chain(sim: Variant, a: int, b: int, rs: Array = []) -> Array:
 	if a == b:
 		return []
+	if rs.is_empty():
+		rs = all(sim)
 	var prev := {a: null}
 	var q := [a]
 	while q.size():
 		var p: int = q.pop_front()
-		for R in all(sim):
+		for R in rs:
 			var st: Array = R.stops
 			for i in st.size() - 1:
 				if int(st[i]) != p or not can_load(R, i):
@@ -117,6 +124,11 @@ static func chain(sim: Variant, a: int, b: int) -> Array:
 						return out
 					q.append(t)
 	return []
+
+
+## the runs laid for a contract
+static func of_ctr(sim: Variant, cid: int) -> Array:
+	return all(sim).filter(func(R): return int(R.get("ctr", -1)) == cid)
 
 
 ## the routes that go through a terminal
@@ -165,11 +177,17 @@ static func for_cs(sim: Variant, c: Dictionary) -> Array:
 ## a run of the route from stop i0 (where the vehicle stands) with a vehicle (vid -1: a partner): the
 ## consignments it takes — the chosen ones first, then whatever else fits that the stops load and unload.
 ## The spec SimNet.net_calc / net_go take
-static func spec(sim: Variant, R: Dictionary, i0: int, vid: int, must: Array = []) -> Dictionary:
+static func spec(sim: Variant, R: Dictionary, i0: int, vid: int, must: Array = [], only: int = -1) -> Dictionary:
 	var sub := {"m": R.m, "stops": R.stops.slice(i0), "act": R.act.slice(i0)}
 	var stops: Array = sub.stops
 	var n := stops.size()
 	var sp := {"vid": vid, "m": String(R.m), "stops": stops.duplicate(), "picks": {}, "offs": {}, "route": int(R.id)}
+	if R.has("via"):
+		var via := {}
+		for k in R.via:
+			if int(k) >= i0:
+				via[int(k) - i0] = R.via[k]
+		sp.via = via
 	var cap := 1e9
 	var cv := 1e9
 	if vid >= 0:
@@ -190,6 +208,7 @@ static func spec(sim: Variant, R: Dictionary, i0: int, vid: int, must: Array = [
 			continue
 		var here: int = stops[i]
 		var L: Array = sim.CO.net.cs.filter(func(c): return int(c.at) == here and int(c.run) < 0 and not taken.has(c.id) \
+			and (only < 0 or int(c.k.get("ictr", -1)) == only) \
 			and (c.st == "ready" or c.st == "wait" or (c.st == "proc" and float(c.rdy) - now < 1)))
 		L.sort_custom(func(a, b): return (must.has(a.id) and not must.has(b.id)) or (must.has(a.id) == must.has(b.id) and float(a.dl) < float(b.dl)))
 		for c in L:

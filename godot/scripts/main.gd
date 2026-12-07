@@ -1229,6 +1229,20 @@ func _on_world(w: Dictionary) -> void:
 			var av: Array = NetInd.of(sm).off.filter(func(O): return NetInd.why(sm, O) == "" and not O.get("once"))
 			if av.size():
 				NetInd.take(sm, int(av[0].id))
+		if _args.has("ctrmap") and NetInd.on(session.sim) and NetInd.of(session.sim).ctr.size():   # test: a contract's route laid on the map
+			var sm := session.sim
+			var C0: Dictionary = NetInd.of(sm).ctr.back()
+			var hq0: int = sm.CO.hq
+			var wy: Array = ([C0.from] if int(C0.from) != hq0 else []) + [C0.to] + ([hq0] if int(C0.to) != hq0 else [])
+			_net_dialog("route", {"a": hq0, "ctr": int(C0.id), "way": wy if String(_args.ctrmap) == "way" else []})
+		if _args.has("ctrauto") and NetInd.on(session.sim) and NetInd.of(session.sim).ctr.size():   # test: a contract's vehicle on «Автоматичне відправлення»
+			var sm := session.sim
+			var C1: Dictionary = NetInd.of(sm).ctr[0]
+			for R in NetRoutes.all(sm):
+				if NetRoutes.chain(sm, int(C1.from), int(C1.to), [R]).size():
+					R.ctr = int(C1.id)
+					R.vid = int(sm.CO.veh[0].id)
+			NetInd.set_auto(sm, int(C1.id), true)
 		if _args.has("ifilt"):
 			wins.st.ifilt = String(_args.ifilt)
 		if _args.has("indshow") and NetInd.on(session.sim) and NetInd.of(session.sim).off.size():   # test: an offer's towns on the map

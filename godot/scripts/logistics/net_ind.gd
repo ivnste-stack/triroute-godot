@@ -447,6 +447,67 @@ static func take(sim: Variant, oid: int) -> Dictionary:
 	return SimActions._toast("good", "Контракт укладено", "%s: %s т/міс, %s → %s · %s/т · перша поставка завтра" % [pname(C.p), Ui.grp(C.tpm), sim.PL[A.pid].name, sim.PL[B.pid].name, SimActions.usd_s(C.rate)])
 
 
+## «Автоматичне відправлення»: the contract's own vehicles go by themselves the moment its shipment waits, and
+## take nothing else while the contract lasts
+static func set_auto(sim: Variant, cid: int, on: bool) -> Dictionary:
+	var C := ctr(sim, cid)
+	if C.is_empty():
+		return {}
+	var vs := ctr_vehs(sim, C)
+	if on and vs.is_empty():
+		return SimActions._toast("warn", "Автоматичне відправлення", "Спершу прокладіть маршрут контракту й оберіть для нього свою машину")
+	C.auto = on
+	if not on:
+		return SimActions._toast("", "Автоматичне відправлення вимкнено", "%s → %s: машини контракту знову вільні для інших рейсів" % [sim.PL[C.from].name, sim.PL[C.to].name])
+	return SimActions._toast("good", "Автоматичне відправлення", "%s → %s: %s їде, щойно надходить партія, і не береться за інші рейси, поки діє контракт" % [sim.PL[C.from].name, sim.PL[C.to].name,
+		", ".join(vs.map(func(v): return "%s #%d" % [D.VT[v.t].n, v.id]))])
+
+
+## the own vehicles of the contract's runs
+static func ctr_vehs(sim: Variant, C: Dictionary) -> Array:
+	var out := []
+	for R in NetRoutes.of_ctr(sim, int(C.id)):
+		var v: Variant = sim._veh(int(R.get("vid", -1)))
+		if v != null and not out.has(v):
+			out.append(v)
+	return out
+
+
+## the vehicles kept for a contract on «Автоматичне відправлення»: vehicle id → contract id
+static func locked(sim: Variant) -> Dictionary:
+	var out := {}
+	if not on(sim):
+		return out
+	for C in of(sim).ctr:
+		if C.get("auto", false):
+			for v in ctr_vehs(sim, C):
+				out[int(v.id)] = int(C.id)
+	return out
+
+
+## four times a day: a contract's vehicle on «Автоматичне відправлення» goes its run as soon as the contract's
+## cargo waits on it; away from the run's start it comes back there first
+static func auto_run(sim: Variant) -> void:
+	for C in of(sim).ctr:
+		if not C.get("auto", false) or not live(C):
+			continue
+		for R in NetRoutes.of_ctr(sim, int(C.id)):
+			var v: Variant = sim._veh(int(R.get("vid", -1)))
+			if v == null or v.st != "idle" or v.get("resv") or String(D.VT[v.t].mode) != String(R.m):
+				continue
+			var home: int = R.stops[0]
+			if int(v.loc) != home:
+				var r: Variant = sim.co_route(String(R.m), v.loc, home)
+				if r != null:
+					sim._ret_trip(v, home, r)
+				continue
+			var sp := NetRoutes.spec(sim, R, 0, int(v.id), [], int(C.id))
+			if sp.picks.is_empty():
+				continue
+			if sim.net_calc(sp).ok:
+				sim.net_go(sp, true)
+
+
 ## is the contract in work (its route laid)?
 static func live(C: Dictionary) -> bool:
 	return String(C.get("st", "live")) != "plan"

@@ -75,9 +75,12 @@ static func _next_of(sim: Variant, pid: int, m: String) -> Dictionary:
 static func run(sim: Variant) -> void:
 	var CO: Dictionary = sim.CO
 	var own_m := {}   # hub → the kinds of transport its own vehicles take
+	var lk := NetInd.locked(sim)   # the industry: the vehicles kept for a contract go only its runs
+	if lk.size():
+		NetInd.auto_run(sim)
 	for v in CO.veh:
 		var h := hub_of(v)
-		if h < 0:
+		if h < 0 or lk.has(int(v.id)):
 			continue
 		if sim.hub_at(h) == null:
 			v.erase("ahub")

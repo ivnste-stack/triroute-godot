@@ -137,7 +137,7 @@ func _assign(c: Dictionary, pid: int, redraw: Callable) -> Control:
 		var m: String = String(nx.m) if nx != null and _mode_ok(String(nx.m)) else "road"
 		v.add_child(Ui.hint("Жоден рейс не везе цей вантаж звідси. Спершу створіть рейс: зупинки по черзі й що робити на кожній. Рейс має вивантажувати його в %s або в терміналі ближче до %s." % [_pl(to), _pl(int(c.k.to))], "road", Ui.WARN))
 		v.add_child(Windows._right([Windows._btn("Створити рейс", "pri sm", "plus", func():
-			s.ed = {"id": -1, "m": m, "stops": [pid, to], "act": ["load", "unload" if sim.n_kind(to) == "" else "both"]}
+			s.ed = {"id": -1, "m": m, "stops": [pid], "act": ["load"]}   # the stops: the player's own
 			redraw.call())]))
 		return v
 	var cur: Dictionary = opts[0]
