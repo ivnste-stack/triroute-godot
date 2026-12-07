@@ -397,3 +397,41 @@ func test_nation_build() -> String:
 	if absf(InfSim.sea_k(I, c0, "heat") - float(I.nat[c0].heat)) > 1e-9 or InfSim.sea_k(I, c0, "steel") != 1.0:
 		return "the season's weight is wrong"
 	return ""
+
+
+## the regions: every land triangle in one of its state's, a few in a big state, each named, its borders on the map
+func test_nation_regions() -> String:
+	if not ClassDB.class_exists("TRWorldGen"):
+		return "no native module"
+	var sim := _nat(777)
+	var R := InfReg.of(sim)
+	var sql: PackedInt32Array = sim.world_d.sql
+	for t in sql.size():
+		var r: int = R.t[t]
+		if (sql[t] >= 0) != (r >= 0):
+			return "triangle %d: land %s, region %d" % [t, sql[t] >= 0, r]
+		if r >= 0 and int(R.r[r].c) != sql[t]:
+			return "triangle %d of state %d in a region of state %d" % [t, sql[t], int(R.r[r].c)]
+	var by := {}
+	for r in R.r:
+		by[int(r.c)] = int(by.get(int(r.c), 0)) + 1
+		if int(r.city) >= 0 and String(r.name) == "":
+			return "a region with no name"
+	var I := InfWorld.of(sim)
+	var big := 0
+	for c in by:
+		if I.cities.filter(func(ct): return int(ct.cid) == int(c)).size() >= 9:
+			big += 1
+			if int(by[c]) < 3:
+				return "state %d with many towns has %d regions" % [c, by[c]]
+	if big == 0 or R.segs.is_empty():
+		return "no region borders"
+	# a region's centre town is in its own region
+	for r in R.r:
+		if int(r.city) >= 0:
+			var ct: Dictionary = I.cities[int(r.city)]
+			if InfReg.at(sim, float(ct.x), float(ct.z)) != int(r.id):
+				return "%s is not in its own region" % ct.name
+	if InfReg.adj("Веренбург") != "Веренбурзька область" or InfReg.adj("Хмелополь") != "Хмелопольська область" or InfReg.adj("Сенія") != "Сенійська область":
+		return "region names: %s, %s, %s" % [InfReg.adj("Веренбург"), InfReg.adj("Хмелополь"), InfReg.adj("Сенія")]
+	return ""

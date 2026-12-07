@@ -57,8 +57,10 @@ func _process(_d: float) -> void:
 	_mk.set_camera(camera, size)
 	# the few drawn here (the road being laid, the rings of the selection and the contracts, the hovered name):
 	# again with the camera only while there are any
-	var few: bool = draft.size() > 0 or draft_hover.size() > 0 or sel != null or (hover != null and hover.kind == "ent") or InfCtr.taken(I).size() > 0
-	var k := "%s|%s|%d|%s|%s|%d|%d|%d|%s|%s|%s" % [camera.global_transform if few else "", size, int(I.get("ver", 0)) / 3, hover, sel, MapVis.ver, int(I.get("rver", 0)), draft.size(), draft_hover, draft_ok, InfCtr.taken(I).map(func(x): return x.id)]
+	var few: bool = draft.size() > 0 or draft_hover.size() > 0 or sel != null or (hover != null and hover.kind == "ent") or InfCtr.taken(I).size() > 0 \
+		or I.has("gov")   # «Країна»: the regions' names and the sites being built
+	var gk: String = "%d|%d" % [int(I.gov.get("bver", 0)), int(I.day)] if I.has("gov") else ""
+	var k := "%s|%s|%d|%s|%s|%d|%d|%d|%s|%s|%s" % [camera.global_transform if few else "", size, int(I.get("ver", 0)) / 3, hover, sel, MapVis.ver, int(I.get("rver", 0)), draft.size(), draft_hover, draft_ok, InfCtr.taken(I).map(func(x): return x.id)] + gk
 	if k != _key:
 		_key = k
 		queue_redraw()
@@ -126,6 +128,7 @@ func _draw_t() -> void:
 		return
 	var I := InfWorld.of(session.sim)
 	var h := EH
+	_regions(I)
 	_draft()
 	_sites(I)
 	# the selection: a ring; a settlement picked while too small to be seen from here, drawn here
@@ -413,6 +416,31 @@ func _net_lines(I: Dictionary) -> void:
 		_lines.build(_sides(I), FD, func(n): return PolProd.rnode_xz(sim, n), InfRoads.hubs(sim, I))
 	_lines.visible = _lines._mm.instance_count > 0
 	_lines.set_camera(camera, size, _lw())
+
+
+## «Країна»: the regions' names (InfReg) in their middles, faint capitals, from mid-distance in; a region's
+## centre town is named on its own
+func _regions(I: Dictionary) -> void:
+	if not I.has("gov"):
+		return
+	var d: float = camera.dist
+	if d > 60.0 or d < 5.0:
+		return
+	var a := clampf((d - 5.0) / 4.0, 0.0, 1.0)   # close in the towns' own names say it
+	var fnt := TownLayer.F_INTER_SB
+	var fs := 12
+	var col := Color(.05, .08, .11).srgb_to_linear()   # the layer's buffer is linear: a dark sRGB colour comes out pale
+	col.a = a
+	for r in InfReg.of(session.sim).r:
+		if int(r.n) < 25 or String(r.name) == "":
+			continue
+		var q: Variant = _proj(float(r.x), float(r.z))
+		if q == null:
+			continue
+		var t := String(I18n.t(String(r.name))).to_upper()
+		var tw := fnt.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		var at: Vector2 = q - Vector2(tw * .5, -fs * .35)
+		draw_string(fnt, at, t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 
 
 ## «Країна»: the lines being built (InfBuild) of the layer's network: dashed, the player's with how far along

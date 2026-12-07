@@ -845,6 +845,8 @@ var _nat_cards := 0
 
 func _nat_tick(sim: Sim) -> void:
 	var G := InfGov.of(sim)
+	if map.overlay != null and map.overlay._built and not map.overlay._layers.has("regions"):   # the regions' borders (again after the map is rebuilt)
+		map.overlay.set_regions(InfReg.of(sim).segs)
 	var key := int(G.wver) * 1000 + int(G.m)
 	if key != _nat_occ:   # the fronts moved or a month passed: the occupation, the layer's colours
 		if int(G.wver) != _nat_occ / 1000:

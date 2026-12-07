@@ -131,6 +131,22 @@ func ppu() -> float:
 	return a.distance_to(b)
 
 
+## «Країна»: the borders of the regions inside the states (InfReg); segs: [x1, z1, x2, z2]. Thinner and fainter
+## than the states' own, fading in as the camera comes closer
+func set_regions(segs: Array) -> void:
+	for nm in ["regions"]:
+		if _layers.has(nm):
+			_layers[nm].queue_free()
+			_layers.erase(nm)
+	if segs.is_empty():
+		return
+	var pls := []
+	for q in segs:
+		pls.append(PackedFloat32Array([q[0], q[1], q[2], q[3]]))
+	_layer("regions", 33, LineLayer.build_geometry(pls), _c(6, 10, 14, .5), .8)
+	_key = ""
+
+
 ## road rules (SimCore.road_mark_segs): toll motorways (dark yellow, the whole width of the motorway) and the stretches
 ## closed to heavy vehicles (red); segs: [x1, z1, x2, z2, flags]
 func set_marks(segs: Array) -> void:
@@ -192,6 +208,10 @@ func _process_t(_delta: float) -> void:
 	_layers.coast_glow.set_width(3.2 * zw * dpr)
 	_layers.coast.set_width(1.3 * zw * dpr)
 	_layers.borders.set_width(1.25 * zw * dpr)
+	if _layers.has("regions"):
+		var ra := clampf((60.0 - d) / 25.0, 0.0, 1.0)
+		_layers.regions.set_width(.8 * zw * dpr)
+		_layers.regions.set_alpha(ra)
 	var p := ppu()
 	# a level picked in the legend (MapVis.lf, UI.lf of the HTML version) is lit; its lines that a coarser
 	# level holds (the geometry draws a line once) are lit with it

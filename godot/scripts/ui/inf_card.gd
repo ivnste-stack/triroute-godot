@@ -259,7 +259,12 @@ static func city(mu: Node, sim: Variant, id: int) -> bool:
 		return false
 	var ct: Dictionary = I.cities[id]
 	var L: Array = InfData.LVL[int(ct.lvl)]
-	mu._pol_head(ct.name, "%s · %s" % [L[0], sim.states[int(ct.cid)].name], L[2], Ui.ACCENT)
+	var sub := "%s · %s" % [L[0], sim.states[int(ct.cid)].name]
+	if I.has("gov"):   # «Країна»: its region (InfReg)
+		var rn := InfReg.name_of(sim, InfReg.at(sim, float(ct.x), float(ct.z)))
+		if rn != "":
+			sub = "%s · %s · %s" % [L[0], rn, sim.states[int(ct.cid)].name]
+	mu._pol_head(ct.name, sub, L[2], Ui.ACCENT)
 	var B: VBoxContainer = mu._insp_body
 	B.add_child(_state_pill(ct.get("st", "ok")))
 	B.add_child(_road_btn(mu, sim, InfRoads.city_node(sim, ct), "Прокласти мережу з міста"))

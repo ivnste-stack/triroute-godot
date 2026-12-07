@@ -477,7 +477,12 @@ func city(body: VBoxContainer) -> void:
 		return
 	var ct: Dictionary = I.cities[id]
 	var L: Array = InfData.LVL[int(ct.lvl)]
-	var head := Ui.hbox(12, [Ui.icon(L[2], 30, Ui.ACCENT), Ui.vbox(2, [W._b(ct.name, 17), Ui.hbox(8, [_flag_name(int(ct.cid), 13), Ui.label("· " + L[0], 13, Ui.FG2)])])])
+	var tl := Ui.vbox(2, [W._b(ct.name, 17), Ui.hbox(8, [_flag_name(int(ct.cid), 13), Ui.label("· " + L[0], 13, Ui.FG2)])])
+	if I.has("gov"):   # «Країна»: its region (InfReg), a line of its own
+		var rn := InfReg.name_of(sim, InfReg.at(sim, float(ct.x), float(ct.z)))
+		if rn != "":
+			tl.add_child(Ui.label(rn, 12, Ui.MUTED))
+	var head := Ui.hbox(12, [Ui.icon(L[2], 30, Ui.ACCENT), tl])
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(sp)
