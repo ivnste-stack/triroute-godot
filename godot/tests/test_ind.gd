@@ -119,7 +119,7 @@ func test_breaking_a_contract_costs_a_fine() -> String:
 		return "no native module"
 	var sim := _game(777)
 	var I := NetInd.of(sim)
-	var av: Array = I.off.filter(func(O): return NetInd.why(sim, O) == "")
+	var av: Array = I.off.filter(func(O): return NetInd.why(sim, O) == "" and not O.get("once"))
 	if av.is_empty():
 		return "no contract the company may take at the start"
 	var O: Dictionary = av[0]
@@ -199,11 +199,33 @@ func test_runs_laid_by_hand_carry_terminal_cargo() -> String:
 	var sim := _game(777)
 	var I := NetInd.of(sim)
 	var hq: int = sim.CO.hq
-	var av: Array = I.off.filter(func(O): return NetInd.why(sim, O) == "" and int(O.to) != hq and int(O.from) != int(O.to))
+	var av: Array = I.off.filter(func(O): return NetInd.why(sim, O) == "" and int(O.to) != hq and int(O.from) != int(O.to) and not O.get("once"))
 	if av.is_empty():
 		return "no contract to take"
 	NetInd.take(sim, int(av[0].id))
 	var C: Dictionary = I.ctr[0]
+	var from: int = int(C.from)
+	var to: int = int(C.to)
+	# taken: no automatic way — nothing ships until the player's run joins the towns
+	if NetInd.live(C):
+		return "the contract is in work with no route"
+	C.next = sim.day
+	NetInd.day(sim)
+	if sim.CO.net.cs.any(func(c): return int(c.k.get("ictr", -1)) == int(C.id)):
+		return "a contract with no route shipped"
+	# bad runs
+	for bad in [{"m": "road", "stops": [hq], "act": ["load"]}, {"m": "road", "stops": [hq, hq], "act": ["load", "unload"]},
+			{"m": "road", "stops": [hq, to], "act": ["load", "pass"]}, {"m": "road", "stops": [hq, to], "act": ["unload", "unload"]}]:
+		if NetRoutes.check(sim, bad) == "" or NetRoutes.save(sim, bad).tone != "warn":
+			return "a bad run saved: %s" % [bad]
+	if not NetRoutes.all(sim).is_empty():
+		return "a bad run is kept"
+	var st: Array = [hq] + ([from] if from != hq else []) + [to, hq]
+	var act: Array = ["load"] + (["load"] if from != hq else []) + ["both", "unload"]
+	var ti: int = st.find(to)
+	NetRoutes.save(sim, {"id": -1, "m": "road", "stops": st, "act": act})
+	if not NetInd.live(C) or float(C.next) > sim.day + 1:
+		return "the route was laid but the contract did not start"
 	C.next = sim.day
 	NetInd.day(sim)
 	var cs: Array = sim.CO.net.cs.filter(func(c): return int(c.k.get("ictr", -1)) == int(C.id))
@@ -212,22 +234,14 @@ func test_runs_laid_by_hand_carry_terminal_cargo() -> String:
 	var c: Dictionary = cs[0]
 	c.at = hq   # arrived in the terminal
 	c.st = "ready"
-	var to: int = int(c.k.to)
-	# bad runs
-	for bad in [{"m": "road", "stops": [hq], "act": ["load"]}, {"m": "road", "stops": [hq, hq], "act": ["load", "unload"]},
-			{"m": "road", "stops": [hq, to], "act": ["load", "pass"]}, {"m": "road", "stops": [hq, to], "act": ["unload", "unload"]}]:
-		if NetRoutes.check(sim, bad) == "" or NetRoutes.save(sim, bad).tone != "warn":
-			return "a bad run saved: %s" % [bad]
-	if not NetRoutes.all(sim).is_empty():
-		return "a bad run is kept"
 	# a run that only passes the consignee does not take the cargo; one that unloads there does
-	NetRoutes.save(sim, {"id": -1, "m": "road", "stops": [hq, to, hq], "act": ["load", "pass", "unload"]})
+	var R: Dictionary = NetRoutes.all(sim)[0]
+	R.act[ti] = "pass"
 	if not NetRoutes.for_cs(sim, c).is_empty():
 		return "a run that passes the consignee took its cargo"
-	var R: Dictionary = NetRoutes.all(sim)[0]
-	R.act[1] = "both"
+	R.act[ti] = "both"
 	var opts := NetRoutes.for_cs(sim, c)
-	if opts.size() != 1 or int(opts[0].off) != 1:
+	if opts.size() != 1 or int(opts[0].off) != ti:
 		return "the run does not leave the cargo at its consignee: %s" % [opts]
 	if NetRoutes.at(sim, hq).size() != 1 or NetRoutes.at(sim, to).size() != 1:
 		return "the run is not listed at its terminals"
@@ -240,16 +254,14 @@ func test_runs_laid_by_hand_carry_terminal_cargo() -> String:
 	if not bs.any(func(b): return b.text == "Призначити рейс"):
 		box.free()
 		return "no «Призначити рейс» in the terminal's window"
-	tw.s.cs = c.id
-	tw.redraw_cb.call()
+	bs.filter(func(b): return b.text == "Призначити рейс")[0].pressed.emit()   # the click itself rebuilds the window
 	bs = []
 	_buttons(box, bs)
 	var go: Array = bs.filter(func(b): return b.text == "Відправити рейс")
 	if go.is_empty() or go[0].disabled:
 		box.free()
 		return "the assign panel cannot send the run"
-	tw.s.ed = R.duplicate(true)
-	tw.redraw_cb.call()
+	bs.filter(func(b): return b.text == "Змінити рейс")[0].pressed.emit()
 	bs = []
 	_buttons(box, bs)
 	var has_save: bool = bs.any(func(b): return b.text == "Зберегти рейс")
@@ -270,8 +282,46 @@ func test_runs_laid_by_hand_carry_terminal_cargo() -> String:
 	return ""
 
 
+## a contract taken waits for the player's run (PLAN_DAYS), then goes back to the concern; the exchange also
+## has one-off shipments: «Взяти вантаж» puts one consignment at the sender at once
+func test_contract_waits_for_a_route_and_one_offs() -> String:
+	if not ClassDB.class_exists("TRWorldGen"):
+		return "no native module"
+	var sim := _game(777)
+	var I := NetInd.of(sim)
+	var av: Array = I.off.filter(func(O): return NetInd.why(sim, O) == "" and not O.get("once"))
+	if av.is_empty():
+		return "no contract to take"
+	NetInd.take(sim, int(av[0].id))
+	var C: Dictionary = I.ctr[0]
+	_days(sim, NetInd.PLAN_DAYS + 1, false)
+	if I.ctr.has(C):
+		return "a contract with no route is still on after %d days" % NetInd.PLAN_DAYS
+	if float(C.tot.sent) > 0:
+		return "a contract with no route shipped %.1f t" % C.tot.sent
+	var once: Array = I.off.filter(func(O): return O.get("once") and NetInd.why(sim, O) == "")
+	for d in 30:
+		if once.size():
+			break
+		_days(sim, 1, false)
+		once = I.off.filter(func(O): return O.get("once") and NetInd.why(sim, O) == "")
+	if once.is_empty():
+		return "no one-off shipment on the exchange"
+	var O: Dictionary = once[0]
+	if not NetInd.kinds(sim, O).once:
+		return "a one-off is not in «Разові»"
+	var n0: int = sim.CO.net.cs.size()
+	var res := NetInd.take(sim, int(O.id))
+	var c: Dictionary = sim.CO.net.cs.back() if sim.CO.net.cs.size() > n0 else {}
+	if res.tone != "good" or c.is_empty() or int(c.k.from) != int(O.from) or absf(float(c.k.pay) - float(O.pay)) > .5 or I.off.has(O):
+		return "«Взяти вантаж» put no consignment: %s" % [res]
+	return ""
+
+
 static func _buttons(n: Node, out: Array) -> void:
 	for c in n.get_children():
+		if c.is_queued_for_deletion():   # a window rebuilt: the old parts go at the end of the frame
+			continue
 		if c is Button:
 			out.append(c)
 		_buttons(c, out)

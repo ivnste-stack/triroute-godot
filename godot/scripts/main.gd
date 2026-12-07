@@ -1224,6 +1224,13 @@ func _on_world(w: Dictionary) -> void:
 			session.run_days(int(_args.days))
 		if _args.has("cty") and session.sim.CO.hq != null:   # test: a country's card (--cty=hq: the headquarters')
 			map_ui.show_country(int(session.sim.PL[session.sim.CO.hq].cid) if String(_args.cty) == "hq" else int(_args.cty))
+		if _args.has("indplan") and NetInd.on(session.sim):   # test: a contract taken with no run laid yet; --ifilt=K: the exchange's group
+			var sm := session.sim
+			var av: Array = NetInd.of(sm).off.filter(func(O): return NetInd.why(sm, O) == "" and not O.get("once"))
+			if av.size():
+				NetInd.take(sm, int(av[0].id))
+		if _args.has("ifilt"):
+			wins.st.ifilt = String(_args.ifilt)
 		if _args.has("indshow") and NetInd.on(session.sim) and NetInd.of(session.sim).off.size():   # test: an offer's towns on the map
 			var O0: Dictionary = NetInd.of(session.sim).off[int(_args.indshow)]
 			map_ui.show_order({"id": -2000000 - int(O0.id), "from": O0.from, "to": O0.to, "ioff": int(O0.id)})
@@ -2661,6 +2668,8 @@ func _net_dialog(kind: String, args: Dictionary) -> void:
 	if kind == "term":   # a terminal: its cargo, «Призначити рейс», the runs laid by hand
 		var tw := TermWin.new(wins)
 		_tw = tw
+		if args.has("ed"):   # «Прокласти рейс» of a contract: the editor open with its towns
+			tw.s.ed = args.ed.duplicate(true)
 		modals.push({"icon": "building", "eyebrow": "Термінали · " + sim.PL[args.a].name, "title": "Термінал", "close": true, "width": 840,
 			"content": tw.terminal(args.a, func(): modals.clear())})
 		return

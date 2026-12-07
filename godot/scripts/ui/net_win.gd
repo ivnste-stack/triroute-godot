@@ -453,11 +453,12 @@ func term_facts(pid: int) -> Control:
 func manage(pid: int, done: Callable) -> Control:
 	var box := Ui.vbox(12)
 	box.custom_minimum_size.x = 700
-	var redraw := func(): pass
-	redraw = func():
+	var rd := {}   # a lambda captures a local by value: the rebuild reaches itself through the dictionary
+	rd.f = func():
 		for ch in box.get_children():
 			ch.queue_free()
-		_manage_fill(box, pid, done, redraw)
+		_manage_fill(box, pid, done, rd.f)
+	var redraw: Callable = rd.f
 	redraw.call()
 	return box
 
@@ -615,11 +616,12 @@ func dialog(kind: String, args: Dictionary, done: Callable) -> Control:
 		st.way = args.way.duplicate()
 	var box := Ui.vbox(12)
 	box.custom_minimum_size.x = 700
-	var redraw := func(): pass
-	redraw = func():
+	var rd := {}   # a lambda captures a local by value: the rebuild reaches itself through the dictionary
+	rd.f = func():
 		for ch in box.get_children():
 			ch.queue_free()
-		_dialog_fill(box, st, done, redraw)
+		_dialog_fill(box, st, done, rd.f)
+	var redraw: Callable = rd.f
 	redraw.call()
 	return box
 

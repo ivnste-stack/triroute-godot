@@ -7,8 +7,8 @@ extends RefCounted
 const MODE_IC := {"road": "truck", "rail": "train", "sea": "ship", "air": "plane"}
 const MODE_N := {"road": "Авто", "rail": "Залізниця", "sea": "Море", "air": "Авіа"}
 ## the exchange's tags, each in its own colour
-const TAG := {"plan": "#5cc8f2", "dl": "#f1c453", "own": "#c08bff", "land": "#4fd1c5", "border": "#ffb347", "cold": "#8fd8ff", "again": "#5fd08a", "days": "#9fb3c8"}
-const FILT := [["all", "Усі"], ["local", "Локальні"], ["intl", "Міжнародні"], ["multi", "Мультимодальні"], ["dang", "Небезпечні"]]
+const TAG := {"once": "#ff8fab", "plan": "#5cc8f2", "dl": "#f1c453", "own": "#c08bff", "land": "#4fd1c5", "border": "#ffb347", "cold": "#8fd8ff", "again": "#5fd08a", "days": "#9fb3c8"}
+const FILT := [["all", "Усі"], ["once", "Разові"], ["local", "Локальні"], ["intl", "Міжнародні"], ["multi", "Мультимодальні"], ["dang", "Небезпечні"]]
 
 var w: Windows
 var sim: Sim
@@ -59,7 +59,7 @@ func board(body: VBoxContainer) -> void:
 		Windows._stat("Пропозицій", str(I.off.size()), "нові щодня, кожна діє 10–20 днів", Windows._tip("Біржа контрактів", "Пропозиції від концернів: потоки між їхніми заводами, які ще ніхто для вас не везе. Більше хабів — більше пропозицій поруч із ними.")),
 		Windows._stat("Ваших контрактів", str(I.ctr.size()), "%s т на місяць" % Ui.grp(rv[2])),
 		Windows._stat("Виручка контрактів", Ui.usd(rv[0]), "цього місяця · минулого %s" % Ui.usd(rv[1]))]))
-	body.add_child(Ui.hint("[b]Контракти промисловості.[/b] Концерни мають заводи в різних країнах і на різних материках: руда йде на комбінат, сталь — на завод комплектуючих, двигуни — на автозавод, продукти — в розподільчі центри. Контракт — це потік: стільки тонн щомісяця на місяці й роки. Поставки самі з'являються у відправника за графіком. Закріпіть техніку за хабом («Термінали» → «Керування терміналом» → «Автодиспетчер»), і вантажі підуть мережею самі: збір у хаб, магістраль до іншого хабу, розвезення.", "factory"))
+	body.add_child(Ui.hint("[b]Контракти промисловості.[/b] Концерни мають заводи в різних країнах і на різних материках: руда йде на комбінат, сталь — на завод комплектуючих, двигуни — на автозавод, продукти — в розподільчі центри. Контракт — це потік: стільки тонн щомісяця на місяці й роки. Поставки з'являються у відправника за графіком, щойно ви прокладете під контракт рейс: зупинки по черзі й що робити на кожній. Техніка, закріплена за хабом («Керування терміналом» → «Автодиспетчер»), їздить вашими рейсами сама. Разові вантажі — одна партія: взяли й відправили своїм рейсом.", "factory"))
 	var cty: int = NetWin.cty
 	var L: Array = I.off.duplicate()
 	if cty >= 0 and cty < sim.states.size():
@@ -122,9 +122,12 @@ func offer_card(O: Dictionary) -> PanelContainer:
 	var B: Dictionary = sim.PL[O.to]
 	var cg: Dictionary = sim.cargo_i[O.cg]
 	var one: float = float(O.tpm) * float(O.every) / 30.0 / maxf(1.0, float(O.n))
+	var once: bool = O.get("once", false)
+	if once:
+		one = float(O.tons)
 	var info := Ui.vbox(3)
 	info.add_child(Ui.hbox(6, [w._place(O.from), Ui.label("→", 14), w._place(O.to)]))
-	info.add_child(Windows._icl(cg.ic, "%s · %s т/міс · %d міс." % [NetInd.pname(O.p), Ui.grp(O.tpm), int(O.months)]))
+	info.add_child(Windows._icl(cg.ic, "%s · %s т · разовий вантаж" % [NetInd.pname(O.p), Ui.loc(O.tons)] if once else "%s · %s т/міс · %d міс." % [NetInd.pname(O.p), Ui.grp(O.tpm), int(O.months)]))
 	info.add_child(Windows._icl("factory", _plants_line(O), Ui.MUTED, 12))
 	var P: Variant = sim.net_path(O.from, O.to, one, float(O.dl), one * float(O.rate))
 	if P != null and P.legs.size():
@@ -134,18 +137,21 @@ func offer_card(O: Dictionary) -> PanelContainer:
 		wy.tooltip_text = Windows._tip("Шлях через вашу мережу", "Оцінка для однієї поставки, якщо везти її окремо, через ваші хаби й термінали партнерів. Разом з іншими вантажами в одному рейсі вона обійдеться дешевше.")
 		info.add_child(wy)
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var rate := Ui.num("%s/т" % Ui.usd(float(O.rate)), 16)
+	var rate := Ui.num(Ui.usd(float(O.pay)) if once else "%s/т" % Ui.usd(float(O.rate)), 16)
 	rate.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	var mon := Ui.label("≈ %s/міс" % Ui.usd(float(O.rate) * float(O.tpm)), 13, Ui.FG2)
+	var mon := Ui.label("%s/т" % Ui.usd(float(O.pay) / maxf(.1, float(O.tons))) if once else "≈ %s/міс" % Ui.usd(float(O.rate) * float(O.tpm)), 13, Ui.FG2)
 	mon.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	var mi := Ui.icon(NetInd.KIND[NetInd.plant(sim, int(O.a)).k].ic, 18, Ui.ACCENT)
 	mi.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var pills := HFlowContainer.new()
 	pills.add_theme_constant_override("h_separation", 6)
 	pills.add_theme_constant_override("v_separation", 6)
-	var sp := Ui.pill("Поставка кожні %d дн. · %s т" % [int(O.every), Ui.loc(one * float(O.n), 1)], TAG.plan, "refresh")
-	sp.tooltip_text = Windows._tip("Графік", "Кожні %d дн. у місті %s з'являється партія%s. На кожну — %s, щоб довезти." % [int(O.every), A.name, (" з %d вантажів" % int(O.n)) if int(O.n) > 1 else "", Ui.days(float(O.dl))])
-	pills.add_child(sp)
+	if once:
+		pills.add_child(Ui.pill("Разовий", TAG.once, "box"))
+	else:
+		var sp := Ui.pill("Поставка кожні %d дн. · %s т" % [int(O.every), Ui.loc(one * float(O.n), 1)], TAG.plan, "refresh")
+		sp.tooltip_text = Windows._tip("Графік", "Кожні %d дн. у місті %s з'являється партія%s. На кожну — %s, щоб довезти." % [int(O.every), A.name, (" з %d вантажів" % int(O.n)) if int(O.n) > 1 else "", Ui.days(float(O.dl))])
+		pills.add_child(sp)
 	pills.add_child(Ui.pill("Дедлайн %s" % Ui.days(float(O.dl)), TAG.dl, "info"))
 	if O.get("own"):
 		var op := Ui.pill("Між заводами концерну", TAG.own, "org")
@@ -173,6 +179,11 @@ func offer_card(O: Dictionary) -> PanelContainer:
 		pills.add_child(Ui.pill(why, "bad", "lock"))
 	var oid: int = O.id
 	var shw := w.show_btn(-2000000 - oid, {"id": -2000000 - oid, "from": O.from, "to": O.to, "ioff": oid})
+	if once:
+		var tk := Windows._btn("Взяти вантаж", "pri sm", "box", func(): w._do(NetInd.take(sim, oid)), P != null and why == "",
+			why if why != "" else Windows._tip("Взяти вантаж", "%s т з міста %s до %s за %s. Вантаж чекатиме у відправника: заберіть його своїм рейсом і довезіть за %s." % [
+				Ui.loc(O.tons), A.name, B.name, Ui.usd(float(O.pay)), Ui.days(float(O.dl))]))
+		return Windows._blk(Ui.vbox(8, [Ui.hbox(10, [mi, info, Ui.vbox(2, [rate, mon])]), pills, Windows._card_rule(), Ui.hbox(8, [shw, Ui.spacer(), tk])]))
 	var take := Windows._btn("Укласти контракт", "pri sm", "handshake", func(): w._do(NetInd.take(sim, oid)), P != null and why == "",
 		why if why != "" else Windows._tip("Укласти контракт", "%s т на місяць з міста %s до %s протягом %d міс., %s за тонну. Оплата за кожну доставлену партію; якщо за місяць вчасно доставлено менше %d%%, штраф %d%% від ставки за недовезене. Три такі місяці — і концерн розриває контракт." % [
 			Ui.grp(O.tpm), A.name, B.name, int(O.months), Ui.usd(float(O.rate)), roundi(NetInd.OK_SHARE * 100), roundi(NetInd.PEN * 100)]))
@@ -212,20 +223,37 @@ func ctr_card(C: Dictionary) -> PanelContainer:
 	bar.add_theme_stylebox_override("fill", Ui.box(col))
 	bar.add_theme_stylebox_override("background", Ui.box(Ui.GLASS_LO))
 	var mline := Windows._note("Цього місяця: відправлено %s т · вчасно %s т · із запізненням чи втрачено %s т" % [Ui.loc(sent, 1), Ui.loc(ok, 1), Ui.loc(bad, 1)], Ui.FG2, 12)
-	v.add_child(Ui.hbox(10, [bar, Ui.label("%d%% вчасно" % roundi(sh * 100), 12, col), mline]))
+	if NetInd.live(C):
+		v.add_child(Ui.hbox(10, [bar, Ui.label("%d%% вчасно" % roundi(sh * 100), 12, col), mline]))
+	var cid: int = C.id
+	if not NetInd.live(C):   # taken, the route not laid yet: nothing ships
+		var dl: float = maxf(0.0, float(C.plan_by) - sim.day)
+		v.add_child(Ui.hint("[b]Потрібен рейс.[/b] Поставки почнуться, щойно ваші рейси з'єднають %s і %s: зупинки по черзі (хаби й міста) і що робити на кожній. Ще %s — інакше концерн віддасть контракт іншим." % [_pl(C.from), _pl(C.to), Ui.days(dl)],
+			"road", Ui.WARN if dl > 3 else Ui.BAD))
+		var bp := Ui.hbox(8, [w.show_btn(-3000000 - cid, {"id": -3000000 - cid, "from": C.from, "to": C.to, "ictr": cid}), Ui.spacer()])
+		var hb0 := _near_hub(int(C.from))
+		if hb0 < 0:
+			hb0 = int(sim.CO.hq)
+		var st: Array = [hb0] + ([C.from] if int(C.from) != hb0 else []) + [C.to] + ([hb0] if int(C.to) != hb0 else [])
+		var act: Array = ["load"]
+		for i in range(1, st.size()):
+			act.append("unload" if i == st.size() - 1 else ("load" if int(st[i]) == int(C.from) else "both"))
+		bp.add_child(Windows._btn("Прокласти рейс", "pri sm", "road", func(): w.net_dialog.emit("term", {"a": hb0, "ed": {"id": -1, "m": "road", "stops": st, "act": act}}), true,
+			Windows._tip("Прокласти рейс", "Редактор рейсу в терміналі %s: уже додано %s (завантажити) і %s (вивантажити). Змініть зупинки й дії як потрібно та збережіть." % [_pl(hb0), _pl(C.from), _pl(C.to)])))
+		v.add_child(Windows._card_rule())
+		v.add_child(bp)
+		return Windows._blk(v, Ui.WARN)
+	var chn := NetRoutes.chain(sim, int(C.from), int(C.to))
+	if chn.size():
+		v.add_child(Windows._note("Рейси: " + " · ".join(chn.map(func(x): return NetRoutes.name(sim, x.R))), Ui.FG2, 12))
+	else:
+		v.add_child(Windows._note("Рейсу між цими містами більше немає: поставки чекатимуть у відправника", Ui.BAD, 12))
 	var left: float = maxf(0.0, float(C.until) - sim.day)
 	v.add_child(Windows._note("До кінця %s · наступна партія за %s · дедлайн партії %s · усього виручка %s%s · поганих місяців %d з %d" % [Ui.days(left), Ui.days(maxf(0, float(C.next) - sim.day)),
 		Ui.days(float(C.dl)), Ui.usd(float(C.tot.rev)), (" · штрафи %s" % Ui.usd(float(C.tot.pen))) if float(C.tot.pen) > 0 else "", int(C.miss), NetInd.MISS_MAX],
 		Ui.BAD if int(C.miss) >= 2 else Ui.MUTED, 12))
 	var bs := Ui.hbox(8)
-	var cid: int = C.id
 	bs.add_child(w.show_btn(-3000000 - cid, {"id": -3000000 - cid, "from": C.from, "to": C.to, "ictr": cid}))
-	var hb := _near_hub(int(C.from))
-	if hb >= 0:
-		var way: Array = ([C.from] if int(C.from) != hb else []) + [C.to] + ([hb] if int(C.to) != hb else [])
-		var ev: int = C.every
-		bs.add_child(Windows._btn("Маршрут під контракт", "sm", "road", func(): w.net_dialog.emit("route", {"a": hb, "way": way, "every": ev}), true,
-			Windows._tip("Маршрут під контракт", "Своя лінія для цього контракту: з хабу %s забрати в %s, доставити в %s, повтор кожні %d дн. Зазвичай не потрібна — автодиспетчер хабів візьме поставки сам." % [_pl(hb), _pl(C.from), _pl(C.to), ev])))
 	bs.add_child(Ui.spacer())
 	var fine := NetInd.end_fine(C, sim.day)
 	bs.add_child(Windows._btn("Розірвати · %s" % Ui.usd(fine), "sm", "close", func(): w._do(NetInd.end(sim, cid)), true, "Неустойка — за решту строку (до 3 місяців), рейтинг −0.2"))

@@ -70,10 +70,14 @@ static func save(sim: Variant, R: Dictionary) -> Dictionary:
 	var old := of(sim, int(R.get("id", -1)))
 	if not old.is_empty():
 		old.merge(x, true)
+		if NetInd.on(sim):
+			NetInd.routed(sim)
 		return SimActions._toast("good", "Рейс змінено", name(sim, old))
 	x.id = int(sim.CO.net.uid)
 	sim.CO.net.uid = int(sim.CO.net.uid) + 1
 	all(sim).append(x)
+	if NetInd.on(sim):   # a contract waiting for its route may start now
+		NetInd.routed(sim)
 	return SimActions._toast("good", "Рейс створено", name(sim, x))
 
 
@@ -83,6 +87,36 @@ static func del(sim: Variant, id: int) -> Dictionary:
 		return {}
 	all(sim).erase(R)
 	return SimActions._toast("", "Рейс видалено", name(sim, R))
+
+
+## how the player's runs carry cargo from `a` to `b`: the pieces [{R, i, j}] — a run loads at stop i and unloads
+## at stop j, at `b` itself or at a terminal the next piece starts from ([] — no way yet). The fewest pieces
+static func chain(sim: Variant, a: int, b: int) -> Array:
+	if a == b:
+		return []
+	var prev := {a: null}
+	var q := [a]
+	while q.size():
+		var p: int = q.pop_front()
+		for R in all(sim):
+			var st: Array = R.stops
+			for i in st.size() - 1:
+				if int(st[i]) != p or not can_load(R, i):
+					continue
+				for j in range(i + 1, st.size()):
+					var t: int = st[j]
+					if not can_unload(R, j) or prev.has(t) or (t != b and sim.n_kind(t) == ""):
+						continue
+					prev[t] = {"R": R, "i": i, "j": j, "from": p}
+					if t == b:
+						var out := []
+						var x: int = b
+						while prev[x] != null:
+							out.push_front(prev[x])
+							x = int(prev[x].from)
+						return out
+					q.append(t)
+	return []
 
 
 ## the routes that go through a terminal

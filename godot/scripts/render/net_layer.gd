@@ -31,7 +31,7 @@ func _process(_delta: float) -> void:
 		return
 	var CO: Dictionary = session.sim.CO
 	var k := "%s|%s|%d|%d|%d|%d|%d" % [camera.global_transform, size, int(session.sim.co_now() * 8), CO.net.cs.size(), CO.net.runs.size(), CO.hubs.size(),
-		CO.ind.ctr.size() if CO.has("ind") else -1]
+		CO.ind.ctr.size() * 1000 + CO.net.get("routes", []).size() if CO.has("ind") else -1]
 	if k != _key:
 		_key = k
 		queue_redraw()
@@ -82,32 +82,63 @@ func _draw() -> void:
 		draw_string(F_MONO_B, Vector2(r.position.x + 17 * dpr, c.y + 4 * dpr), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color("#f1c453"))
 
 
+## a way of the world (x, z pairs) on the screen: the points in front of the camera
+func _proj(p: PackedFloat32Array) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for i in range(0, p.size() - 1, 2):
+		var s: Variant = _P(p[i], p[i + 1])
+		if s != null:
+			out.append(s)
+	return out
+
+
 ## «Альтернатива» with the industry (NetInd): the plants by their towns (a mark in the concern's colour, a count
 ## when there are more) and the contracts the player carries as arcs from the sender to the consignee
 func _draw_ind(sim: Sim, rect: Rect2) -> void:
 	var I := NetInd.of(sim)
 	var big := Rect2(rect.position - Vector2(400, 400), rect.size + Vector2(800, 800))
 	for C in I.ctr:
-		var A: Dictionary = sim.PL[int(C.from)]
-		var B: Dictionary = sim.PL[int(C.to)]
-		var a: Variant = _P(A.x, A.z)
-		var b: Variant = _P(B.x, B.z)
-		if a == null or b == null or not (big.has_point(a) or big.has_point(b)):
-			continue
 		var col := Color(String(I.corp[int(C.corp)].col))
-		var d: Vector2 = b - a
-		var mid: Vector2 = (a + b) / 2 + Vector2(-d.y, d.x) * .18   # a gentle arc, always bent to one side
-		var pts := PackedVector2Array()
-		for i in 25:
-			var t := i / 24.0
-			pts.append(a.lerp(mid, t).lerp(mid.lerp(b, t), t))
-		draw_polyline(pts, Color(col, .28), 6 * dpr, true)
-		draw_polyline(pts, Color(col, .95), 2 * dpr, true)
-		var h: Vector2 = pts[13] - pts[11]   # an arrow halfway, toward the consignee
-		if h.length() > .1:
-			h = h.normalized() * 7 * dpr
-			var o := Vector2(-h.y, h.x) * .6
-			draw_colored_polygon(PackedVector2Array([pts[12] + h, pts[12] - h + o, pts[12] - h - o]), col)
+		# the way the cargo goes: along the roads (rails, sea lanes) of the player's runs; before the run is laid,
+		# the road between the towns, dashed
+		var ways := []
+		var chn := NetRoutes.chain(sim, int(C.from), int(C.to))
+		for x in chn:
+			for k in range(int(x.i), int(x.j)):
+				var r: Variant = sim.co_route(String(x.R.m), int(x.R.stops[k]), int(x.R.stops[k + 1]))
+				if r != null:
+					ways.append(r.p)
+		var dash := chn.is_empty()
+		if dash:
+			var r: Variant = sim.co_route("road", int(C.from), int(C.to))
+			if r == null:
+				r = sim.co_route(String(C.mode), int(C.from), int(C.to))
+			if r != null:
+				ways.append(r.p)
+		var all := PackedVector2Array()
+		for wp in ways:
+			var pts := _proj(wp)
+			if pts.size() < 2:
+				continue
+			var bb := Rect2(pts[0], Vector2.ZERO)
+			for q in pts:
+				bb = bb.expand(q)
+			if not bb.intersects(big):
+				continue
+			if dash:
+				for i in range(1, pts.size()):
+					draw_dashed_line(pts[i - 1], pts[i], Color(col, .8), 2 * dpr, 7 * dpr)
+			else:
+				draw_polyline(pts, Color(col, .28), 6 * dpr, true)
+				draw_polyline(pts, Color(col, .95), 2 * dpr, true)
+			all.append_array(pts)
+		if all.size() >= 3:   # an arrow halfway, toward the consignee
+			var mi: int = all.size() / 2
+			var h: Vector2 = all[mini(mi + 1, all.size() - 1)] - all[maxi(mi - 1, 0)]
+			if h.length() > .1:
+				h = h.normalized() * 7 * dpr
+				var o := Vector2(-h.y, h.x) * .6
+				draw_colored_polygon(PackedVector2Array([all[mi] + h, all[mi] - h + o, all[mi] - h - o]), col)
 	var at := {}   # town → its plants
 	for P in I.pl:
 		if not at.has(P.pid):

@@ -29,11 +29,12 @@ func _pl(pid: int) -> String:
 func terminal(pid: int, done: Callable) -> Control:
 	var box := Ui.vbox(12)
 	box.custom_minimum_size.x = 760
-	var redraw := func(): pass
-	redraw = func():
+	var rd := {}   # a lambda captures a local by value: the rebuild reaches itself through the dictionary
+	rd.f = func():
 		for ch in box.get_children():
 			ch.queue_free()
-		_fill(box, pid, done, redraw)
+		_fill(box, pid, done, rd.f)
+	var redraw: Callable = rd.f
 	redraw_cb = redraw
 	redraw.call()
 	return box

@@ -52,6 +52,8 @@ const OK_SHARE := .85      # the on-time share of a month below which the contra
 const PEN := .25           # the penalty: of the rate for every ton not delivered on time
 const MISS_MAX := 3        # bad months before the concern ends the contract
 const OFF_DAYS := [10, 20]  # how long an offer stays on the exchange
+const PLAN_DAYS := 14      # a contract taken waits so long for the player's route, then the concern gives it to others
+const ONCE_K := .35        # the share of one-off shipments among the new offers
 const EARLY := 60.0        # the first days: offers near the headquarters, small enough for the first trucks
 
 
@@ -334,6 +336,11 @@ static func _fill(sim: Variant) -> void:
 		T.id = int(I.uid)
 		I.uid = int(I.uid) + 1
 		T.exp = sim.day + OFF_DAYS[0] + int(sim.RX.next() * (OFF_DAYS[1] - OFF_DAYS[0]))
+		if sim.RX.next() < ONCE_K:   # a one-off shipment: one consignment now, paid a little better, off the exchange sooner
+			T.once = 1
+			T.tons = maxf(.1, snappedf(float(T.tpm) * float(T.every) / 30.0 / maxf(1.0, float(T.n)), .1))
+			T.pay = round(float(T.tons) * float(T.rate) * 1.25)
+			T.exp = sim.day + 3 + int(sim.RX.next() * 6)
 		L.off = int(T.id)
 		I.off.append(T)
 	for L in I.ln:
@@ -387,7 +394,7 @@ static func kinds(sim: Variant, O: Dictionary) -> Dictionary:
 	var B: Dictionary = sim.PL[int(O.to)]
 	var multi: bool = O.ref.any(func(m): return m != "road")
 	var cg: Dictionary = sim.cargo_i[O.cg]
-	return {"local": A.cid == B.cid and not multi, "intl": A.cid != B.cid, "multi": multi, "dang": bool(cg.get("dg", false)) or bool(cg.get("cls", false))}
+	return {"once": bool(O.get("once", false)), "local": A.cid == B.cid and not multi, "intl": A.cid != B.cid, "multi": multi, "dang": bool(cg.get("dg", false)) or bool(cg.get("cls", false))}
 
 
 static func offer(sim: Variant, oid: int) -> Dictionary:
@@ -407,12 +414,23 @@ static func take(sim: Variant, oid: int) -> Dictionary:
 	if y != "":
 		return SimActions._toast("warn", "Контракт поки недоступний", y)
 	I.off.erase(O)
+	if O.get("once"):   # «Взяти вантаж»: the consignment waits at the sender for a run
+		I.ln[O.ln].off = -1
+		var A0: Dictionary = I.pl[O.a]
+		var k := {"id": sim.CO.uid, "from": int(O.from), "to": int(O.to), "cg": O.cg, "tons": float(O.tons), "pay": float(O.pay), "dlDays": float(O.dl), "mode": O.mode,
+			"risk": .3, "minR": 0, "len": float(O.len), "net": 1, "once": 1, "p": O.p, "exp": sim.day, "fs": corp(sim, int(A0.corp)).n, "ft": pl_name(sim, I.pl[O.b])}
+		sim.CO.uid += 1
+		sim._take(k)
+		return SimActions._toast("good", "Вантаж узято", "%s, %s т: %s → %s · %s. Відправте його своїм рейсом до дедлайну (%s)" % [pname(O.p), Ui.loc(O.tons), sim.PL[O.from].name, sim.PL[O.to].name,
+			SimActions.usd_s(O.pay), Ui.days(float(O.dl))])
 	var C: Dictionary = O.duplicate(true)
 	C.id = int(I.uid)
 	I.uid = int(I.uid) + 1
 	C.d0 = sim.day
-	C.until = sim.day + int(C.months) * 30
-	C.next = sim.day + 1
+	C.st = "plan"   # in work only once the player's runs join its towns (routed)
+	C.plan_by = sim.day + PLAN_DAYS
+	C.until = sim.day + PLAN_DAYS + int(C.months) * 30
+	C.next = 1e9
 	C.miss = 0
 	C.m = {"sent": 0.0, "ok": 0.0, "bad": 0.0, "rev": 0.0}   # this month
 	C.tot = {"sent": 0.0, "ok": 0.0, "bad": 0.0, "rev": 0.0, "pen": 0.0}
@@ -423,7 +441,29 @@ static func take(sim: Variant, oid: int) -> Dictionary:
 	var A: Dictionary = I.pl[C.a]
 	var B: Dictionary = I.pl[C.b]
 	sim.co_news("good", "handshake", "%s уклала контракт: %s, %s → %s, %s т/міс на %d міс." % [sim.CO.name, pname(C.p).to_lower(), sim.PL[A.pid].name, sim.PL[B.pid].name, Ui.grp(C.tpm), C.months])
+	routed(sim)
+	if C.st == "plan":
+		return SimActions._toast("good", "Контракт укладено", "%s: %s т/міс, %s → %s. Прокладіть рейс за %d дн. — поставки почнуться, щойно ваші рейси з'єднають ці міста" % [pname(C.p), Ui.grp(C.tpm), sim.PL[A.pid].name, sim.PL[B.pid].name, PLAN_DAYS])
 	return SimActions._toast("good", "Контракт укладено", "%s: %s т/міс, %s → %s · %s/т · перша поставка завтра" % [pname(C.p), Ui.grp(C.tpm), sim.PL[A.pid].name, sim.PL[B.pid].name, SimActions.usd_s(C.rate)])
+
+
+## is the contract in work (its route laid)?
+static func live(C: Dictionary) -> bool:
+	return String(C.get("st", "live")) != "plan"
+
+
+## the routes changed: the contracts whose towns the player's runs join now start (the first shipment tomorrow,
+## the term from today)
+static func routed(sim: Variant) -> void:
+	for C in of(sim).ctr:
+		if live(C) or NetRoutes.chain(sim, int(C.from), int(C.to)).is_empty():
+			continue
+		C.st = "live"
+		C.d0 = sim.day
+		C.until = sim.day + int(C.months) * 30
+		C.next = sim.day + 1
+		sim.co_news("good", "road", "%s: маршрут прокладено, контракт %s → %s у роботі" % [sim.CO.name, sim.PL[C.from].name, sim.PL[C.to].name])
+		sim.toasts.append({"tone": "good", "t": "Контракт у роботі", "d": "%s → %s: перша поставка завтра" % [sim.PL[C.from].name, sim.PL[C.to].name]})
 
 
 static func ctr(sim: Variant, cid: int) -> Dictionary:
@@ -474,6 +514,10 @@ static func _close(sim: Variant, C: Dictionary, why: String) -> void:
 static func day(sim: Variant) -> void:
 	var I := of(sim)
 	for C in I.ctr.duplicate():
+		if not live(C):
+			if sim.day >= float(C.plan_by):
+				_close(sim, C, "маршрут не прокладено вчасно")
+			continue
 		if sim.day >= float(C.until):
 			_close(sim, C, "строк завершився")
 			continue
@@ -516,6 +560,8 @@ static func month(sim: Variant) -> void:
 	# the contracts: the month settled
 	var link_ok := {}
 	for C in I.ctr.duplicate():
+		if not live(C):
+			continue
 		var done: float = float(C.m.ok) + float(C.m.bad)
 		var sh: float = float(C.m.ok) / done if done > 0 else 1.0
 		link_ok[int(C.ln)] = sh
@@ -584,10 +630,20 @@ static func bot(sim: Variant) -> void:
 	var L: Array = I.off.filter(func(O): return area.has(O.from) and area.has(O.to) and why(sim, O) == "")
 	L.sort_custom(func(a, b): return a.rate * a.tpm > b.rate * b.tpm)
 	for O in L:
+		if O.get("once"):   # a one-off shipment: taken when a run can carry it
+			continue
 		var add: float = O.tpm * (1.0 if O.from == CO.hq or O.to == CO.hq else 2.0)
 		if load + add <= capm:
+			var a: int = O.from
+			var b: int = O.to
 			take(sim, O.id)
 			load += add
+			# the run for it, as a player lays it: from the headquarters to the sender, to the consignee, back
+			var st: Array = [CO.hq] + ([a] if a != CO.hq else []) + [b] + ([CO.hq] if b != CO.hq else [])
+			var act: Array = ["load"]
+			for i in range(1, st.size()):
+				act.append("unload" if i == st.size() - 1 else ("load" if int(st[i]) == a else "both"))
+			NetRoutes.save(sim, {"id": -1, "m": "road", "stops": st, "act": act})
 	if CO.cash > 45000 * 1.5:
 		sim.act_buy("ltruck")
 		sim.act_hire("driver", 1)

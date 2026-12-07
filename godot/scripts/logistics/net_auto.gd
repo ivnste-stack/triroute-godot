@@ -103,6 +103,11 @@ static func run(sim: Variant) -> void:
 static func _dispatch(sim: Variant, v: Dictionary, h: int, m: String) -> void:
 	var cap: float = D.VT[v.t].cap
 	var vid: int = v.id
+	if sim.CO.has("ind"):   # the industry: only the runs the player laid (NetRoutes), never a way of its own
+		var sp := _by_routes(sim, h, m, vid)
+		if not sp.is_empty():
+			sim.net_go(sp, true)
+		return
 	# a haul: to where most of the warehouse's cargo goes next
 	var nx := _next_of(sim, h, m)
 	var best := -1
@@ -125,6 +130,27 @@ static func _dispatch(sim: Variant, v: Dictionary, h: int, m: String) -> void:
 	var C2: Dictionary = sim.net_calc(spec2)
 	if C2.ok and (C2.fill >= FILL * .6 or _due(sim, C2) or C2.tons >= cap * .4):
 		sim.net_go(spec2, true)
+
+
+## the player's runs from this hub by this kind of transport: the one that takes most now, if it is worth going
+## (half of the vehicle, or something on it would be late or has waited long)
+static func _by_routes(sim: Variant, h: int, m: String, vid: int) -> Dictionary:
+	var best := {}
+	var bt := 0.0
+	for R in NetRoutes.all(sim):
+		if String(R.m) != m:
+			continue
+		var i0: int = R.stops.find(h)
+		if i0 < 0 or i0 >= R.stops.size() - 1:
+			continue
+		var sp := NetRoutes.spec(sim, R, i0, vid)
+		if sp.picks.is_empty():
+			continue
+		var C: Dictionary = sim.net_calc(sp)
+		if C.ok and (C.fill >= FILL or _due(sim, C) or vid < 0 and C.tons >= float(PART_T[m])) and float(C.tons) > bt:
+			bt = float(C.tons)
+			best = sp
+	return best
 
 
 ## the towns of the hub's area with work: town → the nearest deadline there
@@ -169,6 +195,11 @@ static func _star(sim: Variant, h: int, vid: int) -> Dictionary:
 static func _partners(sim: Variant, h: int, own: Dictionary) -> void:
 	for m in ["road", "rail", "sea", "air"]:
 		if own.has(m) or not sim.net_part_ok(m):
+			continue
+		if sim.CO.has("ind"):
+			var sp := _by_routes(sim, h, m, -1)
+			if not sp.is_empty():
+				sim.net_go(sp, true)
 			continue
 		var nx := _next_of(sim, h, m)
 		for b in nx:
