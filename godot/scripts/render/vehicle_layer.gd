@@ -139,14 +139,57 @@ func _draw_t() -> void:
 	_mm_flush()
 
 
-var _tr := [PackedVector2Array(), PackedColorArray()]       # the trails of this picture: segments, a colour each
-var _tr_sea := [PackedVector2Array(), PackedColorArray()]   # the ships' (a wider line)
+# the trails of this picture as one triangle mesh: each trail a ribbon with mitred bends, a soft 1 px edge and
+# its colour fading along it (one draw call for all of them instead of a polyline each)
+var _tv := PackedVector2Array()
+var _tcol := PackedColorArray()
+var _ti := PackedInt32Array()
+
+
+## a trail into the ribbon mesh: points from the vehicle back, a colour each, width w
+func _ribbon(tp: PackedVector2Array, tc: PackedColorArray, w: float) -> void:
+	# the points closer than a fraction of a pixel go: no direction there
+	var P := PackedVector2Array([tp[0]])
+	var C := PackedColorArray([tc[0]])
+	for i in range(1, tp.size()):
+		if tp[i].distance_squared_to(P[P.size() - 1]) > .04:
+			P.append(tp[i])
+			C.append(tc[i])
+	var n := P.size()
+	if n < 2:
+		return
+	var hw := w * .5   # the solid core as wide as the line, then 1 px fading out (as an antialiased polyline)
+	var fw := hw + 1.0
+	var b0 := _tv.size()
+	for i in n:
+		var d0: Vector2 = (P[i] - P[i - 1]).normalized() if i > 0 else (P[1] - P[0]).normalized()
+		var d1: Vector2 = (P[i + 1] - P[i]).normalized() if i < n - 1 else d0
+		var t := d0 + d1
+		t = t.normalized() if t.length_squared() > 1e-6 else d0
+		var nm := Vector2(-t.y, t.x)
+		var k := 1.0 / maxf(.35, nm.dot(Vector2(-d0.y, d0.x)))   # mitre: the same width through the bend
+		var c: Color = C[i]
+		var c0 := Color(c, 0.0)
+		_tv.append(P[i] + nm * fw * k)
+		_tv.append(P[i] + nm * hw * k)
+		_tv.append(P[i] - nm * hw * k)
+		_tv.append(P[i] - nm * fw * k)
+		_tcol.append(c0)
+		_tcol.append(c)
+		_tcol.append(c)
+		_tcol.append(c0)
+	for i in n - 1:
+		var a := b0 + i * 4
+		var b := a + 4
+		for q in 3:
+			_ti.append_array([a + q, a + q + 1, b + q + 1, a + q, b + q + 1, b + q])
 var _shadows: Array = []                                   # [screen point, GPS fade] of the planes
 
 
 func _draw_v() -> void:
-	_tr = [PackedVector2Array(), PackedColorArray()]
-	_tr_sea = [PackedVector2Array(), PackedColorArray()]
+	_tv = PackedVector2Array()
+	_tcol = PackedColorArray()
+	_ti = PackedInt32Array()
 	_shadows = []
 	_fx_items = []
 	_fx.queue_redraw()   # the effects follow this picture (a new world: the old game's markers go too)
@@ -230,11 +273,7 @@ func _draw_v() -> void:
 					fx.tc = tc
 					fx.w = maxf(2.0 * dpr, (2.4 if j.mode == "sea" else 1.8) * dpr * zf * .8)
 				else:   # at least 2 px: a thinner antialiased line shimmers at its edges as it moves
-					var tb: Array = _tr_sea if j.mode == "sea" else _tr
-					for i in range(1, tp.size()):   # the segments into one batch: one draw call for all the trails
-						tb[0].append(tp[i - 1])
-						tb[0].append(tp[i])
-						tb[1].append(tc[i - 1])
+					_ribbon(tp, tc, maxf(2.0 * dpr, (2.4 if j.mode == "sea" else 1.8) * dpr * zf * .8))
 		if j.mode == "air" and alt > 0:
 			var sh: Variant = _P(pos[0], 0, pos[1])
 			if sh != null:
@@ -264,9 +303,8 @@ func _draw_v() -> void:
 			if sp == null or sp.x < -60 or sp.y < -60 or sp.x > vw.x + 60 or sp.y > vw.y + 60:
 				continue
 			_marker(self, {"n": 1}, sp, 4.2 * dpr * zf, MODE_RGB.get(r.m, HUB_RGB), null, false, false, 1.0)
-	for b in [[_tr, 1.8], [_tr_sea, 2.4]]:
-		if b[0][0].size():
-			draw_multiline_colors(b[0][0], b[0][1], maxf(2.0 * dpr, b[1] * dpr * zf * .8), true)
+	if _ti.size():
+		RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), _ti, _tv, _tcol)
 	for sh in _shadows:
 		_ellipse(sh[0], 3 * dpr * zf, 1.6 * dpr * zf, Color(0, 0, 0, .35 * sh[1]))
 	_anim = anim or not session.sim.CO.get("imk", []).is_empty()
