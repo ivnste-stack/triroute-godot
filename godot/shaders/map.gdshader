@@ -13,7 +13,8 @@ uniform sampler2D tb : filter_linear_mipmap_anisotropic, repeat_disable;   // di
 uniform sampler2D t1 : filter_nearest, repeat_disable;                     // state id + 1 (R8)
 uniform float triS = 10.0;
 uniform bool zones_on = false;   // «Держава», the layer of natural resources: forest, stone, fertile soil
-uniform sampler2D tZ : filter_nearest, repeat_disable;   // a byte a triangle: 0 none, 1 forest, 2 stone, 3 soil
+uniform sampler2D tZ : filter_nearest, repeat_disable;   // a byte a triangle: 0 none, else the zone's colour in zcol
+uniform vec3 zcol[24];
 uniform bool occ_on = false;   // «Держава»: the occupied (hatched in the holder's colour) and annexed triangles
 uniform sampler2D tO : filter_nearest, repeat_disable;   // one byte a triangle: holder + 1 (+128: annexed)
 uniform vec2 MWH = vec2(1800.0, 1200.0);    // texture size
@@ -144,12 +145,8 @@ vec3 triCol(vec2 q, float bd, float hatch, vec2 puv, out float land) {
 	if (zones_on && !edit_on && land > .5) {
 		int hz = dg > .5 ? int(1. - tup) : int(tup);
 		uint zc = uint(round(texelFetch(tZ, ivec2(int(fl.x) * 2 + hz, int(fl.y)), 0).r * 255.));
-		if (zc == 1u) {
-			L = mix(L, vec3(.18, .52, .27), .82);
-		} else if (zc == 2u) {
-			L = mix(L, vec3(.72, .74, .77), .85);
-		} else if (zc == 3u) {
-			L = mix(L, vec3(.78, .63, .25), .82);
+		if (zc > 0u && zc < 24u) {
+			L = mix(L, zcol[zc], .84);
 		}
 	}
 	if (occ_on && !edit_on && land > .5) {

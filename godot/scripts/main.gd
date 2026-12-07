@@ -1231,6 +1231,8 @@ func _on_world(w: Dictionary) -> void:
 			MapVis.set_inf_net(k)
 			session.run_days(int(_args.get("natdays", "12")))
 			print("TEST natsite: %d projects of %s" % [InfBuild.of_state(sm, c0).size(), k])
+		if _args.has("maplayer"):   # test: the map's layer (--maplayer=res)
+			hud.mode_changed.emit(String(_args.maplayer))
 		session.set_speed(int(_args.get("speed", "0")))
 		if _args.get("select", "") == "net" and session.sim.alt():   # test: the day goes on until a run of the network is on the road
 			var sm := session.sim
@@ -2157,6 +2159,9 @@ func _licence_view() -> void:
 	if pol and sim.CO.pol.has("prod") and not is_same(_zones_sim, sim):   # «Держава»: the natural zones for the map's layer
 		_zones_sim = sim
 		map.set_zones(PolProd.zone_bytes(sim), int(sim.world_d.sqw), int(sim.world_d.sqh))
+	if InfGov.on(sim) and InfWorld.of(sim).has("zoned") and not is_same(_zones_sim, sim):   # «Країна»: the resource zones
+		_zones_sim = sim
+		map.set_zones(InfZone.of(sim).z, int(sim.world_d.sqw), int(sim.world_d.sqh), InfZone.colors())
 	map.inc_base.visible = not pol   # «Держава»: no road situations, weather or pirates on the map
 	map.inc_top.visible = not pol
 	if sim.CO.get("tier", 1) < 5 and not pol and not sim.alt():   # «Держава», «Альтернативний баланс»: the whole world open

@@ -111,14 +111,20 @@ static func corp_name(sim: Variant) -> String:
 
 
 # ====================================================================== a new world
-static func init(sim: Variant) -> void:
+## nat: «Країна» — the deposits lie only in the land's resource zones (InfZone)
+static func init(sim: Variant, nat: bool = false) -> void:
 	var R := Mulberry.new((sim.seed_value * 9173 + 0x1f) & 0xFFFFFFFF)
 	var I := {"cities": [], "deps": [], "ents": [], "uid": 1, "day": 0, "c": {}, "price": {}, "transit": [], "flow": {}, "news": [], "ver": 0}
+	if nat:
+		I.zoned = true   # «Країна»: the deposits from the resource zones
 	sim.CO.pol.inf = I
 	for r in InfData.RES:
 		I.price[r] = float(InfData.RES[r][3])
 	_cities(sim, I, R)
-	_deposits(sim, I, R)
+	if nat:
+		_zone_deps(sim, I, R)
+	else:
+		_deposits(sim, I, R)
 	var plan := _plan(sim, I, R)
 	_place(sim, I, R, plan)
 	_pumps(sim, I, R)
@@ -281,6 +287,37 @@ static func _deposits(sim: Variant, I: Dictionary, R: Mulberry) -> void:
 			_dep(I, R, k, c, L[c], .6 + R.next() * .5)
 			hs.append(c)
 		have[k] = hs
+
+
+## «Країна»: the deposits in the resource zones — a few in every patch of a zone, the bigger the patch the more,
+## apart from each other; as rich as the zone is there
+static func _zone_deps(sim: Variant, I: Dictionary, R: Mulberry) -> void:
+	var L := land(sim)
+	var q_of := {}
+	for c in L:
+		for q in L[c]:
+			q_of[int(q[0])] = q
+	var rich: PackedFloat32Array = InfZone.of(sim).rich
+	for P in InfZone.patches(sim):
+		var ts: Array = P.t
+		if ts.size() < 2 or not q_of.has(int(ts[0])):
+			continue
+		var wide: bool = P.k in ["forest", "fertile"]
+		var n := clampi(1 + ts.size() / (30 if wide else 14), 1, 5 if wide else 3)
+		var pool: Array = ts.duplicate()
+		pool.sort_custom(func(a, b): return rich[a] > rich[b])
+		pool = pool.slice(0, maxi(2, pool.size() * 2 / 3))   # the richer part of the patch
+		var put := 0
+		for _try in 40:
+			if put >= n or pool.is_empty():
+				break
+			var t: int = pool[int(R.next() * pool.size())]
+			var q: Array = q_of.get(t, [])
+			if q.is_empty() or I.deps.any(func(d): return Vector2(d.x - q[1], d.z - q[2]).length() < .16):
+				continue
+			I.deps.append({"id": I.deps.size(), "r": P.k, "cid": int(P.c), "t": t, "x": q[1], "z": q[2], "rich": clampf(float(rich[t]) * (.8 + R.next() * .4), .3, 2.0),
+				"ent": -1, "mnt": q[4] > 0.0, "coast": q[5]})
+			put += 1
 
 
 static func _dep(I: Dictionary, R: Mulberry, k: String, c: int, pool: Array, rich: float) -> void:

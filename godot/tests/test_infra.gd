@@ -3,7 +3,7 @@ extends RefCounted
 ## enterprises out of town stand idle and the settlements go without; all joined, the world's economy runs.
 
 
-static func _game(seed_value: int) -> Sim:
+static func _game(seed_value: int, nat: bool = false) -> Sim:
 	var gen: Object = ClassDB.instantiate("TRWorldGen")
 	var world: Dictionary = gen.generate(seed_value)
 	var sim := Sim.new()
@@ -14,7 +14,7 @@ static func _game(seed_value: int) -> Sim:
 	sim.net_init()
 	sim.road_rules = false
 	Polity.init(sim)
-	InfWorld.init(sim)
+	InfWorld.init(sim, nat)
 	sim.CO.cash = GameSession.INF_CASH[1]
 	return sim
 

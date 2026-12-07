@@ -256,7 +256,7 @@ func _nat_switch(nat: bool) -> void:
 		_inf_cells[i][0].tooltip_text = "%s\n%s" % nm
 	var io := [["pol", "Політична", "mapIc"]]
 	if nat:
-		io += [["n_rel", "Відносини з вами", "handshake"], ["n_trade", "Торгівля з вами", "trade"], ["n_def", "Дефіцити держав", "alert"],
+		io += [["res", "Природні ресурси", "tree"], ["n_rel", "Відносини з вами", "handshake"], ["n_trade", "Торгівля з вами", "trade"], ["n_def", "Дефіцити держав", "alert"],
 			["n_sanc", "Санкції", "lock"], ["n_war", "Війни й союзи", "swords"]]
 	for k in InfRoads.ORDER:
 		io.append(["net:" + k, InfRoads.KINDS[k][1], InfRoads.KINDS[k][4]])

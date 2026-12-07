@@ -56,7 +56,7 @@ func choose_hq(pid: int, auto_decisions: bool = true) -> void:
 	if inf:   # «Інфраструктура»: the states and the world's economy worked out from what the people need
 		sim.road_rules = false
 		Polity.init(sim)
-		InfWorld.init(sim)
+		InfWorld.init(sim, nat)
 		sim.CO.name = InfWorld.corp_name(sim)
 		sim.CO.cash = INF_CASH[clampi(sim.diff, 0, 2)]   # the corporation's capital for its first networks
 		if nat:   # «Країна»: the player's state (the scenario's, or the one chosen), the bots round it

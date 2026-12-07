@@ -313,6 +313,11 @@ func _entries() -> Array:
 			else:
 				out.append_array(_lg_set())
 			out.append(["note", "%d держав" % sim.states.size()])
+		"res" when InfGov.on(sim):   # «Країна»: the resource zones (InfZone), the deposits only in them
+			for q in InfZone.Z:
+				out.append([_sq(Color(String(q[1]))), InfZone.name_of(String(q[0]))])
+			out.append([_sq(Color(.27, .3, .33)), "Без особливих ресурсів"])
+			out.append(["note", "Шахти, кар'єри, свердловини, ферми й лісгоспи стоять лише на родовищах своєї зони"])
 		"res":
 			out.append([_sq(Color(.18, .52, .27)), "Ліс"])
 			out.append([_sq(Color(.72, .74, .77)), "Кам'яні породи"])

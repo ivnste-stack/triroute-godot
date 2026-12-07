@@ -524,7 +524,12 @@ func focus(cid: int) -> void:
 
 ## edge_cps: the checkpoints on the edge of the part in play shown (the licence's borders; the arcade has none)
 ## «Держава»: the natural zones of the land (PolProd.zone_bytes: a byte a triangle)
-func set_zones(data: PackedByteArray, sqw: int, sqh: int) -> void:
+## (cols: the zones' colours by their byte; by default «Держава»'s forest, stone, soil)
+func set_zones(data: PackedByteArray, sqw: int, sqh: int, cols: PackedVector3Array = PackedVector3Array()) -> void:
+	if cols.is_empty():
+		cols = PackedVector3Array([Vector3.ZERO, Vector3(.18, .52, .27), Vector3(.72, .74, .77), Vector3(.78, .63, .25)])
+	cols.resize(24)
+	_mat.set_shader_parameter("zcol", cols)
 	if data.size() == sqw * sqh * 2:
 		_mat.set_shader_parameter("tZ", ImageTexture.create_from_image(Image.create_from_data(sqw * 2, sqh, false, Image.FORMAT_R8, data)))
 
@@ -752,7 +757,7 @@ func company_colors() -> void:
 				cols.append(Color(c.color))
 			set_colors(cols)
 			return
-		"res":   # «Держава», the natural resources: a dark land under the zones' colours
+		"res":   # «Держава», «Країна»: the natural resources — a dark land under the zones' colours
 			for c in world.states:
 				cols.append(Color(.27, .3, .33))
 			set_colors(cols)
