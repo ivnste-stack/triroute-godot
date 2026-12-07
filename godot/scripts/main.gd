@@ -768,7 +768,7 @@ func _process(delta: float) -> void:
 		_perf_t += delta
 		if _perf_t >= 2.0:
 			RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
-			print("PERF fps %.0f · gpu %.1f ms · process %.2f ms · draw calls %d · %s" % [_perf_n / _perf_t, RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid()), Performance.get_monitor(Performance.TIME_PROCESS) * 1000,
+			print("PERF fps %.0f · trips %d · gpu %.1f ms · process %.2f ms · draw calls %d · %s" % [_perf_n / _perf_t, session.sim.CO.get("jobs", []).size() if session != null and session.sim != null else 0, RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid()), Performance.get_monitor(Performance.TIME_PROCESS) * 1000,
 				Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Perf.report(_perf_n)])
 			_perf_t = 0
 			_perf_n = 0
@@ -1222,6 +1222,18 @@ func _on_world(w: Dictionary) -> void:
 			map.company_colors()
 		elif _args.has("days"):
 			session.run_days(int(_args.days))
+		if _args.has("vehx") and session.sim.CO.get("jobs", []).size():   # benchmark: the trips under way copied up to N, spread along their routes
+			var sm := session.sim
+			var js: Array = sm.CO.jobs.duplicate()
+			var rng := RandomNumberGenerator.new()
+			rng.seed = 7
+			var i := 0
+			while sm.CO.jobs.size() < int(_args.vehx):
+				var j: Dictionary = js[i % js.size()].duplicate()
+				j.t0 = float(j.t0) - rng.randf() * float(j.get("tot", j.tl)) * .9
+				j.hold = 0
+				sm.CO.jobs.append(j)
+				i += 1
 		if _args.has("cty") and session.sim.CO.hq != null:   # test: a country's card (--cty=hq: the headquarters')
 			map_ui.show_country(int(session.sim.PL[session.sim.CO.hq].cid) if String(_args.cty) == "hq" else int(_args.cty))
 		if _args.has("indplan") and NetInd.on(session.sim):   # test: a contract taken with no run laid yet; --ifilt=K: the exchange's group

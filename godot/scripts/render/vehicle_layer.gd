@@ -31,6 +31,41 @@ var hover: Variant = null:        # the trip under the pointer (MapUi): ringed, 
 ## only when the game's clock, the camera or the trips change
 var _fx: Control
 var _fx_items: Array = []   # [{j, sp, r, rgb, inc, red, amb, tp, tc, w, sel}] from the last picture
+var _mm: MultiMesh
+var _mmi: MultiMeshInstance2D
+var _mb := PackedFloat32Array()   # the dots of this picture: 12 floats each (the 2D transform as 8, the colour)
+var _mn := 0
+
+
+## a dot into the MultiMesh: centred on c, radius r (the visible disc), tinted col
+func _mm_add(c: Vector2, r: float, col: Color) -> void:
+	var D := 2.0 * r * DotTex.N / (DotTex.N - 2.0)
+	var i := _mn * 12
+	if i + 12 > _mb.size():
+		_mb.resize(maxi(12 * 256, _mb.size() * 2))
+	_mb[i] = D
+	_mb[i + 1] = 0
+	_mb[i + 2] = 0
+	_mb[i + 3] = c.x
+	_mb[i + 4] = 0
+	_mb[i + 5] = D
+	_mb[i + 6] = 0
+	_mb[i + 7] = c.y
+	_mb[i + 8] = col.r
+	_mb[i + 9] = col.g
+	_mb[i + 10] = col.b
+	_mb[i + 11] = col.a
+	_mn += 1
+
+
+## the dots of this picture to the GPU: the buffer keeps its size (grown by doubling), the count shown changes
+func _mm_flush() -> void:
+	var cap := _mb.size() / 12
+	if _mm.instance_count != cap:
+		_mm.instance_count = cap
+	if cap:
+		RenderingServer.multimesh_set_buffer(_mm.get_rid(), _mb)
+	_mm.visible_instance_count = _mn
 
 
 func _ready() -> void:
@@ -38,6 +73,17 @@ func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# the vehicles' dots: one MultiMesh, drawn by the GPU in one call (the positions only are written each picture)
+	_mm = MultiMesh.new()
+	_mm.transform_format = MultiMesh.TRANSFORM_2D
+	_mm.use_colors = true
+	var q := QuadMesh.new()
+	q.size = Vector2.ONE
+	_mm.mesh = q
+	_mmi = MultiMeshInstance2D.new()
+	_mmi.multimesh = _mm
+	_mmi.texture = DotTex.dot()
+	add_child(_mmi)
 	_fx = Control.new()
 	_fx.texture_filter = texture_filter
 	_fx.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -88,6 +134,20 @@ func _draw() -> void:
 
 
 func _draw_t() -> void:
+	_mn = 0
+	_draw_v()
+	_mm_flush()
+
+
+var _tr := [PackedVector2Array(), PackedColorArray()]       # the trails of this picture: segments, a colour each
+var _tr_sea := [PackedVector2Array(), PackedColorArray()]   # the ships' (a wider line)
+var _shadows: Array = []                                   # [screen point, GPS fade] of the planes
+
+
+func _draw_v() -> void:
+	_tr = [PackedVector2Array(), PackedColorArray()]
+	_tr_sea = [PackedVector2Array(), PackedColorArray()]
+	_shadows = []
 	_fx_items = []
 	_fx.queue_redraw()   # the effects follow this picture (a new world: the old game's markers go too)
 	if Perf.off("veh"):
@@ -170,11 +230,15 @@ func _draw_t() -> void:
 					fx.tc = tc
 					fx.w = maxf(2.0 * dpr, (2.4 if j.mode == "sea" else 1.8) * dpr * zf * .8)
 				else:   # at least 2 px: a thinner antialiased line shimmers at its edges as it moves
-					draw_polyline_colors(tp, tc, maxf(2.0 * dpr, (2.4 if j.mode == "sea" else 1.8) * dpr * zf * .8), true)
+					var tb: Array = _tr_sea if j.mode == "sea" else _tr
+					for i in range(1, tp.size()):   # the segments into one batch: one draw call for all the trails
+						tb[0].append(tp[i - 1])
+						tb[0].append(tp[i])
+						tb[1].append(tc[i - 1])
 		if j.mode == "air" and alt > 0:
 			var sh: Variant = _P(pos[0], 0, pos[1])
 			if sh != null:
-				_ellipse(sh, 3 * dpr * zf, 1.6 * dpr * zf, Color(0, 0, 0, .35 * gv))
+				_shadows.append([sh, gv])   # over the trails, under the dots
 		if fx == null or not fx.live:
 			_marker(self, j, sp, 4.2 * dpr * zf, rgb, null, false, false, 1.0)
 		var hit := {"j": j, "x": sp.x, "y": sp.y, "r": 14, "wx": pos[0], "wz": pos[1], "dr": 4.2 * dpr * zf, "rgb": rgb}
@@ -200,6 +264,11 @@ func _draw_t() -> void:
 			if sp == null or sp.x < -60 or sp.y < -60 or sp.x > vw.x + 60 or sp.y > vw.y + 60:
 				continue
 			_marker(self, {"n": 1}, sp, 4.2 * dpr * zf, MODE_RGB.get(r.m, HUB_RGB), null, false, false, 1.0)
+	for b in [[_tr, 1.8], [_tr_sea, 2.4]]:
+		if b[0][0].size():
+			draw_multiline_colors(b[0][0], b[0][1], maxf(2.0 * dpr, b[1] * dpr * zf * .8), true)
+	for sh in _shadows:
+		_ellipse(sh[0], 3 * dpr * zf, 1.6 * dpr * zf, Color(0, 0, 0, .35 * sh[1]))
 	_anim = anim or not session.sim.CO.get("imk", []).is_empty()
 	_fx.queue_redraw()
 
@@ -226,7 +295,11 @@ func _marker(ci: CanvasItem, j: Dictionary, sp: Vector2, r: float, rgb: Color, i
 		for w in (2 if amb else 1):
 			var f := fmod(t / .9 + w * .5, 1.0)
 			ci.draw_arc(sp, r + 2 * dpr + f * 14 * dpr, 0, TAU, 32, Color(wc, .9 * (1 - f) * gv), 1.8 * dpr, true)
-	DotTex.draw(ci, DotTex.dot(), sp, r, Color(rgb, ((.35 + .65 * bl) if red and inc != null else 1.0) * gv))
+	var dc := Color(rgb, ((.35 + .65 * bl) if red and inc != null else 1.0) * gv)
+	if ci == self:   # a still dot: into the MultiMesh
+		_mm_add(sp, r, dc)
+	else:
+		DotTex.draw(ci, DotTex.dot(), sp, r, dc)
 	if inc != null and red and camera.dist < 16:
 		_text_on(ci, "!", Vector2(sp.x - 2.5 * dpr, sp.y), int(round(9 * dpr)), Color(Color("#06121b"), gv))
 	if j.n > 1 and camera.dist < 12:
