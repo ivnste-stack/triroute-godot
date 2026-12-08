@@ -18,7 +18,7 @@ uniform vec3 zcol[24];
 uniform bool occ_on = false;   // «Держава»: the occupied (hatched in the holder's colour) and annexed triangles
 uniform sampler2D tO : filter_nearest, repeat_disable;   // one byte a triangle: holder + 1 (+128: annexed)
 uniform bool front_on = false;   // «Фронт»: the land by its holders, cell by cell, the taking shown as it goes
-uniform sampler2D tF : filter_nearest, repeat_disable;   // 4 bytes a lattice square: owner + 1, taker + 1, progress
+uniform sampler2D tF : filter_nearest, repeat_disable;   // 4 bytes a lattice square: owner + 1, taker + 1, progress, units
 uniform vec2 MWH = vec2(1800.0, 1200.0);    // texture size
 uniform vec2 WSZ = vec2(22.5, 15.0);        // world size
 uniform vec3 col[120];
@@ -209,6 +209,18 @@ vec3 frontCol(vec2 q) {
 	vec4 e = texelFetch(tF, ivec2(fl), 0);
 	uint o = uint(round(e.r * 255.));
 	vec3 L = cc(o) * (.96 + .08 * hsh(fl * vec2(1.13, .91)));
+	// the units in it: the more, the darker (100 the darkest); over 100 it glows — a pulsing light from its
+	// middle and a bright rim
+	float n = e.a * 255.;
+	L *= 1. - .5 * smoothstep(0., 100., n);
+	if (n > 100.5) {
+		float ph = .5 + .5 * sin(TIME * 4. + hsh(fl) * 6.28);
+		float k = smoothstep(100., 180., n);
+		float rim = max(abs(fr.x - .5), abs(fr.y - .5)) * 2.;
+		vec3 hot = mix(cc(o), vec3(1.), .55);
+		L = mix(L, hot, (.35 + .3 * ph) * (1. - rim * .6) * (.6 + .4 * k));
+		L += hot * smoothstep(.72, .98, rim) * (.35 + .35 * ph);
+	}
 	uint b = uint(round(e.g * 255.));
 	if (b > 0u) {
 		float m = max(abs(fr.x - .5) / px.x, abs(fr.y - .5) / px.y);   // in pixels from the middle

@@ -1,10 +1,10 @@
 class_name FrontUi
 extends Control
-## «Фронт» (test): its own interface. The top bar (the particles, the antimatter, the land, the crystals, the
-## time, the speed), the panel on the left (what is picked: a crystal and the share of its particles a swarm
-## takes, or a swarm; a new crystal, the walls, the upgrades, the states at war), a card over the cell under
-## the pointer. A click on the player's crystal or swarm picks it, the next click on the land sends it there;
-## or the crystal placed; raising walls, the left button held drags a wall along the sides of the cells.
+## «Фронт» (test): its own interface. The top bar (the units, the antimatter, the land, the crystals, the
+## time, the speed), the panel on the left (the picked cell: its units and the share of them sent; a new
+## crystal, the walls, the upgrades, the states at war), a card over the cell under the pointer. A click on an
+## own cell with units (a crystal's) picks it, the next click on the land sends them there; or the crystal
+## placed; raising walls, the left button held drags a wall along the sides of the cells.
 
 const W = preload("res://scripts/ui/windows.gd")
 
@@ -15,12 +15,12 @@ signal over(why: String)
 var session: GameSession
 var fr: Front
 var map: MapView
-var frac := .5                  # the share of a city's units a troop takes
+var frac := .5                  # the share of the picked cell's units sent
 var placing := false            # a crystal being placed
 var walling := false            # walls being raised (the left button: main locks it from the camera)
 var _wall_down := false
 var _wall_last: Variant = null
-var sel := {}                   # what is picked (FrontLayer.sel)
+var sel := -1                   # the picked cell (FrontLayer.sel)
 var _top: PanelContainer
 var _kpi := {}
 var _speed_btns: Array = []
@@ -61,7 +61,7 @@ func start(s: GameSession, f: Front, m: MapView) -> void:
 	map = m
 	placing = false
 	walling = false
-	sel = {}
+	sel = -1
 	_over_said = false
 	_key = ""
 	_occ_ver = -1
@@ -80,7 +80,7 @@ func stop() -> void:
 		map.front.fr = null
 		map.front.ghost = -1
 		map.front.wall_e = -1
-		map.front.sel = {}
+		map.front.sel = -1
 		map.front.aim = null
 		map.front_off()
 		if map.camera.clicked.is_connected(_on_click):
@@ -108,7 +108,7 @@ func _build_top() -> void:
 	_sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_name = Ui.label("", 15, Ui.FG, Ui.font("display", 700))
 	h.add_child(Ui.hbox(10, [_sw, Ui.vbox(0, [_name, Ui.label("ФРОНТ · ТЕСТ", 11, Ui.MUTED, Ui.font("mono", 600, 1.5))])]))
-	for k in [["army", "Частинки"], ["xp", "Антиматерія"], ["land", "Територія"], ["cities", "Кристали"], ["time", "Час"]]:
+	for k in [["army", "Юніти"], ["xp", "Антиматерія"], ["land", "Територія"], ["cities", "Кристали"], ["time", "Час"]]:
 		var v := Ui.num("—", 15)
 		_kpi[k[0]] = v
 		h.add_child(Ui.vbox(2, [Ui.label(k[1].to_upper(), 10, Ui.MUTED, Ui.font("mono", 600, 1.5)), v]))
@@ -178,8 +178,8 @@ func _process(delta: float) -> void:
 				colors()   # a state fell
 			_key = k
 			_rebuild()
-	if not sel.is_empty() and map.front.sel_pos() == null:   # the troop is gone, the city lost
-		_select({})
+	if sel >= 0 and (fr.own[sel] != fr.me or (fr.u[sel] < 1 and fr.city_at(sel) == null)):   # lost, or empty
+		_select(-1)
 	_hover()
 
 
@@ -207,7 +207,7 @@ func _rebuild() -> void:
 	var cc := fr.city_cost(A)
 	var cb := Ui.btn(("Скасувати" if placing else "Новий кристал · %d антиматерії" % cc), "" if placing else "pri", "" if placing else "building", func():
 		var on := not placing
-		_select({})
+		_select(-1)
 		placing = on
 		walling = false
 		if not placing:
@@ -216,10 +216,10 @@ func _rebuild() -> void:
 	cb.disabled = not placing and float(A.xp) < cc
 	cb.size_flags_horizontal = Control.SIZE_FILL
 	B.add_child(cb)
-	B.add_child(Ui.note("Клікніть на своїй землі: малий кристал виробляє частинки й антиматерію, менше за великий." if placing else "Великий кристал дає %.0f частинок і %.0f антиматерії на секунду, малий — %.0f і %.2f." % [Front.CAP_UPS, Front.CAP_XP, Front.CITY_UPS, Front.CITY_XP], Ui.MUTED))
+	B.add_child(Ui.note("Клікніть на своїй землі: малий кристал виробляє юнітів і антиматерію, менше за великий." if placing else "Великий кристал дає %.0f юнітів і %.0f антиматерії на секунду, малий — %.0f і %.2f." % [Front.CAP_UPS, Front.CAP_XP, Front.CITY_UPS, Front.CITY_XP], Ui.MUTED))
 	var wb := Ui.btn(("Досить стін" if walling else "Зводити стіни · %d за грань" % int(Front.WALL_COST)), "" if walling else "pri", "" if walling else "shield", func():
 		var on := not walling
-		_select({})
+		_select(-1)
 		walling = on
 		placing = false
 		map.front.ghost = -1
@@ -252,21 +252,17 @@ func _rebuild() -> void:
 	_panel.size = Vector2(320, 0)
 
 
-## what is picked: a city (its units, how many a troop takes) or a troop; nothing — how to pick
+## the picked cell: its units, how many go; nothing — how to pick, the crystals to pick from
 func _sel_panel(A: Dictionary) -> void:
 	var B := _body
-	if sel.is_empty():
-		B.add_child(W._sect("Частинки"))
-		B.add_child(Ui.note("Клікніть на свій кристал або рій, потім — на землю, куди летіти. Рій захоплює клітинки навколо себе одну за одною і летить далі лише над захопленими.", Ui.MUTED))
+	if sel < 0:
+		B.add_child(W._sect("Юніти"))
+		B.add_child(Ui.note("Клікніть на свій кристал або клітинку з юнітами, потім — на землю, куди бігти. Кожен юніт біжить сам; на чужій клітинці він б'є її захисників, а коли їх не лишилось — захоплює її. Що темніша клітинка, то більше в ній юнітів.", Ui.MUTED))
 		var L := []
 		for i in A.cities.size():
 			var c: Dictionary = A.cities[i]
-			var n: int = i
-			L.append(Ui.btn(("Великий кристал · %d" % int(c.n)) if c.cap else ("Кристал %d · %d" % [i, int(c.n)]), "sm", "", func(): _select({"k": "city", "i": n})))
-		var mine: Array = fr.troops.filter(func(q): return q.f == fr.me)
-		for q in mine.slice(0, 6):
-			var id: int = q.id
-			L.append(Ui.btn("Рій · %d" % int(ceil(q.n)), "sm", "", func(): _select({"k": "troop", "id": id})))
+			var k: int = c.t
+			L.append(Ui.btn(("Великий кристал · %d" % int(fr.u[k])) if c.cap else ("Кристал %d · %d" % [i, int(fr.u[k])]), "sm", "", func(): _select(k)))
 		var fl := HFlowContainer.new()
 		fl.add_theme_constant_override("h_separation", 6)
 		fl.add_theme_constant_override("v_separation", 6)
@@ -274,39 +270,30 @@ func _sel_panel(A: Dictionary) -> void:
 			fl.add_child(b)
 		B.add_child(fl)
 		return
-	if sel.k == "city":
-		var c: Dictionary = A.cities[int(sel.i)]
-		B.add_child(W._sect("Великий кристал" if c.cap else "Кристал"))
-		B.add_child(Ui.label("У кристалі %d із %d частинок · +%.1f/с" % [int(c.n), int(fr.c_max(A, c)), fr.c_ups(A, c)], 13, Ui.FG))
-		B.add_child(Ui.note("Скільки частинок випустити:", Ui.MUTED))
-		var pick := func(v) -> void:
-			frac = v
-			_key = ""
-		B.add_child(Ui.seg([[.25, "25%"], [.5, "50%"], [.75, "75%"], [1.0, "100%"]], frac, pick, true))
-		B.add_child(Ui.label("Рій: %d частинок. Клікніть на землю — він полетить туди." % int(floorf(float(c.n) * frac)), 12, Ui.FG2))
+	var c: Variant = fr.city_at(sel)
+	B.add_child(W._sect(("Великий кристал" if c.cap else "Кристал") if c != null else "Клітинка"))
+	if c != null:
+		B.add_child(Ui.label("Юнітів: %d із %d · +%.1f/с" % [int(fr.u[sel]), int(fr.c_max(A, c)), fr.c_ups(A, c)], 13, Ui.FG))
 	else:
-		var q: Variant = fr.troop(int(sel.id))
-		B.add_child(W._sect("Рій"))
-		var st := "У бою" if q.fight else ("Тримає землю" if q.idle else "Летить")
-		B.add_child(Ui.label("%d частинок · %s" % [int(ceil(q.n)), st], 13, Ui.FG))
-		B.add_child(Ui.note("Клікніть на землю — рій полетить туди.", Ui.MUTED))
-	var cb := Ui.btn("Скасувати вибір", "sm", "", func(): _select({}))
-	B.add_child(cb)
+		B.add_child(Ui.label("Юнітів: %d" % int(fr.u[sel]), 13, Ui.FG))
+	B.add_child(Ui.note("Скільки відправити:", Ui.MUTED))
+	var pick := func(v) -> void:
+		frac = v
+		_key = ""
+	B.add_child(Ui.seg([[.25, "25%"], [.5, "50%"], [.75, "75%"], [1.0, "100%"]], frac, pick, true))
+	B.add_child(Ui.label("Побіжить %d. Клікніть на землю — туди." % int(floorf(fr.u[sel] * frac)), 12, Ui.FG2))
+	B.add_child(Ui.btn("Скасувати вибір", "sm", "", func(): _select(-1)))
 
 
-## the picked one's count (the panel follows it)
+## the picked cell's count (the panel follows it)
 func _sel_n() -> int:
-	if sel.is_empty() or map.front.sel_pos() == null:
-		return -1
-	if sel.k == "city":
-		return int(fr.F[fr.me].cities[int(sel.i)].n) / 5
-	return int(fr.troop(int(sel.id)).n)
+	return int(fr.u[sel]) if sel >= 0 else -1
 
 
-func _select(s: Dictionary) -> void:
-	sel = s
-	map.front.sel = s
-	if not s.is_empty():
+func _select(k: int) -> void:
+	sel = k
+	map.front.sel = k
+	if k >= 0:
 		placing = false
 		walling = false
 		map.front.ghost = -1
@@ -395,9 +382,9 @@ func _wall_to(mp: Vector2) -> void:
 func _on_click(mp: Vector2) -> void:
 	if fr == null or not visible or fr.over != "":
 		return
+	var x := _sq_at(mp)
 	if placing:
-		var x := _sq_at(mp)
-		if x < 0 or fr.own[x] < 0:
+		if x < 0:
 			return
 		var r := fr.act_city(fr.me, x)
 		_act(r)
@@ -405,37 +392,30 @@ func _on_click(mp: Vector2) -> void:
 			placing = false
 			map.front.ghost = -1
 		return
-	var hit := map.front.pick(mp)
-	if not hit.is_empty():   # the player's city or troop: picked (again: let go)
-		_select({} if str(hit) == str(sel) else hit)
+	if x < 0:
 		return
-	if sel.is_empty():
+	var mine: bool = fr.own[x] == fr.me and (fr.u[x] >= 1 or fr.city_at(x) != null)
+	if sel < 0 or x == sel or (mine and fr.city_at(x) != null):   # an own cell with units, a crystal: picked
+		_select(-1 if x == sel or not mine else x)
 		return
 	var w: Variant = map.camera.pick_plane(mp)
-	if w == null:
-		return
-	var to := Vector2(w.x, w.z)
-	var r: Dictionary
-	if sel.k == "city":
-		r = fr.act_city_send(fr.me, int(sel.i), to, frac)
-	else:
-		r = fr.act_move(int(sel.id), to)
+	var r := fr.act_send(fr.me, sel, Vector2(w.x, w.z), frac)
 	if not r.get("ok", false):
 		_act(r)
 		return
-	_select({})
+	_select(-1)
 
 
 func _unhandled_key_input(e: InputEvent) -> void:
 	if not visible or fr == null or not (e is InputEventKey) or not e.pressed:
 		return
-	if e.keycode == KEY_ESCAPE and (placing or walling or not sel.is_empty()):
+	if e.keycode == KEY_ESCAPE and (placing or walling or sel >= 0):
 		placing = false
 		walling = false
 		map.front.ghost = -1
-		_select({})
+		_select(-1)
 		get_viewport().set_input_as_handled()
-	elif e.keycode >= KEY_1 and e.keycode <= KEY_4:   # 1–4: a quarter … all of a city's units
+	elif e.keycode >= KEY_1 and e.keycode <= KEY_4:   # 1–4: a quarter … all of the picked cell's units
 		frac = (e.keycode - KEY_1 + 1) * .25
 		_key = ""
 		get_viewport().set_input_as_handled()
@@ -452,8 +432,8 @@ func _hover() -> void:
 	if x >= 0 and fr.own[x] < 0:
 		x = -1
 	map.front.ghost = x if placing else -1
-	map.front.aim = fr.cen[x] if x >= 0 and not sel.is_empty() else null
-	if x >= 0 and not sel.is_empty():
+	map.front.aim = fr.cen[x] if x >= 0 and sel >= 0 else null
+	if x >= 0 and sel >= 0:
 		var w: Variant = map.camera.pick_plane(mp)
 		map.front.aim = Vector2(w.x, w.z) if w != null else fr.cen[x]
 	map.front.aim_ok = x >= 0
@@ -481,19 +461,21 @@ func _hover() -> void:
 		sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		sw.color = o.col
 		var lines := [Ui.hbox(8, [sw, Ui.label(who, 13, Ui.FG, Ui.font("display", 700))]),
-			Ui.label("Опір: %.1f" % (fr.g[x] * fr.dfn(fr.own[x])), 12, Ui.FG2)]
+			Ui.label("Юнітів: %d · опір: %.1f" % [int(fr.u[x]), fr.base(x) * fr.dfn(fr.own[x])], 12, Ui.FG2)]
 		if fr.shielded(x):
 			lines.append(Ui.label("За стіною: не захопити", 12, Ui.ACCENT))
 		if fr.by[x] >= 0:
-			lines.append(Ui.label("Захоплює %s: %d%%" % [("ваш рій" if fr.by[x] == fr.me else String(fr.F[fr.by[x]].name)), int(fr.prog[x] * 100)], 12, Ui.WARN))
+			lines.append(Ui.label("Захоплює %s: %d%%" % [("ваші юніти" if fr.by[x] == fr.me else String(fr.F[fr.by[x]].name)), int(fr.prog[x] * 100)], 12, Ui.WARN))
 		if placing:
 			var why := fr.city_why(fr.me, x)
 			lines.append(Ui.label("Тут можна виростити кристал" if why == "" else why, 12, Ui.GOOD if why == "" else Ui.BAD))
 		elif walling:
 			var why := fr.wall_why(fr.me, map.front.wall_e)
 			lines.append(Ui.label("Тут можна звести стіну" if why == "" else why, 12, Ui.GOOD if why == "" else Ui.BAD))
-		elif not sel.is_empty():
-			lines.append(Ui.label("Клік — рій полетить сюди", 12, Ui.ACCENT))
+		elif sel >= 0 and x != sel:
+			lines.append(Ui.label("Клік — юніти побіжать сюди", 12, Ui.ACCENT))
+		elif sel < 0 and fr.own[x] == fr.me and fr.u[x] >= 1:
+			lines.append(Ui.label("Клік — вибрати цих юнітів", 12, Ui.ACCENT))
 		_card.add_child(Ui.vbox(3, lines))
 	_card.visible = true
 	var vs := get_viewport_rect().size

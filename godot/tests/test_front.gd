@@ -1,6 +1,6 @@
 extends RefCounted
-## «Фронт» (test mode): the land in cells (the lattice's squares), swarms, crystals, walls and upgrades for
-## antimatter, bots.
+## «Фронт» (test mode): the land in cells (the lattice's squares), units running one by one, crystals, walls
+## and upgrades for antimatter, bots.
 
 
 static func _game(seed_value: int) -> Front:
@@ -42,43 +42,54 @@ func test_lattice() -> String:
 	return ""
 
 
-## a troop out of a city: it takes the share asked, drives over the land and takes the triangles ahead one by
-## one (never all at once), moves on only over taken land, stays at its goal; a click on it sends it again
-func test_troops() -> String:
+## units out of a crystal: the share asked, each on its own; over own land freely, at a cell of another they
+## strike it one by one and take it (never a crowd at once); they stand at the goal; the strike costs units;
+## the cell's units are its defenders
+func test_units() -> String:
 	if not ClassDB.class_exists("TRWorldGen"):
 		return "no native module"
 	var fr := _game(777)
 	var me := fr.me
 	var A: Dictionary = fr.F[me]
-	var cap: Dictionary = A.cities[0]
-	# a target: another state's land a little beyond the border nearest the capital
+	var cap: int = A.cap
+	# the cell at a point and PolProd agree
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	for k in 3000:
+		var p := Vector2(fr.x0 + rng.randf() * fr.sw * fr.S, fr.z0 + rng.randf() * fr.sh * fr.S)
+		var tr := PolProd.tri_at(fr.sim, p.x, p.y)
+		var want := (tr >> 1) if tr >= 0 and int(fr.sim.world_d.sql[tr]) >= 0 else -1
+		if fr.sq_at(p.x, p.y) != want:
+			return "the cell at a point wrong: %s" % p
+	# a target: another state's land a little beyond the border nearest the great crystal
 	var tg := -1
 	var bd := 1e9
 	for x in fr.nk:
 		if fr.own[x] == me:
 			for k in 4:
 				var y: int = fr.nb[x * 4 + k]
-				if y >= 0 and fr.own[y] != me and fr.cen[y].distance_to(fr.cen[A.cap]) < bd:
-					bd = fr.cen[y].distance_to(fr.cen[A.cap])
+				if y >= 0 and fr.own[y] != me and fr.cen[y].distance_to(fr.cen[cap]) < bd:
+					bd = fr.cen[y].distance_to(fr.cen[cap])
 					tg = y
 	if tg < 0:
 		return "no border"
 	var o0: int = fr.own[tg]
-	for k in 12:   # a few triangles deeper into it
+	for k in 8:   # a few cells deeper into it
 		var best := tg
 		for j in 4:
 			var y: int = fr.nb[tg * 4 + j]
-			if y >= 0 and fr.own[y] == o0 and fr.cen[y].distance_to(fr.cen[A.cap]) > fr.cen[best].distance_to(fr.cen[A.cap]):
+			if y >= 0 and fr.own[y] == o0 and fr.cen[y].distance_to(fr.cen[cap]) > fr.cen[best].distance_to(fr.cen[cap]):
 				best = y
 		tg = best
 	var n0: int = A.n
-	cap.n = 100.0
-	var r := fr.act_city_send(me, 0, fr.cen[tg], .5)
+	fr._addu(cap, 200.0 - fr.u[cap])
+	var a0: float = fr.army(A)
+	var r := fr.act_send(me, cap, fr.cen[tg], .5)
 	if not r.get("ok", false):
-		return "no troop: " + str(r)
-	if absf(float(cap.n) - 50.0) > .01 or fr.troops.size() != 1 or int(fr.troops[0].n) != 50:
-		return "the troop did not take half the city"
-	var q: Dictionary = fr.troops[0]
+		return "nothing sent: " + str(r)
+	if int(r.n) != 100 or absf(fr.u[cap] - 100.0) > .01 or absf(fr.army(A) - a0) > .01:
+		return "not half the crystal's units sent: %s" % str(r)
+	var G: Dictionary = fr.groups[0]
 	var most := 0   # the most cells taken in one step
 	var half := 0   # steps with a cell half taken
 	for k in 1200:
@@ -89,44 +100,54 @@ func test_troops() -> String:
 			if fr.by[x] == me and fr.prog[x] > .2 and fr.prog[x] < .8:
 				half += 1
 				break
-		var here := fr.sq_at(q.p.x, q.p.y)
-		if here >= 0 and fr.own[here] != me and fr.by[here] != me:
-			return "the troop on land not taken"
-		if q.idle:
+		for i in G.s.size():   # no unit of the player's on land not its own
+			if G.live[i] == 1 and G.s[i] > 0:
+				var p: Vector2 = fr.gpos(G, G.s[i], i)
+				var c := fr.sq_at(p.x, p.y)
+				if c >= 0 and fr.own[c] != me:
+					return "a unit on land not taken"
+		if not fr.groups.has(G):
 			break
-	if not q.idle:
-		return "the troop never got there"
-	for k in 60:   # it holds the land round it
-		fr.step(Front.TICK)
+	if fr.groups.has(G):
+		return "the units never got there"
 	if fr.own[tg] != me:
 		return "the goal not taken"
-	if int(A.n) <= n0 + 5:
+	if int(A.n) <= n0 + 8:
 		return "too little land taken: %d" % (int(A.n) - n0)
-	if most > 3 or half < 5:
+	if most > 3 or half < 3:
 		return "the land not taken one by one: %d at once, %d steps half" % [most, half]
-	if q.n >= 50:
-		return "taking cost nothing"
-	print("    took %d cells, %d units left, %.1f s" % [int(A.n) - n0, int(q.n), fr.t])
-	# the same troop sent back home, and the drawing between two steps
-	if not fr.act_move(q.id, fr.cen[A.cap]).get("ok", false) or q.idle:
-		return "the troop does not take a new order"
-	fr.step(Front.TICK * 1.5)
-	var p0: Vector2 = fr.troop_pos(q)
+	if fr.u[tg] < 1 or fr.u[tg] >= 100:
+		return "the units at the goal: %.1f" % fr.u[tg]
+	print("    took %d cells, %d units at the goal, %.1f s" % [int(A.n) - n0, int(fr.u[tg]), fr.t])
+	# the units there sent on, a share of them; drawn gliding between two steps
+	var u0: float = fr.u[tg]
+	if not fr.act_send(me, tg, fr.cen[cap], 1.0).get("ok", false) or fr.u[tg] > 0:
+		return "the units at the goal not sent on"
+	var G2: Dictionary = fr.groups[0]
+	fr.step(Front.TICK * 3.5)
+	var p0 := fr.gpos(G2, lerpf(G2.ps[0], G2.s[0], fr.alpha()), 0)
 	fr.step(Front.TICK * .5)
-	var p1: Vector2 = fr.troop_pos(q)
+	var p1 := fr.gpos(G2, lerpf(G2.ps[0], G2.s[0], fr.alpha()), 0)
 	if p0.distance_to(p1) <= 0 or p0.distance_to(p1) > Front.SPD * Front.TICK * 1.5:
-		return "the troop does not glide"
-	# a city's units fight a troop: the bigger side wins, the city falls to it
+		return "the units do not glide"
+	# the defenders of a cell: they are struck first
 	var o: int = fr.F.filter(func(f): return f.act and f.cid != me)[0].cid
-	var oc: Dictionary = fr.F[o].cities[0]
-	oc.n = 5.0
-	fr.troops.append({"id": 999, "f": me, "n": 200.0, "p": fr.cen[int(oc.t)], "pp": fr.cen[int(oc.t)], "path": PackedVector2Array(), "wi": 0, "idle": true, "fight": false})
-	for k in 200:
-		fr._fights()
-		if fr.own[int(oc.t)] == me:
+	var x := fr._own_sq(o)
+	fr._addu(x, 5.0)
+	for k in 5:
+		if fr._hit(x, me):
+			return "a cell taken while its units stand"
+	if fr.u[x] > 1.0:
+		return "the defenders not struck"
+	var took := false
+	for k in 20:
+		if fr._hit(x, me):
+			took = true
 			break
-	if fr.own[int(oc.t)] != me or not A.cities.any(func(c): return int(c.t) == int(oc.t)):
-		return "a strong troop did not take a weak capital"
+	if not took or fr.own[x] != me:
+		return "the cell not taken once its units are gone"
+	if u0 <= 0:
+		return "?"
 	return ""
 
 
@@ -182,12 +203,16 @@ func test_walls() -> String:
 		return "the wall not raised"
 	if not fr.shielded(k):
 		return "the cell not behind the wall"
-	# an enemy swarm right on it: the cell holds while the wall stands
+	# strikes of an enemy: the cell holds while the wall stands
 	var o: int = c[0] if c[1] == k else c[1]
 	var foe: int = fr.own[o]
-	fr.troops.append({"id": 999, "f": foe, "n": 400.0, "p": fr.cen[k], "pp": fr.cen[k], "path": PackedVector2Array(), "wi": 0, "idle": true, "fight": false})
+	fr._addu(o, 300.0)
+	if not fr.act_send(foe, o, fr.cen[k], 1.0).get("ok", false):
+		return "the enemy's units not sent"
 	for s in int(10.0 / Front.TICK):
-		fr._troop(fr.troops[0])
+		for G in fr.groups.duplicate():
+			if G.f == foe:
+				fr._group(G)
 		if fr.own[k] != me:
 			return "a cell behind a wall taken"
 	fr.t += Front.WALL_T
@@ -195,10 +220,12 @@ func test_walls() -> String:
 	fr._tick()
 	if fr.walls.has(e) or fr.shielded(k):
 		return "the wall stands for ever"
-	for s in int(20.0 / Front.TICK):
-		if fr.troop(999) == null:
+	for s in int(10.0 / Front.TICK):
+		for G in fr.groups.duplicate():
+			if G.f == foe:
+				fr._group(G)
+		if fr.own[k] != me:
 			break
-		fr._troop(fr.troop(999))
 	if fr.own[k] == me:
 		return "the cell not taken after the wall fell"
 	# far from own land: no wall
@@ -237,8 +264,8 @@ func test_cities_and_upgrades() -> String:
 		return "the city makes nothing"
 	for k in 40:
 		fr.step(Front.TICK)
-	if float(A.cities[1].n) <= 0:
-		return "the city gathers no units"
+	if fr.u[int(A.cities[1].t)] <= 0:
+		return "the crystal makes no units"
 	var c0 := fr.up_cost(A, "prod")
 	var u1: float = fr.ups(A)
 	if not fr.act_up(me, "prod").get("ok", false) or fr.ups(A) <= u1 or fr.up_cost(A, "prod") <= c0:
@@ -262,7 +289,10 @@ func test_bots_war() -> String:
 		var line := []
 		for f in fr.F.filter(func(e): return e.act):
 			line.append("%s%d%s" % [f.name.substr(0, 3), int(f.n), "" if f.alive else "†"])
-		print("    %2d min: %s · troops %d" % [m + 1, " ".join(line), fr.troops.size()])
+		var dots := 0
+		for G in fr.groups:
+			dots += int(G.n)
+		print("    %2d min: %s · on the way %d" % [m + 1, " ".join(line), dots])
 		if fr.over != "":
 			break
 	var us := (Time.get_ticks_usec() - t0) / maxf(1.0, fr.t / Front.TICK)

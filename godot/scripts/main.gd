@@ -944,9 +944,12 @@ func _on_world(w: Dictionary) -> void:
 		if _args.has("frplace"):   # --frplace: a city being placed
 			front_ui.placing = true
 		if _args.has("frsel"):   # --frsel=x,y: the capital picked, the pointer there
-			front_ui._select({"k": "city", "i": 0})
+			front_ui._select(int(fr.F[fr.me].cap))
 			var v: PackedStringArray = String(_args.frsel).split(",")
 			front_ui.force_hover = Vector2(float(v[0]), float(v[1]))
+		if _args.has("frdist"):   # --frdist=D: the camera this far over the great crystal
+			var c: Vector2 = fr.cen[int(fr.F[fr.me].cap)]
+			map.camera.look_at_point(Vector2(c.x, c.y + .1), float(_args.frdist))
 	elif _args.has("company") and session.arcade:   # test: «Аркада» in the biggest country offered, a few days played
 		var big: int = session.choices[0].id
 		var bn := 0

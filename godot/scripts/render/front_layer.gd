@@ -1,23 +1,24 @@
 class_name FrontLayer
 extends Control
-## «Фронт» on the map: the crystals (the great one bigger) with the particles they hold, the swarms (a cloud
-## of particles round their count, drawn between two steps of the war so they glide), the walls on the sides
-## of cells, the way of the player's swarms, what is picked (a ring) and where it would go (a line to the
-## pointer); while a crystal is being grown — its ghost, green where it may stand; while walls are raised — the
-## side under the pointer. pick() finds the player's crystal or swarm under the pointer.
+## «Фронт» on the map, over the cells the shader draws: the walls (curtains of light on the sides of cells —
+## bright at the foot, fading upwards), the units on their way (a small circle each, drawn between two steps of
+## the war so they glide), the cells the player's units run to (lit), the crystals (the great one bigger) with
+## the units in their cells, the picked cell and where its units would go; while a crystal is being grown — its
+## ghost, green where it may stand; while walls are raised — the side under the pointer. All antialiased.
 
 const F_MONO_B := preload("res://assets/fonts/JetBrainsMono-Bold.ttf")
 const INK := Color(6 / 255.0, 14 / 255.0, 22 / 255.0)
+const WALL_H := .13          # world units: how high a wall of light rises
 
 var camera: MapCamera
 var fr: Front = null
 var dpr := 1.0
-var sel := {}            # {"k": "city", "i": the city's index} or {"k": "troop", "id": …}
-var aim: Variant = null  # where the picked would go (world x, z)
+var sel := -1                # the picked cell
+var aim: Variant = null      # where its units would go (world x, z)
 var aim_ok := false
-var ghost := -1          # growing a crystal: the cell
+var ghost := -1              # growing a crystal: the cell
 var ghost_ok := false
-var wall_e := -1         # raising walls: the side of a cell under the pointer
+var wall_e := -1             # raising walls: the side of a cell under the pointer
 var wall_ok := false
 
 
@@ -31,48 +32,38 @@ func _process(_delta: float) -> void:
 		queue_redraw()
 
 
-func _P(v: Vector2) -> Variant:
-	var w := Vector3(v.x, 0, v.y)
+func _P(v: Vector2, y: float = 0.0) -> Variant:
+	var w := Vector3(v.x, y, v.y)
 	if camera.behind(w):
 		return null
 	return camera.proj(w)
 
 
 func _zf() -> float:
-	return clampf(9.0 / camera.dist, .7, 1.5)
+	return clampf(9.0 / camera.dist, .6, 1.8)
 
 
-## the player's crystal or swarm under a screen point: {"k": "city", "i"} / {"k": "troop", "id"}, or {}
-func pick(mp: Vector2) -> Dictionary:
-	if fr == null or camera == null:
-		return {}
-	var best := {}
-	var bd := 16.0 * dpr * _zf()
-	for q in fr.troops:
-		if q.f != fr.me:
-			continue
-		var p: Variant = _P(fr.troop_pos(q))
-		if p != null and (p as Vector2).distance_to(mp) < bd:
-			bd = (p as Vector2).distance_to(mp)
-			best = {"k": "troop", "id": q.id}
-	var A: Dictionary = fr.F[fr.me]
-	for i in A.cities.size():
-		var p: Variant = _P(fr.cen[int(A.cities[i].t)])
-		if p != null and (p as Vector2).distance_to(mp) < bd:
-			bd = (p as Vector2).distance_to(mp)
-			best = {"k": "city", "i": i}
-	return best
+## a cell's four corners on the screen (empty if one is behind the camera)
+func _cell_poly(k: int) -> PackedVector2Array:
+	var i := k % fr.sw
+	var j := k / fr.sw
+	var out := PackedVector2Array()
+	for c in [Vector2(i, j), Vector2(i + 1, j), Vector2(i + 1, j + 1), Vector2(i, j + 1)]:
+		var p: Variant = _P(Vector2(fr.x0 + c.x * fr.S, fr.z0 + c.y * fr.S))
+		if p == null:
+			return PackedVector2Array()
+		out.append(p)
+	return out
 
 
-## where the picked is now (world), null if gone
-func sel_pos() -> Variant:
-	if fr == null or sel.is_empty():
-		return null
-	if sel.k == "city":
-		var A: Dictionary = fr.F[fr.me]
-		return fr.cen[int(A.cities[sel.i].t)] if int(sel.i) < A.cities.size() else null
-	var q: Variant = fr.troop(int(sel.id))
-	return fr.troop_pos(q) if q != null else null
+func _cell_mark(k: int, fill: Color, line: Color, w: float) -> void:
+	var pts := _cell_poly(k)
+	if pts.is_empty():
+		return
+	if fill.a > 0:
+		draw_colored_polygon(pts, fill)
+	pts.append(pts[0])
+	draw_polyline(pts, line, w, true)
 
 
 func _draw() -> void:
@@ -80,124 +71,96 @@ func _draw() -> void:
 		return
 	var zf := _zf()
 	var now := Time.get_ticks_msec() / 1000.0
-	# the walls: a bright line on the side of a cell in its state's colour, fading as its time runs out
+	var pulse := .5 + .5 * sin(now * 5.0)
+	# the walls of light
 	for e in fr.walls:
-		var ends := fr.edge_ends(e)
-		var a: Variant = _P(ends[0])
-		var b: Variant = _P(ends[1])
-		if a == null or b == null:
-			continue
 		var w: Dictionary = fr.walls[e]
-		var k := clampf((float(w.end) - fr.t) / 8.0, .25, 1.0)
-		var col: Color = fr.F[int(w.f)].col.lightened(.45)
-		draw_line(a, b, Color(INK, .9 * k), 5.0 * dpr * zf, true)
-		draw_line(a, b, Color(col, k), 2.6 * dpr * zf, true)
-		draw_line(a, b, Color(1, 1, 1, .55 * k * (.6 + .4 * sin(now * 4.0 + e))), 1.0 * dpr, true)
+		_wall(e, fr.F[int(w.f)].col, clampf((float(w.end) - fr.t) / 8.0, .2, 1.0), now)
 	if wall_e >= 0:
-		var ends := fr.edge_ends(wall_e)
-		var a: Variant = _P(ends[0])
-		var b: Variant = _P(ends[1])
-		if a != null and b != null:
-			draw_line(a, b, Color("#59c27a") if wall_ok else Color("#f0625f"), 3.0 * dpr * zf, true)
-	var sp: Variant = sel_pos()
-	# where the picked would go
-	if sp != null and aim != null:
-		var a: Variant = _P(sp)
-		var b: Variant = _P(aim)
-		if a != null and b != null:
-			var c := Color("#ffffff") if aim_ok else Color("#f0625f")
-			_dashed(a, b, Color(c, .85), 2.0 * dpr)
-			draw_arc(b, 8 * dpr * zf, 0, TAU, 28, c, 2 * dpr, true)
-	# the way of the player's troops, the rest of it faint
-	for q in fr.troops:
-		if q.f != fr.me or q.idle:
-			continue
-		var pts := PackedVector2Array()
-		var h: Variant = _P(fr.troop_pos(q))
-		if h != null:
-			pts.append(h)
-		for i in range(q.wi, q.path.size()):
-			var p: Variant = _P(q.path[i])
-			if p != null:
-				pts.append(p)
-		if pts.size() >= 2:
-			var sl: bool = not sel.is_empty() and sel.k == "troop" and int(sel.id) == int(q.id)
-			_dashed(pts[0], pts[1], Color(fr.F[q.f].col.lightened(.3), .8 if sl else .45), 1.6 * dpr)
-			for i in range(1, pts.size() - 1):
-				_dashed(pts[i], pts[i + 1], Color(fr.F[q.f].col.lightened(.3), .8 if sl else .45), 1.6 * dpr)
-			draw_arc(pts[pts.size() - 1], 5 * dpr * zf, 0, TAU, 20, Color(fr.F[q.f].col.lightened(.3), .7), 1.4 * dpr, true)
-	# the crystals, with the particles they hold
+		_wall(wall_e, Color("#59c27a") if wall_ok else Color("#f0625f"), .8, now)
+	# the cells the player's units run to: lit
+	var tg := {}
+	for G in fr.groups:
+		if G.f == fr.me:
+			tg[int(G.dst)] = true
+	for k in tg:
+		var col: Color = fr.F[fr.me].col.lightened(.5)
+		_cell_mark(k, Color(col, .18 + .14 * pulse), Color(col, .7 + .3 * pulse), 2.0 * dpr)
+	# the picked cell and where its units would go
+	if sel >= 0:
+		_cell_mark(sel, Color(1, 1, 1, .14), Color(1, 1, 1, .95), 2.2 * dpr)
+		if aim != null:
+			var a: Variant = _P(fr.cen[sel])
+			var b: Variant = _P(aim)
+			if a != null and b != null:
+				var c := Color.WHITE if aim_ok else Color("#f0625f")
+				draw_dashed_line(a, b, Color(c, .85), 2.0 * dpr, 8 * dpr, true, true)
+				var ak := fr.sq_at(aim.x, aim.y)
+				if ak >= 0:
+					_cell_mark(ak, Color(c, .12), Color(c, .9), 1.6 * dpr)
+	# the units on their way: a circle each
+	var al := fr.alpha()
+	var r := 2.4 * dpr * zf
+	for G in fr.groups:
+		var col: Color = fr.F[G.f].col.lightened(.35)
+		var s: PackedFloat32Array = G.s
+		var ps: PackedFloat32Array = G.ps
+		var live: PackedByteArray = G.live
+		for i in s.size():
+			if live[i] == 0 or s[i] <= 0:
+				continue
+			var p: Variant = _P(fr.gpos(G, lerpf(maxf(0.0, ps[i]), s[i], al), i))
+			if p == null:
+				continue
+			draw_circle(p, r + 1.3 * dpr, Color(INK, .75), true, -1.0, true)
+			draw_circle(p, r, col, true, -1.0, true)
+	# the crystals, with the units in their cells
 	for f in fr.F:
 		if not f.alive:
 			continue
-		var col: Color = f.col
-		for i in f.cities.size():
-			var c: Dictionary = f.cities[i]
-			var p: Variant = _P(fr.cen[int(c.t)])
+		for c in f.cities:
+			var k: int = c.t
+			var p: Variant = _P(fr.cen[k])
 			if p == null:
 				continue
-			var picked: bool = int(f.cid) == fr.me and not sel.is_empty() and sel.k == "city" and int(sel.i) == i
-			var r := (12.0 if c.cap else 7.0) * dpr * zf
-			if picked:
-				draw_arc(p, r + 9 * dpr, 0, TAU, 36, Color.WHITE, 2.4 * dpr, true)
-			_crystal(p, r, col, c.cap, now + float(c.t) * .37)
-			_count(p + Vector2(0, r + 12 * dpr), int(c.n), col, false)
-	# the swarms: a cloud of particles round their count
-	for q in fr.troops:
-		var p: Variant = _P(fr.troop_pos(q))
-		if p == null:
-			continue
-		var col: Color = fr.F[q.f].col
-		var np := clampi(int(q.n / 4.0) + 3, 4, 18)
-		var rr := (14.0 + minf(12.0, sqrt(q.n))) * dpr * zf
-		for i in np:   # each on its own slow orbit
-			var h := float((int(q.id) * 7919 + i * 104729) % 1000) / 1000.0
-			var a := now * (1.2 + h * 1.6) * (1.0 if i % 2 == 0 else -1.0) + h * TAU
-			var o := Vector2(cos(a), sin(a) * .7) * rr * (.55 + .45 * fmod(h * 7.3, 1.0))
-			draw_circle(p + o, 3.6 * dpr, Color(col, .25))
-			draw_circle(p + o, 2.6 * dpr, Color(INK, .8))
-			draw_circle(p + o, 1.9 * dpr, col.lightened(.5))
-		var picked: bool = q.f == fr.me and not sel.is_empty() and sel.k == "troop" and int(sel.id) == int(q.id)
-		var b := _count(p, int(ceil(q.n)), col, true)
-		if q.fight:   # in a fight: a pulsing red edge
-			var k := .5 + .5 * sin(Time.get_ticks_msec() / 90.0)
-			draw_rect(b.grow(2 * dpr), Color(1, .3, .25, .5 + .5 * k), false, 2 * dpr)
-		if picked:
-			draw_rect(b.grow(4 * dpr), Color.WHITE, false, 2.2 * dpr)
-	# placing a city
+			var rr := (11.0 if c.cap else 6.5) * dpr * zf
+			_crystal(p, rr, f.col, c.cap, now + float(k) * .37)
+			var n := str(int(fr.u[k]))
+			var fs := int(11 * dpr)
+			var tw := F_MONO_B.get_string_size(n, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+			var tp: Vector2 = p + Vector2(-tw / 2, rr * 1.25 + fs + 3 * dpr)
+			draw_string_outline(F_MONO_B, tp, n, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, int(4 * dpr), Color(INK, .9))
+			draw_string(F_MONO_B, tp, n, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, .95))
+	# growing a crystal
 	if ghost >= 0:
+		var c := Color("#59c27a") if ghost_ok else Color("#f0625f")
+		_cell_mark(ghost, Color(c, .3), c, 2.0 * dpr)
 		var p: Variant = _P(fr.cen[ghost])
 		if p != null:
-			var s := 7.0 * dpr * zf
-			var c := Color("#59c27a") if ghost_ok else Color("#f0625f")
-			draw_rect(Rect2(p - Vector2(s, s), Vector2(2 * s, 2 * s)), Color(c, .5))
-			draw_rect(Rect2(p - Vector2(s, s), Vector2(2 * s, 2 * s)), c, false, 2 * dpr)
-			draw_arc(p, Front.CITY_GAP / maxf(.001, _px_unit(fr.cen[ghost])), 0, TAU, 48, Color(c, .35), 1.2 * dpr, true)
+			draw_arc(p, Front.CITY_GAP / maxf(.001, _px_unit(fr.cen[ghost])), 0, TAU, 64, Color(c, .4), 1.2 * dpr, true)
 
 
-## a number on a plate: a troop's (filled with its state's colour) or a city's (dark, its colour round it)
-func _count(p: Vector2, n: int, col: Color, troop: bool) -> Rect2:
-	var s := str(n)
-	var fs := int((12 if troop else 10) * dpr)
-	var sw := F_MONO_B.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	var h := fs * 1.45
-	var b := Rect2(p - Vector2(sw / 2 + 6 * dpr, h / 2), Vector2(sw + 12 * dpr, h))
-	draw_rect(b.grow(1.5 * dpr), INK)
-	if troop:
-		draw_rect(b, col)
-		draw_string(F_MONO_B, b.position + Vector2(6 * dpr, h * .5 + fs * .36), s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, INK)
-	else:
-		draw_rect(b, Color(INK, .9))
-		draw_rect(b, col, false, 1.0 * dpr)
-		draw_string(F_MONO_B, b.position + Vector2(6 * dpr, h * .5 + fs * .36), s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col.lightened(.35))
-	return b
+## a wall of light on the side of a cell: a curtain rising from it, its colour full at the foot and gone at the
+## top, a bright line along the foot, a faint band of light running up it
+func _wall(e: int, col: Color, k: float, now: float) -> void:
+	var ends := fr.edge_ends(e)
+	var a0: Variant = _P(ends[0])
+	var b0: Variant = _P(ends[1])
+	var a1: Variant = _P(ends[0], WALL_H)
+	var b1: Variant = _P(ends[1], WALL_H)
+	if a0 == null or b0 == null or a1 == null or b1 == null:
+		return
+	var c := col.lightened(.35)
+	var am: Vector2 = a0.lerp(a1, .35)
+	var bm: Vector2 = b0.lerp(b1, .35)
+	draw_polygon(PackedVector2Array([a0, b0, bm, am]), PackedColorArray([Color(c, .75 * k), Color(c, .75 * k), Color(c, .3 * k), Color(c, .3 * k)]))
+	draw_polygon(PackedVector2Array([am, bm, b1, a1]), PackedColorArray([Color(c, .3 * k), Color(c, .3 * k), Color(c, 0), Color(c, 0)]))
+	var h := fmod(now * .7 + float(e % 97) * .13, 1.0)
+	draw_line(a0.lerp(a1, h), b0.lerp(b1, h), Color(1, 1, 1, .35 * (1.0 - h) * k), 1.0 * dpr, true)
+	draw_line(a0, b0, Color(c.lightened(.5), k), 2.2 * dpr, true)
 
 
-func _dashed(a: Vector2, b: Vector2, c: Color, w: float) -> void:
-	draw_dashed_line(a, b, c, w, 7 * dpr, true, true)
-
-
-## world units per screen pixel round a point (for the ring of the gap between cities)
+## world units per screen pixel round a point (for the ring of the gap between crystals)
 func _px_unit(v: Vector2) -> float:
 	var a: Variant = _P(v)
 	var b: Variant = _P(v + Vector2(.1, 0))
@@ -206,17 +169,21 @@ func _px_unit(v: Vector2) -> float:
 	return .1 / maxf(.001, (b - a).length())
 
 
-## a crystal: a diamond with a soft pulsing glow, a dark edge, four facets (lit from the top left) and a bright
-## core; the great one with a light ring
+## a crystal: a soft pulsing glow, a diamond with a dark edge, four facets lit from the top left, a bright core;
+## the great one with a light ring. Its outline drawn again antialiased, so its edges stay smooth
 func _crystal(p: Vector2, r: float, col: Color, big: bool, ph: float) -> void:
 	var gl := .5 + .5 * sin(ph * 2.2)
 	for k in 3:
-		draw_circle(p, r * (1.5 + .35 * k + .15 * gl), Color(col, .07 + .03 * gl))
+		draw_circle(p, r * (1.5 + .35 * k + .15 * gl), Color(col, .07 + .03 * gl), true, -1.0, true)
 	var dia := func(o: float) -> PackedVector2Array:
-		return PackedVector2Array([p + Vector2(0, -o * 1.25), p + Vector2(o, 0), p + Vector2(0, o * 1.25), p + Vector2(-o, 0)])
-	draw_colored_polygon(dia.call(r + 3.5 * dpr), INK)
+		return PackedVector2Array([p + Vector2(0, -o * 1.25), p + Vector2(o, 0), p + Vector2(0, o * 1.25), p + Vector2(-o, 0), p + Vector2(0, -o * 1.25)])
+	var outer: PackedVector2Array = dia.call(r + 3.0 * dpr)
+	draw_colored_polygon(outer.slice(0, 4), INK)
+	draw_polyline(outer, INK, 1.2 * dpr, true)
 	if big:
-		draw_colored_polygon(dia.call(r + 2.0 * dpr), Color(1, 1, 1, .92))
+		var ring: PackedVector2Array = dia.call(r + 1.6 * dpr)
+		draw_colored_polygon(ring.slice(0, 4), Color(1, 1, 1, .92))
+		draw_polyline(ring, Color(1, 1, 1, .92), 1.0 * dpr, true)
 	var T := p + Vector2(0, -r * 1.25)
 	var R := p + Vector2(r, 0)
 	var B := p + Vector2(0, r * 1.25)
@@ -226,4 +193,7 @@ func _crystal(p: Vector2, r: float, col: Color, big: bool, ph: float) -> void:
 	draw_colored_polygon(PackedVector2Array([T, C, Lf]), col.lightened(.45))
 	draw_colored_polygon(PackedVector2Array([Lf, C, B]), col.darkened(.05))
 	draw_colored_polygon(PackedVector2Array([C, R, B]), col.darkened(.35))
-	draw_circle(C, r * (.16 + .06 * gl), Color(1, 1, 1, .85))
+	for e in [[T, C, col.lightened(.3)], [R, C, col], [B, C, col.darkened(.2)], [Lf, C, col.lightened(.2)]]:
+		draw_line(e[0], e[1], e[2], .8 * dpr, true)
+	draw_polyline(PackedVector2Array([T, R, B, Lf, T]), col.lightened(.2), .9 * dpr, true)
+	draw_circle(C, r * (.16 + .06 * gl), Color(1, 1, 1, .85), true, -1.0, true)

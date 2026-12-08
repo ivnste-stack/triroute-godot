@@ -2,42 +2,39 @@ class_name Front
 extends RefCounted
 ## «Фронт» (test): a war of crystals for the land of the generated map, nothing else on it — no towns, no roads.
 ## The land is cut into the lattice's squares (a cell: both triangles of a square at once). Every cell has its
-## owner (a state), its resistance and — while a swarm is taking it — the taker and how far it has got (0..1).
-## The great crystal (the capital) and the small crystals each make their own particles every second, and the
-## state its antimatter. A crystal or a swarm is picked with a click, and the next click sends it: a swarm
-## leaves its crystal with a share of its particles (all of a swarm goes), drifts in straight lines over the
-## land and takes the cells ahead and round it one after another — it moves on only over what is taken. At its
-## goal it stays and holds the land round it. Swarms of states at war near each other fight.
-## Antimatter grows small crystals (where the player clicks), buys upgrades and raises walls on the sides of
-## cells: for a while no cell behind a wall can be taken. The player and a few nearest states are at war
-## (bots); the other states are neutral land, weakly held.
+## owner (a state), the units that stand in it, its own resistance and — while someone is taking it — the
+## taker and how far it has got. The great crystal (the capital) and the small crystals make units into their
+## cells every second, and the state its antimatter. A cell with units (a crystal's too) is picked with a
+## click, and the next click sends a share of them: every unit runs on its own, one after another in three
+## lanes, in straight lines over the land to the cell clicked. Over own land they run freely; at a cell of
+## another a unit strikes it — first its units, then its resistance — and is spent; the strike that breaks it
+## takes the cell, and the next units run on into it. At the goal they stand. More units in a cell: the cell
+## darker; over 100: it glows. Antimatter grows small crystals (where the player clicks), buys upgrades and
+## raises walls of light on the sides of cells: for a while no cell behind a wall can be taken. The player and
+## a few nearest states are at war (bots); the other states are neutral land, weakly held.
 ## A fixed clock (TICK): the same orders give the same war (later: the same war on a server).
 
 const TICK := .05                # seconds of a step
 const NEU_COL := Color(.17, .2, .23)
 const PAL := ["#4fb3ff", "#e8604c", "#f0a83c", "#59c27a", "#a885f0", "#e070b0", "#d8cc50", "#4cc6c0"]
 const BOTS := 5                  # the states at war besides the player
-const CAP_UPS := 3.0             # particles a second: the great crystal, a small one; the great one's bonus a cell held
+const CAP_UPS := 3.0             # units a second: the great crystal, a small one; the great one's bonus a cell held
 const CITY_UPS := 1.0
 const LAND_UPS := .008
 const CAP_XP := 1.0              # antimatter a second: the great crystal, a small one; for a cell taken
 const CITY_XP := .35
 const TAKE_XP := .06
-const G_LAND := 1.0              # the resistance of a cell of a state at war, of neutral land, of land taken
-const G_NEU := .5
-const G_TAKEN := .6
-const CITY_WALL := 10.0          # a crystal fights as if it had so many particles more, and better (CITY_DEF)
-const CITY_DEF := 1.5
-const SPD := .28                 # world units a second
-const CAP_R := .2                # a swarm takes the land within this of it
-const WORK := 1.1                # the work of taking a second: WORK × √particles (a cell needs 1 + its resistance)
-const LOSS := .7                 # particles lost for a cell taken: LOSS × its resistance + .1
-const FIGHT_R := .2              # swarms (or a swarm and a crystal) this near fight
-const FIGHT_K := .12             # a second: each loses FIGHT_K × the other's particles
-const MERGE_R := .07             # two idle swarms of a state this near become one
+const G_LAND := 2.5              # the resistance of a cell (strikes) of a state at war, of neutral land, of land taken
+const G_NEU := 1.5
+const G_TAKEN := 1.0
+const CITY_WALL := 10.0          # a crystal's cell: so much more resistance
+const SPD := .3                  # world units a second
+const GAP := .03                 # between two units in a lane
+const LANE := [0.0, -.1, .1]     # the lanes' offsets from the way (world units): a stream three cells wide
 const CITY_GAP := .9             # world units between two crystals
 const WALL_COST := 2.0           # antimatter a side of a cell; how long a wall stands (s)
 const WALL_T := 45.0
+const GLOW := 100                # units in a cell over which it glows
 const UP := {"prod": ["Виробництво", "factory", .25], "atk": ["Атака", "bolt", .15], "def": ["Захист", "shield", .2], "spd": ["Швидкість", "ff", .25]}
 const UP_MAX := 5
 
@@ -47,33 +44,38 @@ var sh := 0
 var nk := 0
 var x0 := 0.0                    # the world corner of square 0
 var z0 := 0.0
+var S := .125
 var own := PackedInt32Array()    # the owner of a cell (a state), -1 the sea
+var u := PackedFloat32Array()    # the units standing in it
 var g := PackedFloat32Array()    # its resistance
+var dmg := PackedFloat32Array()  # the strikes its resistance has taken
 var by := PackedInt32Array()     # who is taking it (-1 nobody)
 var prog := PackedFloat32Array() # how far (0..1)
 var nb := PackedInt32Array()     # its four neighbours: up, right, down, left (-1: none or the sea)
 var cen := PackedVector2Array()  # its middle on land (x, z)
-var tex := PackedByteArray()     # for the map, 4 bytes a cell: owner + 1 (0 sea), taker + 1, progress × 255, 0
+var tex := PackedByteArray()     # for the map, 4 bytes a cell: owner + 1 (0 sea), taker + 1, progress × 255, units
 var ver := 0                     # changes with every change of the land
+var ucell := {}                  # the cells with units in them
 var walls := {}                  # a side of a cell (edge id) → {f, end}: no cell of f on it can be taken
-var F: Array = []                # by state: {cid, name, col, act, alive, cap, cities, xp, up, n, built, took, lost}
-                                 # a crystal: {t (its cell), n, cap}
+var F: Array = []                # by state: {cid, name, col, act, alive, cap, cities, xp, up, n, u, built, took, lost}
+                                 # a crystal: {t (its cell), cap}; u: all its units, in cells and running
 var me := -1
-var troops: Array = []           # the swarms: {id, f, n, p, pp, path, wi, idle, fight}
+var groups: Array = []           # the units on their way: {id, f, dst, path, cum, len, s, ps, live, n}
 var t := 0.0
 var over := ""                   # "win" / "lose"
 var events: Array = []           # {tone, t, d}: toasts for the interface
 var bot_k := 1.0                 # the bots' production (the difficulty)
 var auto_me := false             # tests: the player's state played by the bot too
-var _land := PackedByteArray()   # a triangle on land
+var _lm := PackedByteArray()     # a square: bit 0 its first half on land, bit 1 its second
+var _dg := PackedByteArray()     # a square: its diagonal «\\»
 var _acc := 0.0
 var _rng := RandomNumberGenerator.new()
 var _mark := PackedInt32Array()  # the searches' marks (_gen), the way back
 var _prev := PackedInt32Array()
 var _gen := 0
 var _bot_t := {}                 # state → the time of its next decision
-var _wip := {}                   # cells being taken → worked this step
-var _tid := 0
+var _wip := {}                   # cells being taken → struck this step
+var _gid := 0
 var _wall_t := 0.0
 
 
@@ -87,7 +89,7 @@ func start(s: Variant, cid: int, cap_t: int, diff: int = 1) -> void:
 	F = []
 	for c in sim.states.size():
 		F.append({"cid": c, "name": String(sim.states[c].name), "col": NEU_COL, "act": false, "alive": false, "cap": -1, "cities": [],
-			"xp": 0.0, "up": {"prod": 0, "atk": 0, "def": 0, "spd": 0}, "n": 0, "built": 0, "took": 0, "lost": 0})
+			"xp": 0.0, "up": {"prod": 0, "atk": 0, "def": 0, "spd": 0}, "n": 0, "u": 0.0, "built": 0, "took": 0, "lost": 0})
 	for k in nk:
 		if own[k] >= 0:
 			F[own[k]].n += 1
@@ -109,13 +111,16 @@ func start(s: Variant, cid: int, cap_t: int, diff: int = 1) -> void:
 		f.alive = true
 		f.col = Color(PAL[i % PAL.size()])
 		f.cap = mk if i == 0 and mk >= 0 and own[mk] == cid else _bot_cap(int(f.cid))
-		f.cities = [{"t": f.cap, "n": 30.0, "cap": true}]
+		f.cities = [{"t": f.cap, "cap": true}]
 		_bot_t[int(f.cid)] = 3.0 + _rng.randf() * 3.0
 	for k in nk:
 		if own[k] >= 0:
 			g[k] = G_LAND if F[own[k]].act else G_NEU
 			_tex(k)
-	_event("", "Війна почалась", "Клікніть на великий кристал, потім — куди летіти частинкам. Клік на рій, потім — куди його вести.")
+	for f in F:
+		if f.alive:
+			_addu(int(f.cap), 30.0)
+	_event("", "Війна почалась", "Клікніть на великий кристал, потім — куди бігти юнітам. Так само — на клітинку з вашими юнітами.")
 
 
 ## the cells: a square of the lattice is land if one of its triangles is; its owner the owner of its land
@@ -129,18 +134,13 @@ func _lattice() -> void:
 	nk = sw * sh
 	x0 = -float(w.mw) / 160.0
 	z0 = -float(w.mh) / 160.0
-	var S: float = PolProd.SQ
-	_land.resize(sql.size())
-	for x in sql.size():
-		_land[x] = 1 if int(sql[x]) >= 0 else 0
-	own.resize(nk)
-	own.fill(-1)
-	g.resize(nk)
-	g.fill(0.0)
-	by.resize(nk)
-	by.fill(-1)
-	prog.resize(nk)
-	prog.fill(0.0)
+	S = PolProd.SQ
+	for a in [own, by]:
+		a.resize(nk)
+		a.fill(-1)
+	for a in [u, g, dmg, prog]:
+		a.resize(nk)
+		a.fill(0.0)
 	tex.resize(nk * 4)
 	tex.fill(0)
 	cen.resize(nk)
@@ -149,24 +149,26 @@ func _lattice() -> void:
 	_mark.resize(nk)
 	_mark.fill(0)
 	_prev.resize(nk)
+	_lm.resize(nk)
+	_dg.resize(nk)
 	for k in nk:
 		var i := k % sw
 		var j := k / sw
 		var d: bool = bool(sqd[k])
+		_dg[k] = 1 if d else 0
+		_lm[k] = (1 if int(sql[k * 2]) >= 0 else 0) | (2 if int(sql[k * 2 + 1]) >= 0 else 0)
 		var m := Vector2(.5, .5)
-		var n := 0
 		for h in 2:
 			var o := int(sql[k * 2 + h])
 			if o < 0:
 				continue
 			if own[k] < 0:
 				own[k] = o
-			n += 1
 			if d:
 				m = Vector2(2.0 / 3.0, 1.0 / 3.0) if h == 0 else Vector2(1.0 / 3.0, 2.0 / 3.0)
 			else:
 				m = Vector2(1.0 / 3.0, 1.0 / 3.0) if h == 0 else Vector2(2.0 / 3.0, 2.0 / 3.0)
-		if n == 2:
+		if _lm[k] == 3:
 			m = Vector2(.5, .5)
 		cen[k] = Vector2(x0 + (i + m.x) * S, z0 + (j + m.y) * S)
 	for k in nk:
@@ -186,6 +188,21 @@ func _tex(k: int) -> void:
 	tex[i] = own[k] + 1 if own[k] >= 0 else 0
 	tex[i + 1] = by[k] + 1 if by[k] >= 0 else 0
 	tex[i + 2] = int(clampf(prog[k], 0, 1) * 255.0)
+	tex[i + 3] = mini(255, int(round(u[k])))
+
+
+## units into (or out of) a cell, its owner's count with them
+func _addu(k: int, d: float) -> void:
+	u[k] = maxf(0.0, u[k] + d)
+	if own[k] >= 0:
+		F[own[k]].u = float(F[own[k]].u) + d
+	if u[k] > 1e-3:
+		ucell[k] = true
+	else:
+		u[k] = 0.0
+		ucell.erase(k)
+	_tex(k)
+	ver += 1
 
 
 ## the middle of a state's land
@@ -217,12 +234,12 @@ func _bot_cap(cid: int) -> int:
 
 
 # ================================================================ the numbers
-## particles a second of a crystal (the great one: more, and a little for every cell held)
+## units a second of a crystal (the great one: more, and a little for every cell held)
 func c_ups(f: Dictionary, c: Dictionary) -> float:
 	if not f.alive:
 		return 0.0
-	var u: float = (CAP_UPS + LAND_UPS * float(f.n)) if c.cap else CITY_UPS
-	return u * (1.0 + UP.prod[2] * int(f.up.prod)) * (bot_k if int(f.cid) != me else 1.0)
+	var r: float = (CAP_UPS + LAND_UPS * float(f.n)) if c.cap else CITY_UPS
+	return r * (1.0 + UP.prod[2] * int(f.up.prod)) * (bot_k if int(f.cid) != me else 1.0)
 
 
 func ups(f: Dictionary) -> float:
@@ -232,7 +249,7 @@ func ups(f: Dictionary) -> float:
 	return s
 
 
-## how many particles a crystal keeps at most
+## up to how many units a crystal makes in its cell
 func c_max(f: Dictionary, c: Dictionary) -> float:
 	return (150.0 + .6 * float(f.n)) if c.cap else 60.0
 
@@ -241,15 +258,9 @@ func xps(f: Dictionary) -> float:
 	return (CAP_XP + CITY_XP * (f.cities.size() - 1)) if f.alive else 0.0
 
 
-## all of a state's particles: in its crystals and its swarms
+## all of a state's units: in its cells and running
 func army(f: Dictionary) -> float:
-	var s := 0.0
-	for c in f.cities:
-		s += float(c.n)
-	for q in troops:
-		if q.f == int(f.cid):
-			s += float(q.n)
-	return s
+	return maxf(0.0, float(f.u))
 
 
 func city_cost(f: Dictionary) -> int:
@@ -281,16 +292,21 @@ func share(f: Dictionary) -> float:
 
 
 func city_at(k: int) -> Variant:
-	for f in F:
-		if f.alive:
-			for c in f.cities:
-				if int(c.t) == k:
-					return c
+	if k < 0 or own[k] < 0:
+		return null
+	for c in F[own[k]].cities:
+		if int(c.t) == k:
+			return c
 	return null
 
 
+## the resistance of a cell: its own, a crystal's walls with it
+func base(k: int) -> float:
+	return g[k] + (CITY_WALL if city_at(k) != null else 0.0)
+
+
 # ================================================================ the clock
-## the time since the last step as a share of a step (the interface draws the swarms between two steps)
+## the time since the last step as a share of a step (the interface draws the units between two steps)
 func alpha() -> float:
 	return clampf(_acc / TICK, 0, 1)
 
@@ -312,25 +328,28 @@ func _tick() -> void:
 		if not f.alive:
 			continue
 		for c in f.cities:
-			c.n = minf(c_max(f, c), float(c.n) + c_ups(f, c) * TICK)
+			var k: int = c.t
+			var m := c_max(f, c)
+			if u[k] < m:
+				_addu(k, minf(c_ups(f, c) * TICK, m - u[k]))
 		f.xp = float(f.xp) + xps(f) * TICK
 	for k in _wip:
 		_wip[k] = false
-	_fights()
-	for q in troops.duplicate():
-		if troops.has(q):
-			_troop(q)
-	# what nobody works at any more slips back
+	for G in groups.duplicate():
+		_group(G)
+		if int(G.n) <= 0:
+			groups.erase(G)
+	# what nobody strikes any more heals
 	for k in _wip.keys():
 		if not _wip[k]:
-			prog[k] -= .4 * TICK
-			if prog[k] <= 0 or by[k] < 0 or own[k] == by[k]:
-				prog[k] = 0.0
+			dmg[k] -= .6 * TICK * base(k)
+			if dmg[k] <= 0 or by[k] < 0 or own[k] == by[k]:
+				dmg[k] = 0.0
 				by[k] = -1
 				_wip.erase(k)
+			prog[k] = clampf(dmg[k] / base(k), 0, 1)
 			_tex(k)
 			ver += 1
-	_merge()
 	if t >= _wall_t:   # the walls that have stood their time fall
 		_wall_t = t + .5
 		for e in walls.keys():
@@ -343,45 +362,37 @@ func _tick() -> void:
 
 
 # ================================================================ the orders
-## a swarm out of a crystal: a share of its particles to point to
-func act_city_send(f: int, ci: int, to: Vector2, frac: float) -> Dictionary:
-	var A: Dictionary = F[f]
-	if ci < 0 or ci >= A.cities.size():
-		return {"tone": "warn", "t": "Немає такого кристала", "d": ""}
-	var c: Dictionary = A.cities[ci]
-	var n: float = floorf(float(c.n) * clampf(frac, 0, 1))
+## a share of the units of an own cell (a crystal's too) to the cell at point to
+func act_send(f: int, src: int, to: Vector2, frac: float) -> Dictionary:
+	if src < 0 or own[src] != f:
+		return {"tone": "warn", "t": "Це не ваша клітинка", "d": ""}
+	var n := int(floorf(u[src] * clampf(frac, 0, 1)))
 	if n < 1:
-		return {"tone": "warn", "t": "Замало частинок", "d": "Кристал ще накопичує їх"}
-	var p: Vector2 = cen[c.t]
-	var path := _path(p, to)
+		return {"tone": "warn", "t": "Замало юнітів", "d": "Тут їх ще немає"}
+	var dst := sq_at(to.x, to.y)
+	if dst < 0:
+		return {"tone": "warn", "t": "Туди не дістатися", "d": "Лише суходолом"}
+	if dst == src:
+		return {"tone": "warn", "t": "Вони вже тут", "d": ""}
+	var path := _path(cen[src], cen[dst])
 	if path.is_empty():
 		return {"tone": "warn", "t": "Туди не дістатися", "d": "Лише суходолом"}
-	c.n = float(c.n) - n
-	_tid += 1
-	var q := {"id": _tid, "f": f, "n": n, "p": p, "pp": p, "path": path, "wi": 0, "idle": false, "fight": false}
-	troops.append(q)
-	return {"ok": true, "id": _tid}
-
-
-## a swarm somewhere else
-func act_move(id: int, to: Vector2) -> Dictionary:
-	var q: Variant = troop(id)
-	if q == null:
-		return {"tone": "warn", "t": "Рою вже немає", "d": ""}
-	var path := _path(q.p, to)
-	if path.is_empty():
-		return {"tone": "warn", "t": "Туди не дістатися", "d": "Лише суходолом"}
-	q.path = path
-	q.wi = 0
-	q.idle = false
-	return {"ok": true}
-
-
-func troop(id: int) -> Variant:
-	for q in troops:
-		if q.id == id:
-			return q
-	return null
+	path.insert(0, cen[src])
+	var cum := PackedFloat32Array([0.0])
+	for i in range(1, path.size()):
+		cum.append(cum[i - 1] + path[i - 1].distance_to(path[i]))
+	_addu(src, -n)
+	F[f].u = float(F[f].u) + n
+	_gid += 1
+	var s := PackedFloat32Array()
+	s.resize(n)
+	for i in n:
+		s[i] = -float(i / 3) * GAP
+	var live := PackedByteArray()
+	live.resize(n)
+	live.fill(1)
+	groups.append({"id": _gid, "f": f, "dst": dst, "path": path, "cum": cum, "len": cum[cum.size() - 1], "s": s, "ps": s.duplicate(), "live": live, "n": n})
+	return {"ok": true, "id": _gid, "n": n}
 
 
 ## a small crystal on own land, at least CITY_GAP from the others
@@ -392,8 +403,8 @@ func act_city(f: int, k: int) -> Dictionary:
 		return {"tone": "warn", "t": "Тут не можна", "d": why}
 	A.xp = float(A.xp) - city_cost(A)
 	A.built = int(A.built) + 1
-	A.cities.append({"t": k, "n": 0.0, "cap": false})
-	return {"ok": true, "tone": "good", "t": "Новий кристал", "d": "Виробляє частинки й антиматерію"}
+	A.cities.append({"t": k, "cap": false})
+	return {"ok": true, "tone": "good", "t": "Новий кристал", "d": "Виробляє юнітів і антиматерію"}
 
 
 func city_why(f: int, k: int) -> String:
@@ -434,7 +445,6 @@ func edge_ends(e: int) -> Array:
 	var k := e >> 1
 	var i := k % sw
 	var j := k / sw
-	var S: float = PolProd.SQ
 	if e & 1 == 0:
 		return [Vector2(x0 + (i + 1) * S, z0 + j * S), Vector2(x0 + (i + 1) * S, z0 + (j + 1) * S)]
 	return [Vector2(x0 + i * S, z0 + (j + 1) * S), Vector2(x0 + (i + 1) * S, z0 + (j + 1) * S)]
@@ -442,15 +452,14 @@ func edge_ends(e: int) -> Array:
 
 ## the side of a cell nearest a world point (within a third of a square of it), -1 none
 func edge_at(p: Vector2) -> int:
-	var S: float = PolProd.SQ
-	var u := (p.x - x0) / S
-	var v := (p.y - z0) / S
-	var i := int(floor(u))
-	var j := int(floor(v))
+	var fu := (p.x - x0) / S
+	var fv := (p.y - z0) / S
+	var i := int(floor(fu))
+	var j := int(floor(fv))
 	if i < 0 or j < 0 or i >= sw or j >= sh:
 		return -1
-	var fx := u - i
-	var fy := v - j
+	var fx := fu - i
+	var fy := fv - j
 	var d := [fx, 1.0 - fx, fy, 1.0 - fy]
 	var best := 0
 	for n in 4:
@@ -512,8 +521,8 @@ func act_wall(f: int, e: int) -> Dictionary:
 
 
 # ================================================================ the way
-## the way from a to b over the land: the cells in between found, then pulled straight — the swarm drifts
-## the longest straight runs that stay on land
+## the way from a to b over the land: the cells in between found, then pulled straight — the units run the
+## longest straight runs that stay on land (without a, with b)
 func _path(a: Vector2, b: Vector2) -> PackedVector2Array:
 	var out := PackedVector2Array()
 	var xa := sq_at(a.x, a.y)
@@ -570,157 +579,106 @@ func _clear(a: Vector2, b: Vector2) -> bool:
 	return true
 
 
-# ================================================================ the swarms
-func _troop(q: Dictionary) -> void:
-	q.pp = q.p
-	if q.get("fight", false):
-		return
-	var f: int = q.f
-	var here := sq_at(q.p.x, q.p.y)
-	# where it goes next: only over what is its own (or nearly taken)
-	var ahead := -1
-	if q.wi < q.path.size():
-		var tg: Vector2 = q.path[q.wi]
-		var d: Vector2 = tg - q.p
-		var st: float = spd(f) * TICK
-		var nxt: Vector2 = tg if d.length() <= st else q.p + d.normalized() * st
-		ahead = sq_at(nxt.x, nxt.y)
-		var ok: bool = ahead < 0 or own[ahead] == f or (by[ahead] == f and prog[ahead] > .55)
-		if ok:
-			q.p = nxt
-			if nxt == tg:
-				q.wi += 1
-				if q.wi >= q.path.size():
-					q.idle = true
-	# the land ahead and round it, taken one cell after another
-	var first := -1
-	if ahead >= 0 and own[ahead] != f and not shielded(ahead):
-		first = ahead
-	elif here >= 0 and own[here] != f and not shielded(here):
-		first = here
-	var cells := _near_foreign(f, q.p, first)
-	if cells.is_empty():
-		return
-	var w: float = WORK * sqrt(maxf(1.0, q.n)) * atk(f) * TICK / cells.size()
-	for k in cells:
-		if city_at(k) != null:   # a crystal is taken only when its particles are beaten (_fights)
+# ================================================================ the units on their way
+## where unit i of a group is at distance s along its way: in its lane (the lanes meet at both ends, and
+## where a lane would leave the land the unit keeps to the way itself)
+func gpos(G: Dictionary, s: float, i: int) -> Vector2:
+	var path: PackedVector2Array = G.path
+	var cum: PackedFloat32Array = G.cum
+	var L: float = G.len
+	s = clampf(s, 0.0, L)
+	var j := 0
+	while j < cum.size() - 2 and cum[j + 1] < s:
+		j += 1
+	var a: Vector2 = path[j]
+	var b: Vector2 = path[j + 1]
+	var sl: float = maxf(1e-5, cum[j + 1] - cum[j])
+	var d := (b - a) / sl
+	var p := a + d * (s - cum[j])
+	var off: float = LANE[i % 3] + (float((i * 7919) % 97) / 97.0 - .5) * .03
+	off *= clampf(s / .15, 0, 1) * clampf((L - s) / .2, 0, 1)
+	if absf(off) < 1e-4:
+		return p
+	var q := p + Vector2(-d.y, d.x) * off
+	return q if sq_at(q.x, q.y) >= 0 else p
+
+
+func _group(G: Dictionary) -> void:
+	var f: int = G.f
+	var st: float = spd(f) * TICK
+	var s: PackedFloat32Array = G.s
+	var ps: PackedFloat32Array = G.ps
+	var live: PackedByteArray = G.live
+	var L: float = G.len
+	for i in s.size():
+		if live[i] == 0:
 			continue
-		if by[k] != f:
-			by[k] = f
-			prog[k] = 0.0
-		var ge: float = g[k] * dfn(own[k])
-		prog[k] += w / (1.0 + ge)
-		_wip[k] = true
-		if prog[k] >= 1.0:
-			q.n -= LOSS * ge / atk(f) + .1
-			_capture(k, f)
-			if q.n < .5:
-				troops.erase(q)
-				return
-		_tex(k)
-		ver += 1
-
-
-## the cells not of f within CAP_R of p (none behind a wall), the nearest first, the one ahead before all (at
-## most three)
-func _near_foreign(f: int, p: Vector2, first: int) -> Array:
-	var k0 := sq_at(p.x, p.y)
-	if k0 < 0:
-		return []
-	_gen += 1
-	var q := PackedInt32Array([k0])
-	_mark[k0] = _gen
-	var qi := 0
-	var found := []
-	while qi < q.size() and qi < 40:
-		var y: int = q[qi]
-		qi += 1
-		if own[y] != f and not shielded(y):
-			found.append([cen[y].distance_squared_to(p), y])
-		for k in 4:
-			var z := nb[y * 4 + k]
-			if z >= 0 and _mark[z] != _gen and cen[z].distance_to(p) < CAP_R:
-				_mark[z] = _gen
-				q.append(z)
-	found.sort_custom(func(a, b): return a[0] < b[0])
-	var out := []
-	if first >= 0:
-		out.append(first)
-	for e in found:
-		if out.size() >= 3:
-			break
-		if not out.has(e[1]):
-			out.append(e[1])
-	return out
-
-
-## swarms near swarms (or a crystal) of another state at war: both sides lose, the swarms stand while they fight
-func _fights() -> void:
-	for q in troops:
-		q.fight = false
-	var hit := []
-	for i in troops.size():
-		var a: Dictionary = troops[i]
-		for j in range(i + 1, troops.size()):
-			var b: Dictionary = troops[j]
-			if a.f != b.f and a.p.distance_to(b.p) < FIGHT_R:
-				hit.append([a, b])
-		for e in F:
-			if int(e.cid) == a.f or not e.alive:
+		var s0 := s[i]
+		ps[i] = s0
+		var lim := L
+		if i >= 3 and live[i - 3] == 1:
+			lim = minf(lim, s[i - 3] - GAP)
+		var ns := minf(s0 + st, lim)
+		if ns <= s0:
+			continue
+		if ns <= 0:   # still waiting in the cell it leaves
+			s[i] = ns
+			continue
+		var q := gpos(G, ns, i)
+		var c := sq_at(q.x, q.y)
+		if c >= 0 and own[c] != f:   # a cell of another: struck (behind a wall: the unit waits)
+			if shielded(c):
 				continue
-			for c in e.cities:
-				if cen[int(c.t)].distance_to(a.p) < FIGHT_R:
-					hit.append([a, c, e])
-	for h in hit:
-		var a: Dictionary = h[0]
-		a.fight = true
-		if h.size() == 2:
-			var b: Dictionary = h[1]
-			b.fight = true
-			var da: float = FIGHT_K * float(b.n) * atk(b.f) / dfn(a.f) * TICK
-			var db: float = FIGHT_K * float(a.n) * atk(a.f) / dfn(b.f) * TICK
-			a.n = float(a.n) - da
-			b.n = float(b.n) - db
-		else:   # a swarm at a crystal: the crystal's particles and its shell
-			var c: Dictionary = h[1]
-			var e: Dictionary = h[2]
-			if not e.cities.has(c):
+			if not _hit(c, f):
+				live[i] = 0
+				G.n = int(G.n) - 1
+				F[f].u = float(F[f].u) - 1.0
 				continue
-			var cn: float = float(c.n) + CITY_WALL
-			var da: float = FIGHT_K * cn * CITY_DEF * dfn(int(e.cid)) / dfn(a.f) * TICK
-			var dc: float = FIGHT_K * float(a.n) * atk(a.f) / (CITY_DEF * dfn(int(e.cid))) * TICK
-			a.n = float(a.n) - da
-			c.n = float(c.n) - dc
-			if float(c.n) <= 0 and a.n > 0:   # the crystal falls to the swarm
-				c.n = 0.0
-				a.fight = false
-				_capture(int(c.t), a.f)
-	for q in troops.duplicate():
-		if float(q.n) < .5:
-			troops.erase(q)
+		s[i] = ns
+		if ns >= L:   # there: it stands in the cell
+			live[i] = 0
+			G.n = int(G.n) - 1
+			F[f].u = float(F[f].u) - 1.0
+			if c >= 0 and own[c] == f:
+				_addu(c, 1.0)
+	G.s = s
+	G.ps = ps
+	G.live = live
 
 
-## idle swarms of a state close together become one
-func _merge() -> void:
-	var i := 0
-	while i < troops.size():
-		var a: Dictionary = troops[i]
-		var j := i + 1
-		while j < troops.size():
-			var b: Dictionary = troops[j]
-			if a.f == b.f and a.idle and b.idle and a.p.distance_to(b.p) < MERGE_R:
-				a.n = float(a.n) + float(b.n)
-				troops.remove_at(j)
-			else:
-				j += 1
-		i += 1
+## a unit of f strikes cell k: its units first, then its resistance; true when the strike takes it
+func _hit(k: int, f: int) -> bool:
+	var o := own[k]
+	var h: float = atk(f) / dfn(o)
+	if u[k] > 0:
+		var d := minf(u[k], h)
+		_addu(k, -d)
+		h -= d
+		if h <= 0:
+			return false
+	if by[k] != f:
+		by[k] = f
+		dmg[k] = 0.0
+	dmg[k] += h
+	_wip[k] = true
+	var b := base(k)
+	if dmg[k] >= b:
+		_capture(k, f)
+		return true
+	prog[k] = clampf(dmg[k] / b, 0, 1)
+	_tex(k)
+	ver += 1
+	return false
 
 
 func _capture(k: int, f: int) -> void:
 	var o := own[k]
+	if u[k] > 0:
+		_addu(k, -u[k])
 	own[k] = f
 	g[k] = G_TAKEN
 	by[k] = -1
+	dmg[k] = 0.0
 	prog[k] = 0.0
 	_wip.erase(k)
 	_tex(k)
@@ -736,10 +694,10 @@ func _capture(k: int, f: int) -> void:
 		F[o].cities.erase(c)
 		var was_cap: bool = c.cap
 		if F[f].act and F[f].alive:
-			F[f].cities.append({"t": k, "n": 0.0, "cap": false})
+			F[f].cities.append({"t": k, "cap": false})
 			F[f].xp = float(F[f].xp) + (25.0 if was_cap else 8.0)
 		if f == me:
-			_event("good", ("Великий кристал %s захоплено" % F[o].name) if was_cap else "Кристал захоплено", "Тепер він виробляє частинки для вас")
+			_event("good", ("Великий кристал %s захоплено" % F[o].name) if was_cap else "Кристал захоплено", "Тепер він виробляє юнітів для вас")
 		elif o == me:
 			_event("bad", "Ворог захопив ваш великий кристал" if was_cap else "Ворог захопив ваш кристал", F[f].name)
 		if was_cap:
@@ -767,9 +725,13 @@ func _defeat(o: int, by_: int) -> void:
 	A.alive = false
 	A.cap = -1
 	A.cities = []
-	for q in troops.duplicate():
-		if q.f == o:
-			troops.erase(q)
+	for G in groups.duplicate():
+		if G.f == o:
+			groups.erase(G)
+	for k in ucell.keys():
+		if own[k] == o:
+			_addu(k, -u[k])
+	A.u = 0.0
 	if o == me:
 		over = "lose"
 		_event("bad", "Поразка", "Вашу державу розгромлено")
@@ -785,8 +747,8 @@ func _event(tone: String, title: String, d: String) -> void:
 
 
 # ================================================================ the bots
-## a bot every second or so: a crystal when it can, walls before a swarm of an enemy near its crystals, an
-## upgrade; idle swarms on; a swarm out of a full crystal
+## a bot every second or so: a crystal when it can, walls before units of an enemy near its crystals, an
+## upgrade; units on from a cell where they stand, or out of a full crystal
 func _bot(A: Dictionary) -> void:
 	var c: int = A.cid
 	if float(A.xp) >= city_cost(A) and _rng.randf() < .7:
@@ -796,11 +758,12 @@ func _bot(A: Dictionary) -> void:
 				act_city(c, x)
 				return
 	if float(A.xp) >= 16 and _rng.randf() < .5:
-		for q in troops:
-			if q.f == c or not F[q.f].alive:
+		for G in groups:
+			if G.f == c or not F[G.f].alive:
 				continue
-			if A.cities.any(func(ct): return cen[int(ct.t)].distance_to(q.p) < 1.0):
-				if _wall_near(c, q.p, 8) > 0:
+			var h: Variant = head(G)
+			if h != null and A.cities.any(func(ct): return cen[int(ct.t)].distance_to(h) < 1.0):
+				if _wall_near(c, h, 8) > 0:
 					return
 				break
 	var ks := UP.keys()
@@ -808,20 +771,23 @@ func _bot(A: Dictionary) -> void:
 	if float(A.xp) >= up_cost(A, k) + 20 and int(A.up[k]) < UP_MAX:
 		act_up(c, k)
 		return
-	var mine: Array = troops.filter(func(q): return q.f == c)
-	for q in mine:
-		if q.idle and not q.fight and _near_foreign(c, q.p, -1).is_empty():
-			var tg := _bot_target(c, sq_at(q.p.x, q.p.y))
-			if tg >= 0:
-				act_move(q.id, cen[tg])
-	if mine.size() >= 2 + A.cities.size():
+	if groups.filter(func(G): return G.f == c).size() >= 2 + A.cities.size():
 		return
-	for i in A.cities.size():
-		var ct: Dictionary = A.cities[i]
-		if float(ct.n) >= maxf(15.0, c_max(A, ct) * .5):
-			var tg := _bot_target(c, int(ct.t))
+	var cities := {}
+	for ct in A.cities:
+		cities[int(ct.t)] = ct
+	for x in ucell:   # units standing at the front: on
+		if own[x] == c and not cities.has(x) and u[x] >= 12:
+			var tg := _bot_target(c, x)
 			if tg >= 0:
-				act_city_send(c, i, cen[tg], .6 + _rng.randf() * .3)
+				act_send(c, x, cen[tg], .9)
+				return
+	for ct in A.cities:
+		var x: int = ct.t
+		if u[x] >= maxf(15.0, c_max(A, ct) * .5):
+			var tg := _bot_target(c, x)
+			if tg >= 0:
+				act_send(c, x, cen[tg], .6 + _rng.randf() * .3)
 			return
 
 
@@ -888,7 +854,7 @@ func _bot_target(c: int, from: int) -> int:
 	var neu: Array = cands.filter(func(y): return not F[own[y]].alive)
 	var pick: int = neu[_rng.randi() % neu.size()] if neu.size() and _rng.randf() < .65 else cands[_rng.randi() % cands.size()]
 	var o := own[pick]
-	for s in 5 + _rng.randi() % 7:
+	for s in 4 + _rng.randi() % 6:
 		var y := nb[pick * 4 + _rng.randi() % 4]
 		if y >= 0 and own[y] == o:
 			pick = y
@@ -896,14 +862,32 @@ func _bot_target(c: int, from: int) -> int:
 
 
 # ================================================================ for the interface
-## where a swarm is drawn: between its last two steps
-func troop_pos(q: Dictionary) -> Vector2:
-	return (q.pp as Vector2).lerp(q.p, alpha())
+## the first of a group's units on the way (null: none out yet)
+func head(G: Dictionary) -> Variant:
+	var s: PackedFloat32Array = G.s
+	for i in s.size():
+		if G.live[i] == 1:
+			return gpos(G, maxf(0.0, s[i]), i) if s[i] > 0 else null
+	return null
 
 
 ## the cell at a world point: only where the point is on a land triangle (the coast stays as it is)
 func sq_at(x: float, z: float) -> int:
-	var tr := PolProd.tri_at(sim, x, z)
-	if tr < 0 or tr >= _land.size() or _land[tr] == 0:
+	var fu := (x - x0) / S
+	var fv := (z - z0) / S
+	if fu < 0 or fv < 0:
 		return -1
-	return tr >> 1
+	var i := int(fu)
+	var j := int(fv)
+	if i >= sw or j >= sh:
+		return -1
+	var k := j * sw + i
+	var lm := _lm[k]
+	if lm == 3:
+		return k
+	if lm == 0:
+		return -1
+	var fx := fu - i
+	var fy := fv - j
+	var h := (0 if fx > fy else 1) if _dg[k] == 1 else (0 if fx + fy < 1.0 else 1)
+	return k if (lm >> h) & 1 else -1
