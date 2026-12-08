@@ -2013,10 +2013,11 @@ func _build_insp(keep: bool = false) -> void:
 				tr.gui_input.connect(func(e): if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT: net_dialog.emit("term", {"a": pid}))
 				W._pass_clicks(tr)
 				B.add_child(tr)
-	# the settlements
-	B.add_child(W._sect("Поруч" if sp != null else "Міста й села"))
-	for p in pls:
-		B.add_child(_place_row(p))
+	# the settlements: only on the country's card (a town's card has no «nearby» list)
+	if sp == null:
+		B.add_child(W._sect("Міста й села"))
+		for p in pls:
+			B.add_child(_place_row(p))
 	_clip_labels(B)
 	if keep:
 		_restore(scroll)
@@ -2071,43 +2072,10 @@ func _town_rivals(B: VBoxContainer, pid: int) -> void:
 		B.add_child(Ui.hbox(8, [Ui.icon("warehouse", 15, Color(String(c.col))), nm]))
 
 
-## the town's card: «Вантажі тут» — the offers of the exchange from this town and to it (the ones the company may
-## take first), a click on one or on the button opens the exchange with only them
+## the town's card: one button — the exchange with only the offers from this town and to it
 func _town_offers(B: VBoxContainer, pid: int) -> void:
-	B.add_child(W._sect("Вантажі тут"))
-	var L: Array = NetInd.of(sim).off.filter(func(O): return int(O.from) == pid or int(O.to) == pid)
-	if L.is_empty():
-		B.add_child(W._note("З цього міста й сюди зараз вантажів немає.", Ui.MUTED))
-		var cb := W._btn("Біржа: уся країна", "sm", "box", func(): show_country(int(sim.PL[pid].cid)))
-		cb.size_flags_horizontal = Control.SIZE_FILL
-		B.add_child(cb)
-		return
-	var ok := {}
-	for O in L:
-		ok[O.id] = NetInd.why(sim, O) == ""
-	L.sort_custom(func(a, b): return (ok[a.id] and not ok[b.id]) or (ok[a.id] == ok[b.id] and int(a.from) == pid and int(b.from) != pid))
-	var rows := Ui.vbox(4)
-	for O in L.slice(0, 4):
-		var cg: Dictionary = sim.cargo_i[O.cg]
-		var once: bool = O.get("once", false)
-		var one: float = float(O.tons) if once else float(O.tpm) * float(O.every) / 30.0 / maxf(1.0, float(O.n))
-		var out: bool = int(O.from) == pid
-		var other: String = sim.PL[int(O.to) if out else int(O.from)].name
-		var nm := Ui.vbox(1, [Ui.label(("%s · %s т" if once else "%s · по %s т") % [NetInd.pname(O.p), Ui.loc(one)], 13, Ui.FG if ok[O.id] else Ui.MUTED),
-			Ui.label(("→ %s" if out else "← з %s") % other + (" · разове" if once else (" · тендер" if O.get("tender") else " · контракт")), 12, Ui.MUTED)])
-		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var pay := Ui.num(Ui.usd(float(O.pay)) if once else "%s/т" % Ui.usd(float(O.rate)), 12, Ui.FG if ok[O.id] else Ui.MUTED)
-		var r := Ui.hbox(8, [Ui.icon(cg.ic, 15, Ui.ACCENT if ok[O.id] else Ui.MUTED), nm, pay])
-		var pc := PanelContainer.new()
-		pc.add_theme_stylebox_override("panel", Ui.box(Ui.GLASS_LO, Ui.LINE, 1, Vector4(8, 5, 8, 5)))
-		pc.add_child(r)
-		pc.mouse_filter = Control.MOUSE_FILTER_STOP
-		pc.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		pc.tooltip_text = NetInd.why(sim, O) if not ok[O.id] else "Відкрити на біржі"
-		pc.gui_input.connect(func(e): if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT: open_window.emit("coJobs"))
-		rows.add_child(pc)
-	B.add_child(rows)
-	var jb := W._btn("Біржа: вантажі міста · %d" % L.size(), "pri sm", "box", func(): open_window.emit("coJobs"))
+	var n: int = NetInd.of(sim).off.filter(func(O): return int(O.from) == pid or int(O.to) == pid).size()
+	var jb := W._btn("Біржа вантажів" + (" · %d" % n if n else ""), "pri sm", "box", func(): open_window.emit("coJobs"))
 	jb.size_flags_horizontal = Control.SIZE_FILL
 	B.add_child(jb)
 
