@@ -153,7 +153,7 @@ func _ready() -> void:
 
 
 ## Starts generating a world; world_ready fires when the map is on screen.
-## size: "s" 2×1, "m" 3×2, "l" 4×3 sectors (a sector is 7.5 world units, 600 texture pixels)
+## size: "s" 2×1, "m" 3×2, "l" 4×3, "xl" 6×4 sectors (a sector is 7.5 world units, 600 texture pixels)
 ## fine_roads: the test road net (TRWorldGen.set_fine_roads)
 func generate(seed_value: int, size_key: String = "m", fine_roads: bool = false, edit: Dictionary = {}) -> void:
 	if _task >= 0:
@@ -161,7 +161,7 @@ func generate(seed_value: int, size_key: String = "m", fine_roads: bool = false,
 	_seed = seed_value
 	_edit = edit
 	_keep_cam = false
-	var sec: Vector2i = {"s": Vector2i(2, 1), "m": Vector2i(3, 2), "l": Vector2i(4, 3), "earth": Vector2i(4, 3)}.get(size_key, Vector2i(3, 2))
+	var sec: Vector2i = {"s": Vector2i(2, 1), "m": Vector2i(3, 2), "l": Vector2i(4, 3), "xl": Vector2i(6, 4), "earth": Vector2i(4, 3)}.get(size_key, Vector2i(3, 2))
 	_mw = sec.x * 600
 	_mh = sec.y * 600
 	# G.genN: the number of states grows with the area

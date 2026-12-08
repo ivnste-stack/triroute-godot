@@ -7,7 +7,7 @@ extends Node
 ##   [--plan[=auto]: the planner for the first order] [--place=pid | --country=cid: the card on the right] [--mouse=x,y: hover] [--click=x,y]
 
 const DIFF_N := [[0, "Навчальна"], [1, "Звичайна"], [2, "Жорстка"]]
-const SIZE_N := [["s", "Мала · 2×1"], ["m", "Середня · 3×2"], ["l", "Велика · 4×3"]]
+const SIZE_N := [["s", "Мала"], ["m", "Середня"], ["l", "Велика"], ["xl", "Дуже велика"]]
 const DEC_ICON := {"acc": ["alert", "bad"], "brk": ["gear", "warn"], "theft": ["skull", "bad"], "pir": ["skull", "bad"], "cxl": ["doc", "warn"],
 	"strike": ["fist", "bad"], "thief": ["coins", "bad"], "raise": ["briefcase", "warn"]}
 
@@ -535,14 +535,12 @@ func _new_game_dialog() -> void:
 		l.custom_minimum_size.x = 130
 		return Ui.hbox(12, [l, ctl])
 	var size_row: Control = field.call("Розмір мапи", Ui.seg(SIZE_N, _ng.size, func(v): _ng.size = v))
-	var size_note := Ui.note("Розмір у секторах. Сектор — 3×3 великі клітинки сітки.", Ui.MUTED)
-	var earth_note := Ui.note("Справжня карта світу: 119 найбільших держав з реальними назвами, населенням і рівнем розвитку, мапа 4×3. Карликові країни приєднано до сусідів.", Ui.MUTED)
+	var earth_note := Ui.note("Справжня карта світу: 119 найбільших держав з реальними назвами, населенням і рівнем розвитку, Карликові країни приєднано до сусідів.", Ui.MUTED)
 	var base_row: Control = field.call("Основа", Ui.seg([["gen", "Згенерований світ"], ["blank", "Порожній океан"]], _ng.base, func(v): _ng.base = v))
 	var edit_note := Ui.note("Редактор: малюй сушу й кордони держав пензлем, став міста, прокладай дороги й залізниці. «Почати гру» — і компанія стартує на твоїй мапі.", Ui.MUTED)
 	var map_vis := func() -> void:
 		var e: bool = _ng.map == "earth"
 		size_row.visible = not e
-		size_note.visible = not e
 		earth_note.visible = e
 		base_row.visible = _ng.map == "edit"
 		edit_note.visible = _ng.map == "edit"
@@ -553,7 +551,6 @@ func _new_game_dialog() -> void:
 	c.add_child(edit_note)
 	c.add_child(base_row)
 	c.add_child(size_row)
-	c.add_child(size_note)
 	map_vis.call()
 	c.add_child(field.call("Складність", Ui.seg(DIFF_N, _ng.diff, func(v): _ng.diff = v)))
 	var mode_note := Ui.note("", Ui.MUTED)
