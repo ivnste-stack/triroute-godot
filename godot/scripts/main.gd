@@ -766,7 +766,7 @@ func _process(delta: float) -> void:
 		if _perf_t >= 2.0:
 			RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 			print("PERF fps %.0f · trips %d · gpu %.1f ms · process %.2f ms · draw calls %d · %s" % [_perf_n / _perf_t, session.sim.CO.get("jobs", []).size() if session != null and session.sim != null else 0, RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid()), Performance.get_monitor(Performance.TIME_PROCESS) * 1000,
-				Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Perf.report(_perf_n)] + (" · rivals %d marks %.2f ms" % [NetLayer._rival_n(session.sim), map.net.perf_us / 1000.0] if session != null and session.sim != null and session.sim.alt() else ""))
+				Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Perf.report(_perf_n)])
 			_perf_t = 0
 			_perf_n = 0
 	_live_n += 1

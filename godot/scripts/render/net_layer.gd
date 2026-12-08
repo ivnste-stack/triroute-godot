@@ -32,7 +32,7 @@ func _process(_delta: float) -> void:
 	var CO: Dictionary = session.sim.CO
 	var k := "%s|%s|%d|%d|%d|%d|%d" % [camera.global_transform, size, int(session.sim.co_now() * 8), CO.net.cs.size(), CO.net.runs.size(), CO.hubs.size(),
 		CO.ind.ctr.size() * 1000 + CO.net.get("routes", []).size() if CO.has("ind") else -1]
-	k += "|%d|%d" % [MapVis.ver, _rival_n(session.sim)]
+	k += "|%d" % MapVis.ver
 	if k != _key:
 		_key = k
 		queue_redraw()
@@ -53,8 +53,6 @@ func _draw() -> void:
 	var rect := Rect2(Vector2(-60, -60), size + Vector2(120, 120))
 	if NetInd.on(sim):
 		_draw_ind(sim, rect)
-	if MapVis.vis("rival"):
-		_draw_rivals(sim, rect)
 	# cargo waiting in towns
 	var wait := {}
 	for c in CO.net.cs:
@@ -120,46 +118,3 @@ static func _rival_n(sim: Sim) -> int:
 	for c in sim.CO.get("comp", []):
 		n += c.get("pts", []).size()
 	return n
-
-
-## the other carriers' terminals: a mark in the carrier's colour under the town, a row below the plants', up to
-## three and «+N»; with many in view (the whole world from afar) a dot each
-var perf_us := 0   # the last drawing of the marks, µs (--perf)
-
-
-func _draw_rivals(sim: Sim, rect: Rect2) -> void:
-	var t0 := Time.get_ticks_usec()
-	var at := {}   # town → its carriers
-	for c in sim.rivals():
-		for pid in c.pts:
-			if not at.has(pid):
-				at[pid] = []
-			at[pid].append(c)
-	var vis := []
-	for pid in at:
-		var T: Dictionary = sim.PL[pid]
-		if TownLayer.only_cids.size() and not TownLayer.only_cids.has(T.cid):
-			continue
-		var s: Variant = _P(T.x, T.z)
-		if s != null and rect.has_point(s):
-			vis.append([s, at[pid]])
-	var far := vis.size() > 120
-	var sz := (6.0 if far else 13.0) * dpr
-	var bg := Color(8 / 255.0, 18 / 255.0, 28 / 255.0, .9)
-	for e in vis:
-		var s: Vector2 = e[0]
-		var L: Array = e[1]
-		# a row under the plants' (the town's name and badges are to the right), from the town leftwards
-		var r := Rect2(s + Vector2(-sz - 5 * dpr, (4 if far else 26) * dpr), Vector2(sz, sz))
-		for i in mini(L.size(), 3):
-			var col := Color(String(L[i].col))
-			var q := Rect2(r.position - Vector2(i * (sz + 2 * dpr), 0), r.size)
-			if far:
-				draw_rect(q, col)
-				continue
-			draw_rect(q, bg)
-			draw_rect(q, col, false, 1.2 * dpr)
-			Icons.draw(self, "warehouse", q.position.x + 1.5 * dpr, q.get_center().y, 10 * dpr, col)
-		if L.size() > 3 and not far:
-			draw_string(F_MONO_B, Vector2(r.position.x - 3 * (sz + 2 * dpr) - 22 * dpr, r.get_center().y + 4 * dpr), "+%d" % (L.size() - 3), HORIZONTAL_ALIGNMENT_RIGHT, 20 * dpr, int(10 * dpr), Color("#9fb3c8"))
-	perf_us = Time.get_ticks_usec() - t0

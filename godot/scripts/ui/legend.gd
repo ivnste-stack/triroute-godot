@@ -360,8 +360,6 @@ func _entries() -> Array:
 			out.append([_sq(HUB, Color("#071420"), Vector2(12, 12)), sim.hub_lv(4) if sim != null else "Логістичний хаб"])
 		_:
 			out.append([_sq(HUB), "Хаби"])
-			if sim != null and sim.alt():   # the other carriers' terminals (SimNet.rivals)
-				out.append([_sq(Color("#e8785a")), "Термінали конкурентів"])
 			for v in [["#34c759", "Фургони й вантажівки"], ["#ec965c", "Потяги"], ["#6ebeff", "Кораблі"], ["#d696ff", "Літаки"],
 					["#f0625f", "Інцидент: ДТП, поломка, пальне"], ["#f1c453", "Затримка: кордон, негода, перекриття"]]:
 				out.append([{"t": "dot", "c": Color(v[0])}, v[1]])
