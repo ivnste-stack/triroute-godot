@@ -451,6 +451,38 @@ func _cn(cid: int) -> String:
 
 
 ## plName with the country's flag
+## the code of a hub or a terminal in a frame («С27К1»: country, digits, town, level)
+func code_tag(pid: int) -> PanelContainer:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", Ui.box(Color.TRANSPARENT, Ui.LINE_HI, 1, Vector4(6, 1, 6, 1)))
+	p.add_child(Ui.num(sim.n_code(pid), 11, Ui.FG2))
+	p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	p.mouse_filter = Control.MOUSE_FILTER_PASS
+	p.tooltip_text = _tip("Код терміналу", "Літера країни, номер, літера міста й рівень хабу.")
+	return p
+
+
+## the kinds of transport a town takes, as blue icons with their names on hover; a road icon when only roads
+func hub_modes(p: Dictionary) -> Array:
+	var out := []
+	var L := []
+	if p.get("air"):
+		L.append(["plane", "Аеропорт"])
+	if p.get("port") != null:
+		L.append(["ship", "Порт"])
+	if p.get("rail"):
+		L.append(["train", "Залізниця"])
+	if L.is_empty():
+		L.append(["road", "Тільки автодороги"])
+	for x in L:
+		var i := Ui.icon(x[0], 15, Ui.ACCENT)
+		i.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		i.mouse_filter = Control.MOUSE_FILTER_PASS
+		i.tooltip_text = x[1]
+		out.append(i)
+	return out
+
+
 func _place(pid: int, size: int = 14, bold: bool = true, flag: bool = true) -> HBoxContainer:
 	var p: Dictionary = sim.PL[pid]
 	var sw := Flags.rect(sim.states[p.cid], 18, 12)
@@ -1490,9 +1522,9 @@ func _upg_sect(body: VBoxContainer, ff: String) -> void:
 # ====================================================================== coNet
 func _net(body: VBoxContainer) -> void:
 	var CO := sim.CO
-	var alt := sim.alt()   # the alternative balance: every hub is a terminal («Керування терміналом»)
+	var alt := sim.alt()   # the alternative balance: every hub is a terminal («Керування хабом»)
 	if alt:
-		body.add_child(Ui.hint("Кожен хаб — термінал: [b]склад[/b] (тонни), [b]пропускна здатність[/b] (тонн на добу: що понад неї, стає в чергу) і [b]модулі[/b] для потягів, суден і літаків. «Керування терміналом» — покращення хабу й терміналу, транзит партнерів і [b]маршрути[/b] звідти: клікаєте міста на мапі, обираєте техніку й як часто повторювати.", "bulb"))
+		body.add_child(Ui.hint("Кожен хаб — термінал: [b]склад[/b] (тонни), [b]пропускна здатність[/b] (тонн на добу: що понад неї, стає в чергу) і [b]модулі[/b] для потягів, суден і літаків. «Керування хабом» — покращення хабу й терміналу, транзит партнерів і [b]маршрути[/b] звідти: клікаєте міста на мапі, обираєте техніку й як часто повторювати.", "bulb"))
 	else:
 		body.add_child(Ui.hint("Хаб — база вашої техніки в місті: звідси машини виїздять на рейси й сюди повертаються. Підприємства навколо хаба дають [b]замовлення[/b] на біржу. Рівні: 1, 2, 3, а хаб 3 рівня можна перетворити на [b]Логістичний хаб[/b]. Щоб відкрити хаб, клацніть на країну на мапі або оберіть її в списку нижче — там її міста.", "bulb"))
 	body.add_child(_sect("Ваші хаби"))
@@ -1501,25 +1533,28 @@ func _net(body: VBoxContainer) -> void:
 		var p: Dictionary = sim.PL[h.pid]
 		var pid: int = p.id
 		var lvl: int = h.lvl
-		var infra := []
-		if p.get("air"):
-			infra.append("аеропорт")
-		if p.get("port") != null:
-			infra.append("порт")
-		if p.get("rail"):
-			infra.append("залізниця")
 		var name_c := _place(pid)
 		name_c.mouse_filter = Control.MOUSE_FILTER_STOP
 		name_c.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		name_c.gui_input.connect(func(e): if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT: goto_place.emit(pid))
-		var hi := Ui.icon("star" if pid == CO.hq else "building", 18, Ui.ACCENT)
+		var hi := Ui.icon("warehouse", 18, Ui.WARN)
 		hi.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-		var info := Ui.vbox(2, [name_c, _note("%s · %s · %s · %s" % [sim.hub_lv(lvl), TYPE_N.get(p.type, ""), Ui.people(p.pop), ", ".join(infra) if infra.size() else "тільки автодороги"])])
+		if pid == CO.hq:
+			hi.mouse_filter = Control.MOUSE_FILTER_PASS
+			hi.tooltip_text = "Штаб компанії"
+		# the level in a yellow frame, the town, the kinds of transport it takes as blue icons
+		var tn := _note("%s · %s" % [TYPE_N.get(p.type, ""), Ui.people(p.pop)])
+		tn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		tn.autowrap_mode = TextServer.AUTOWRAP_OFF
+		var sub := Ui.hbox(6, [Ui.pill(sim.hub_lv(lvl), "warn"), tn])
+		for ic in hub_modes(p):
+			sub.add_child(ic)
+		var info := Ui.vbox(3, [Ui.hbox(8, [name_c, code_tag(pid)]), sub])
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var acts := _right([])
 		if alt:
 			acts.add_child(_btn("Вантажі й рейси", "sm", "box", func(): net_dialog.emit("term", {"a": pid})))
-			acts.add_child(_btn("Керування терміналом", "sm", "gear", func(): net_dialog.emit("manage", {"a": pid})))
+			acts.add_child(_btn("Керування хабом", "sm", "gear", func(): net_dialog.emit("manage", {"a": pid})))
 		elif lvl < 4:
 			var up: float = sim.hub_cost(p) * D.HUB_UP[lvl]
 			var tip := _tip(sim.hub_lv(lvl + 1), "Техніки в хабі: %d → %d. Робочих місць: +%d. Завантаження й розвантаження %d%% швидше. Замовлень від підприємств поблизу ×%s. +1 місце на біржі. Оренда %s/міс." % [

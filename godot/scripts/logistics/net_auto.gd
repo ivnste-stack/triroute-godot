@@ -31,6 +31,17 @@ static func give(sim: Variant, vid: int, pid: int) -> void:
 		v.ahub = pid
 
 
+## «Закріпити транспорт»: the vehicle is the hub's from now on; standing free elsewhere, it goes there at once
+static func pin(sim: Variant, vid: int, pid: int) -> void:
+	give(sim, vid, pid)
+	var v: Variant = sim._veh(vid)
+	if v == null or v.st != "idle" or v.get("resv") or int(v.loc) == pid:
+		return
+	var r: Variant = sim.co_route(D.VT[v.t].mode, v.loc, pid)
+	if r != null:
+		sim._ret_trip(v, pid, r)
+
+
 static func vehs(sim: Variant, pid: int) -> Array:
 	return sim.CO.veh.filter(func(v): return hub_of(v) == pid)
 

@@ -132,6 +132,41 @@ func net_term(pid: int) -> Variant:
 
 ## what kind of place a consignment can wait at: "hub" (yours), "part" (a partner terminal: a port, a station or
 ## an airport) or "" (a town: only its own cargo waits there)
+## the code of a terminal: the country's letter, two digits of its own, the town's letter, the hub's level
+## (0 for a partner's terminal), e.g. «С27К1»
+func n_code(pid: int) -> String:
+	var p: Dictionary = PL[pid]
+	var h: Variant = hub_at(pid)
+	var cn: String = states[p.cid].name
+	var tn: String = p.name
+	return "%s%02d%s%d" % [cn.substr(0, 1).to_upper(), 10 + (pid * 37 + int(p.cid) * 11) % 90, tn.substr(0, 1).to_upper(), int(h.lvl) if h != null else 0]
+
+
+## «Відмовитись» from a consignment still not on its way: free within a day of taking it, else as a failure
+## (the fine and the rating, the contract's tons counted as not delivered)
+const NET_DROP_FREE := 1.0
+
+
+func net_drop_free(c: Dictionary) -> bool:
+	return co_now() - float(c.get("t0", co_now())) <= NET_DROP_FREE
+
+
+func act_net_drop(id: int) -> Dictionary:
+	var c: Variant = _cs(id)
+	if c == null or c.st == "move" or int(c.run) >= 0:
+		return {}
+	var k: Dictionary = c.k
+	if net_drop_free(c):
+		c.st = "fail"
+		_drop(CO.net.cs, c)
+		_drop(CO.board, k)
+		co_news("warn", "box", "%s відмовилась від вантажу «%s» %s → %s" % [CO.name, cargo_i[k.cg].n.to_lower(), PL[k.from].name, PL[k.to].name])
+		return _toast("good", "Від вантажу відмовились", "Без штрафу: минуло менше доби")
+	var pen := JS.round_js(float(k.pay) * .3)
+	_fail(c, "відмова перевізника", false)
+	return _toast("warn", "Від вантажу відмовились", "Штраф %s · рейтинг −0.12" % _usd(pen))
+
+
 func n_kind(pid: int) -> String:
 	if hub_at(pid) != null:
 		return "hub"

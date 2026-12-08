@@ -374,6 +374,11 @@ func cs_row(c: Dictionary) -> PanelContainer:
 		var cid: int = c.id
 		# «На мапі»: waves where it is now and where it goes, as on the board
 		var pk := {"id": -1000000 - cid, "from": c.at, "to": k.to, "cs": cid}
+		# «Відмовитись»: free within a day of taking it, after that a fine and the rating
+		var free := sim.net_drop_free(c)
+		var ftip := Windows._tip("Відмовитись", ("Без штрафу ще %s після того, як вантаж узято." % Ui.days(maxf(0, SimNet.NET_DROP_FREE - (sim.co_now() - float(c.t0))))) if free
+			else "Минуло більше доби: штраф %s і рейтинг −0.12%s." % [Ui.usd(JS.round_js(float(k.pay) * .3)), ", а тонни зарахуються контракту як не доставлені" if k.has("ictr") else ""])
+		acts.add_child(Windows._btn("Відмовитись", "sm", "close", func(): w._do(sim.act_net_drop(cid)), true, ftip))
 		acts.add_child(w.show_btn(pk.id, pk))
 		if c.st == "wait":
 			# the same route panel as «Відправити»: from a hub with a free truck (or the nearest one) to the shipper,
@@ -413,9 +418,9 @@ func sections(body: VBoxContainer) -> void:
 				Windows._btn("Створити маршрут", "sm", "road", func(): w.net_dialog.emit("route", {"a": p_}))))
 	body.add_child(Windows._sect("Лінії за розкладом"))
 	if CO.net.lines.is_empty() and not sim.net_lines_ok():
-		body.add_child(Ui.hint("Лінії за розкладом — з ліцензії «%s». Поки що кожен рейс відправляєте вручну: «Керування терміналом» → «Створити маршрут»." % D.LIC[2].n, "lock", Ui.MUTED))
+		body.add_child(Ui.hint("Лінії за розкладом — з ліцензії «%s». Поки що кожен рейс відправляєте вручну: «Керування хабом» → «Створити маршрут»." % D.LIC[2].n, "lock", Ui.MUTED))
 	elif CO.net.lines.is_empty():
-		body.add_child(Ui.hint("Ліній ще немає. «Керування терміналом» → «Створити маршрут», обрати, як часто повторювати, — і рейс ходитиме сам.", "refresh"))
+		body.add_child(Ui.hint("Ліній ще немає. «Керування хабом» → «Створити маршрут», обрати, як часто повторювати, — і рейс ходитиме сам.", "refresh"))
 	for L in CO.net.lines:
 		body.add_child(_line_row(L))
 
@@ -447,23 +452,24 @@ func term_facts(pid: int) -> Control:
 	return v
 
 
-## «Керування терміналом»: the hub's level, the warehouse, modules and upgrades, partner freight, the events,
+## «Керування хабом»: the hub's level, the warehouse, modules and upgrades, partner freight, the events,
 ## this terminal's lines; «Кільцевий рейс» and «Створити маршрут» (the route on the map). Built again after
 ## every purchase; done closes it
-func manage(pid: int, done: Callable) -> Control:
+func manage(pid: int, done: Callable, pick := false) -> Control:
 	var box := Ui.vbox(12)
 	box.custom_minimum_size.x = 700
 	var rd := {}   # a lambda captures a local by value: the rebuild reaches itself through the dictionary
+	var gst := {"pick": pick}   # «Гараж»: the list of vehicles to pin open or not, kept over the rebuilds
 	rd.f = func():
 		for ch in box.get_children():
 			ch.queue_free()
-		_manage_fill(box, pid, done, rd.f)
+		_manage_fill(box, pid, done, rd.f, gst)
 	var redraw: Callable = rd.f
 	redraw.call()
 	return box
 
 
-func _manage_fill(box: VBoxContainer, pid: int, done: Callable, redraw: Callable) -> void:
+func _manage_fill(box: VBoxContainer, pid: int, done: Callable, redraw: Callable, gst: Dictionary) -> void:
 	var CO := sim.CO
 	var h: Variant = sim.hub_at(pid)
 	if h == null:
@@ -478,9 +484,16 @@ func _manage_fill(box: VBoxContainer, pid: int, done: Callable, redraw: Callable
 	var stored := sim.n_stored(pid)
 	var cap := sim.n_cap(pid)
 	var q := sim.n_queue(pid)
+	var fill := stored / cap if cap > 0 else 0.0
+	var sk := Windows._stat("Склад", "%s / %s т" % [Ui.loc(stored), Ui.grp(cap)], "переповнений" if stored > cap else "вантажів: %d" % CO.net.cs.filter(func(c): return c.at == pid and (c.st == "ready" or c.st == "proc")).size(), "", "bad" if stored > cap else "")
+	var skm := Windows._meter(fill, Ui.BAD if fill > 1 else (Ui.WARN if fill > .85 else Ui.ACCENT))
+	skm.size_flags_vertical = Control.SIZE_SHRINK_END
+	sk.get_child(0).add_child(Control.new())
+	sk.get_child(0).get_child(-1).custom_minimum_size.y = 4
+	sk.get_child(0).add_child(skm)
 	box.add_child(Windows._grid(4, [
 		Windows._stat("Рівень хабу", "%d з 4" % h.lvl, "техніки до %d" % D.HUB_VEH[h.lvl]),
-		Windows._stat("Склад", "%s / %s т" % [Ui.loc(stored), Ui.grp(cap)], "переповнений" if stored > cap else "вантажів: %d" % CO.net.cs.filter(func(c): return c.at == pid and (c.st == "ready" or c.st == "proc")).size(), "", "bad" if stored > cap else ""),
+		sk,
 		Windows._stat("Пропускна здатність", "%s т/добу" % Ui.grp(sim.n_thr(pid)), "черга " + (Ui.days(q) if q > .05 else "порожня")),
 		Windows._stat("Техніка тут", str(sim.net_idle_at(pid).size()), "вільної зараз")], 8))
 	for e in T.ev:
@@ -499,32 +512,27 @@ func _manage_fill(box: VBoxContainer, pid: int, done: Callable, redraw: Callable
 			Ui.grp(SimNet.NET_THR[h.lvl]), Ui.grp(SimNet.NET_THR[n2]), D.HUB_VEH[h.lvl], D.HUB_VEH[n2]]), b]))
 	else:
 		box.add_child(Ui.pill(sim.hub_lv(4) + " — найвищий рівень", "good", "star"))
-	# modules and upgrades
+	# modules and upgrades: a tile each, its icon and name, the price or what it has; hover tells what it does
 	box.add_child(Windows._sect("Модулі й покращення"))
 	var mods := HFlowContainer.new()
-	mods.add_theme_constant_override("h_separation", 6)
-	mods.add_theme_constant_override("v_separation", 6)
+	mods.add_theme_constant_override("h_separation", 8)
+	mods.add_theme_constant_override("v_separation", 8)
 	for M in SimNet.NET_MODS:
 		if not sim.mode_ok(M.id, p):
 			continue
 		var mid: String = M.id
-		if T.mods.has(mid):
-			var pl := Ui.pill(M.n, "good", M.ic)
-			pl.tooltip_text = Windows._tip(M.n, M.d)
-			mods.add_child(pl)
-		else:
-			var c := sim.net_mod_cost(pid, mid)
-			mods.add_child(Windows._btn("%s · %s" % [M.n, Ui.usd(c)], "sm", M.ic, func(): act.call(sim.act_net_mod(pid, mid)), CO.cash >= c, Windows._tip(M.n, M.d + " Утримання 1% вартості на місяць.")))
+		var c := sim.net_mod_cost(pid, mid)
+		var got: bool = T.mods.has(mid)
+		mods.add_child(_tile(M.ic, M.n, "Є" if got else Ui.usd(c), got, CO.cash >= c, Windows._tip(M.n, M.d + ("" if got else " Утримання 1% вартості на місяць.")),
+			func(): act.call(sim.act_net_mod(pid, mid))))
 	for U in SimNet.NET_UPS:
 		var uid: String = U.id
 		var lv := sim.n_up(pid, uid)
 		var c := sim.net_up_cost(pid, uid)
-		if c < 0:
-			var pl := Ui.pill(U.n + (" %d" % lv if U.cost.size() > 1 else ""), "good", U.ic)
-			pl.tooltip_text = Windows._tip(U.n, U.d)
-			mods.add_child(pl)
-		else:
-			mods.add_child(Windows._btn("%s%s · %s" % [U.n, (" %d" % (lv + 1)) if U.cost.size() > 1 else "", Ui.usd(c)], "sm", U.ic, func(): act.call(sim.act_net_up(pid, uid)), CO.cash >= c, Windows._tip(U.n, U.d)))
+		var multi: bool = U.cost.size() > 1
+		var nm: String = U.n + ((" %d" % (lv if c < 0 else lv + 1)) if multi and (lv > 0 or c >= 0) else "")
+		var st: String = ("Є" if not multi else "Рівень %d · макс." % lv) if c < 0 else (Ui.usd(c) if lv == 0 else "Рівень %d → %d · %s" % [lv, lv + 1, Ui.usd(c)])
+		mods.add_child(_tile(U.ic, nm, st, c < 0, CO.cash >= c, Windows._tip(U.n, U.d), func(): act.call(sim.act_net_up(pid, uid)), lv > 0 and c >= 0))
 	box.add_child(mods)
 	# partner freight
 	var est: float = 3.0 * h.lvl * (1 + T.mods.size() * 1.2) * sqrt(maxf(.2, p.pop)) * (5 + 9 * T.mods.size()) * sim.price_k(p.cid)
@@ -534,7 +542,7 @@ func _manage_fill(box: VBoxContainer, pid: int, done: Callable, redraw: Callable
 	var pn := Windows._note("Транзит партнерів: ≈ %s/день, −%d%% пропускної здатності" % [Ui.usd(est * (0.0 if T.part == 0 else (.5 if T.part == 1 else 1.0))), 18 * int(T.part)], Ui.FG2, 12)
 	pn.tooltip_text = Windows._tip("Транзит партнерів", "Інші перевізники платять за перевалку своїх вантажів у вашому терміналі. Що вищий рівень хабу й більше модулів, то більше вони везуть — і то більше пропускної здатності забирають у ваших вантажів.")
 	box.add_child(Ui.hbox(10, [Ui.icon("handshake", 16, Ui.FG2), pn, seg]))
-	_auto_fill(box, pid, act)
+	_garage_fill(box, pid, act, gst)
 	# this terminal's lines
 	var mine: Array = CO.net.lines.filter(func(L): return L.a == pid)
 	if mine.size():
@@ -553,33 +561,97 @@ func _manage_fill(box: VBoxContainer, pid: int, done: Callable, redraw: Callable
 			w.net_dialog.emit("route", {"a": pid}), true, Windows._tip("Створити маршрут", "Маршрут на мапі: клікайте міста по черзі — де доставити й де забрати вантаж, — останнім хаб, куди машина повезе решту. Обираєте техніку й як часто повторювати."))]))
 
 
-## «Автодиспетчер»: the vehicles given to the hub work from it by themselves; partners booked by the hub
-func _auto_fill(box: VBoxContainer, pid: int, act: Callable) -> void:
-	box.add_child(Windows._sect("Автодиспетчер"))
-	box.add_child(Windows._note("Закріплена за хабом техніка сама їздить звідси: машини — по містах округи (забрати вантажі, розвезти зі складу), потяги, судна й літаки — магістралями до наступного хабу вантажів. Рушає, коли вантаж заповнює половину машини або вантажу скоро дедлайн.", Ui.MUTED, 12))
+## a tile of a module or an upgrade: its icon, name and the price (or «Є»); a click buys it, hover tells what it
+## does. got: has it (green, no click); part: some levels of it already
+func _tile(ic: String, n: String, sub: String, got: bool, can: bool, tip: String, buy: Callable, part := false) -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(128, 96)
+	b.focus_mode = Control.FOCUS_NONE
+	b.tooltip_text = tip
+	var col: Color = Ui.GOOD if got else (Ui.ACCENT if can else Ui.MUTED)
+	var brd: Color = Color(Ui.GOOD, .45) if got else (Color(Ui.GOOD, .3) if part else Ui.LINE)
+	for k in ["normal", "disabled"]:
+		b.add_theme_stylebox_override(k, Ui.box(Color(Ui.GOOD, .06) if got else Ui.GLASS_LO, brd, 1, Vector4(8, 8, 8, 8)))
+	for k in ["hover", "pressed"]:
+		b.add_theme_stylebox_override(k, Ui.box(Ui.ACCENT_SOFT if not got else Color(Ui.GOOD, .1), Ui.LINE_HI if not got else brd, 1, Vector4(8, 8, 8, 8)))
+	b.disabled = got or not can
+	if not got:
+		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if can else Control.CURSOR_ARROW
+		b.pressed.connect(buy)
+	var v := Ui.vbox(4)
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.set_anchors_preset(Control.PRESET_FULL_RECT)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var i := Ui.icon(ic, 24, col)
+	i.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	v.add_child(i)
+	var nl := Ui.label(n, 12, Ui.FG if can or got else Ui.MUTED)
+	nl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	nl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	nl.custom_minimum_size.x = 112
+	v.add_child(nl)
+	var sl := Ui.num(sub, 11, Ui.GOOD if got else (Ui.FG2 if can else Ui.MUTED))
+	sl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(sl)
+	for ch in [nl, sl]:
+		ch.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(v)
+	return b
+
+
+## «Гараж»: the vehicles kept at the hub, they work from it by themselves; «Закріпити транспорт» lists the
+## company's vehicles in the country — a click sends the chosen one here and it works from here on
+func _garage_fill(box: VBoxContainer, pid: int, act: Callable, st: Dictionary) -> void:
+	var CO := sim.CO
+	var cid: int = sim.PL[pid].cid
+	box.add_child(Windows._sect("Гараж"))
 	var mine: Array = NetAuto.vehs(sim, pid)
-	var here: Array = sim.CO.veh.filter(func(v): return int(v.loc) == pid and NetAuto.hub_of(v) != pid and D.VT[v.t].mode != "local")
 	var rows := Ui.vbox(4)
-	for v in mine + here:
-		var vid: int = v.id
-		var on: bool = NetAuto.hub_of(v) == pid
-		var T: Dictionary = D.VT[v.t]
-		var where: String = ("у хабі" if int(v.loc) == pid else "у місті %s" % _pl(v.loc)) if v.st == "idle" else "у рейсі"
-		var other: int = NetAuto.hub_of(v)
-		var sub := "%s · %s т · %s%s" % [MODE_N.get(T.mode, T.mode), Ui.grp(T.cap), where, (" · закріплена за %s" % _pl(other)) if other >= 0 and other != pid else ""]
-		var nm := Ui.vbox(1, [Windows._b(T.n, 13), Windows._note(sub, Ui.MUTED, 12)])
-		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		rows.add_child(Ui.hbox(10, [Ui.icon(T.ic, 16, Ui.ACCENT if on else Ui.FG2), nm, Windows._toggle(on, func():
-			NetAuto.give(sim, vid, -1 if on else pid)
-			act.call({}), "Закріпити за хабом / зняти")]))
-	if mine.is_empty() and here.is_empty():
-		rows.add_child(Windows._note("Тут немає техніки. Купіть її в «Автопарку» з цим хабом як базою.", Ui.MUTED, 12))
+	for v in mine:
+		rows.add_child(_veh_row(v, pid, Windows._btn("", "sm", "close", func():
+			NetAuto.give(sim, int(v.id), -1)
+			act.call({}), true, "Відкріпити від хабу")))
+	if mine.is_empty():
+		rows.add_child(Windows._note("У гаражі порожньо. Закріпіть техніку — вона сама їздитиме звідси вашими рейсами.", Ui.MUTED, 12))
 	box.add_child(rows)
+	var pick: bool = st.get("pick", false)
+	var pb := Windows._btn("Закріпити транспорт", "pri sm" if not pick else "sm", "truck" if not pick else "close", func():
+		st.pick = not pick
+		act.call({}), true, Windows._tip("Закріпити транспорт", "Ваша техніка в цій країні: оберіть, і вона приїде сюди й почне працювати з цього хабу."))
+	box.add_child(Ui.hbox(0, [pb]))
+	if pick:
+		var L: Array = CO.veh.filter(func(v): return NetAuto.hub_of(v) != pid and D.VT[v.t].mode != "local" and sim.PL[int(v.loc)].cid == cid)
+		var lst := Ui.vbox(4)
+		for v in L:
+			var vid: int = v.id
+			var row := _veh_row(v, pid, Windows._btn("Сюди", "sm", "pin", func():
+				NetAuto.pin(sim, vid, pid)
+				st.pick = false
+				act.call({}), true, "Приїде в хаб і працюватиме звідси"))
+			lst.add_child(row)
+		if L.is_empty():
+			lst.add_child(Windows._note("У цій країні немає іншої вашої техніки. Купіть її в «Автопарку».", Ui.MUTED, 12))
+		var pp := PanelContainer.new()
+		pp.add_theme_stylebox_override("panel", Ui.box(Ui.GLASS_LO, Ui.LINE, 1, Vector4(10, 8, 10, 8)))
+		pp.add_child(lst)
+		box.add_child(pp)
 	var pon := NetAuto.parts_on(sim, pid)
 	var pn := Windows._note("Партнери-перевізники: хаб сам бронює їх для вантажів, яким далі немає вашої техніки", Ui.FG2, 12)
+	pn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_child(Ui.hbox(10, [Ui.icon("handshake", 16, Ui.FG2), pn, Windows._toggle(pon, func():
 		NetAuto.set_parts(sim, pid, not pon)
 		act.call({}), "Партнери автоматично")]))
+
+
+## a vehicle in «Гараж»: its icon, name, kind and load, where it is; a button on the right
+func _veh_row(v: Dictionary, pid: int, right: Control) -> HBoxContainer:
+	var T: Dictionary = D.VT[v.t]
+	var where: String = ("у хабі" if int(v.loc) == pid else "у місті %s" % _pl(v.loc)) if v.st == "idle" else "у рейсі"
+	var other: int = NetAuto.hub_of(v)
+	var sub := "%s · %s т · %s%s" % [MODE_N.get(T.mode, T.mode), Ui.grp(T.cap), where, (" · у гаражі %s" % _pl(other)) if other >= 0 and other != pid else ""]
+	var nm := Ui.vbox(1, [Windows._b(T.n, 13), Windows._note(sub, Ui.MUTED, 12)])
+	nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return Ui.hbox(10, [Ui.icon(T.ic, 16, Ui.ACCENT), nm, right])
 
 
 func _line_row(L: Dictionary, after: Callable = Callable()) -> PanelContainer:

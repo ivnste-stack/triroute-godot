@@ -1219,6 +1219,9 @@ func _on_world(w: Dictionary) -> void:
 				for f in 8:
 					sm.co_frame(f / 8.0)
 				sm.co_day()
+			if _args.has("ionce"):   # --ionce: the one-offs on the exchange taken, waiting at their senders
+				for O in NetInd.of(sm).off.filter(func(O): return O.get("once") and NetInd.why(sm, O) == "").slice(0, 2):
+					NetInd.take(sm, int(O.id))
 			map.company_colors()
 		elif _args.has("days"):
 			session.run_days(int(_args.days))
@@ -1481,8 +1484,8 @@ func _on_world(w: Dictionary) -> void:
 					if wt.size():   # as «Забрати» does: the route panel from the headquarters
 						var c0: Dictionary = wt[0]
 						_net_dialog("route", {"a": sm.CO.hq, "focus": c0.id})
-				"manage":
-					_net_dialog("manage", {"a": sm.CO.hq})
+				"manage":   # --gpick: «Гараж» with the list of vehicles to pin open
+					_net_dialog("manage", {"a": sm.CO.hq, "pick": _args.has("gpick")})
 				"term", "assign", "edit":   # the terminal's window: --netdlg=assign a run on, edit a run being laid
 					var hq0: int = sm.CO.hq
 					if NetInd.on(sm):   # a shipment of every contract now: cargo to show
@@ -2706,12 +2709,12 @@ func _net_dialog(kind: String, args: Dictionary) -> void:
 		if args.has("ed"):   # «Прокласти рейс» of a contract: the editor open with its towns
 			tw.s.ed = args.ed.duplicate(true)
 		var th: Variant = sim.hub_at(args.a)
-		modals.push({"icon": "building", "eyebrow": (("Термінал · хаб %d рівня" % int(th.lvl)) if int(th.lvl) < 4 else "Термінал · логістичний хаб") if th != null else "Термінал партнера", "title": sim.PL[args.a].name, "close": true, "width": 840,
+		modals.push({"icon": "building", "eyebrow": ((("Термінал · хаб %d рівня" % int(th.lvl)) if int(th.lvl) < 4 else "Термінал · логістичний хаб") if th != null else "Термінал партнера") + " · " + sim.n_code(args.a), "title": sim.PL[args.a].name, "close": true, "width": 840,
 			"content": tw.terminal(args.a, func(): modals.clear())})
 		return
 	if kind == "manage":
-		modals.push({"icon": "gear", "eyebrow": "Термінали · " + sim.PL[args.a].name, "title": "Керування терміналом", "close": true, "width": 780,
-			"content": NetWin.new(wins).manage(args.a, func(): modals.clear())})
+		modals.push({"icon": "gear", "eyebrow": "Хаби · %s · %s" % [sim.PL[args.a].name, sim.n_code(args.a)], "title": "Керування хабом", "close": true, "width": 780,
+			"content": NetWin.new(wins).manage(args.a, func(): modals.clear(), args.get("pick", false))})
 		return
 	var t: String = {"round": "Кільцевий рейс", "trunk": "Магістральний рейс", "pick": "Забрати вантаж"}.get(kind, "Рейс")
 	var sub := ""

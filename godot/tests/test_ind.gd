@@ -7,6 +7,7 @@ extends RefCounted
 ## exactly like the one that kept running.
 
 const TN = preload("res://tests/test_net.gd")
+const D = preload("res://scripts/logistics/game_data.gd")
 
 
 static func _game(seed_value: int) -> Sim:
@@ -455,6 +456,61 @@ func test_exchange_mostly_open() -> String:
 
 
 ## a tender the licence «Вантажні перевезення» opens (none of `not_ids`), waiting up to 40 days with that licence
+## «Відмовитись»: free within a day of taking a cargo, after that the fine; every hub has its code (the country's
+## letter, two digits, the town's letter, the level); «Гараж» → «Закріпити транспорт» → «Сюди» gives the vehicle
+## to the hub
+func test_drop_codes_and_the_garage() -> String:
+	if not ClassDB.class_exists("TRWorldGen"):
+		return "no native module"
+	var sim := _game(777)
+	var CO: Dictionary = sim.CO
+	var k := {"id": CO.uid, "from": int(CO.hq), "to": int(CO.hq), "cg": sim.cargo_i.keys()[0], "tons": 5.0, "pay": 4000.0, "dlDays": 9.0, "mode": "road", "risk": .3, "minR": 0, "len": 100.0, "net": 1, "once": 1}
+	CO.uid += 1
+	var c: Dictionary = sim._take(k)
+	var cash0: float = CO.cash
+	var r0: float = CO.rating
+	sim.act_net_drop(int(c.id))
+	if CO.net.cs.has(c) or CO.cash != cash0 or CO.rating != r0:
+		return "dropped on the first day: still there or fined (%.0f → %.0f)" % [cash0, CO.cash]
+	var k2: Dictionary = k.duplicate()
+	k2.id = CO.uid
+	CO.uid += 1
+	var c2: Dictionary = sim._take(k2)
+	c2.t0 = sim.co_now() - 2.0
+	sim.act_net_drop(int(c2.id))
+	if CO.net.cs.has(c2) or absf(cash0 - CO.cash - 1200.0) > 1 or CO.rating >= r0:
+		return "dropped after two days: no fine (%.0f → %.0f, rating %.2f → %.2f)" % [cash0, CO.cash, r0, CO.rating]
+	var code: String = sim.n_code(int(CO.hq))
+	var rx := RegEx.create_from_string("^.\\d\\d.\\d$")
+	if rx.search(code) == null or not code.ends_with(str(int(sim.hub_at(int(CO.hq)).lvl))) or code[0] != String(sim.states[sim.PL[int(CO.hq)].cid].name)[0].to_upper():
+		return "a bad hub code «%s»" % code
+	var road: Array = CO.veh.filter(func(v): return D.VT[v.t].mode == "road")
+	if road.is_empty():
+		return "no truck"
+	var v: Dictionary = road[0]
+	NetAuto.give(sim, int(v.id), -1)
+	var w := Windows.new(sim)
+	var box := NetWin.new(w).manage(int(CO.hq), func(): pass)
+	var bs := []
+	_buttons(box, bs)
+	var pb: Array = bs.filter(func(b): return b.text == "Закріпити транспорт")
+	if pb.is_empty():
+		box.free()
+		return "no «Закріпити транспорт» in «Керування хабом»"
+	pb[0].pressed.emit()
+	bs = []
+	_buttons(box, bs)
+	var here: Array = bs.filter(func(b): return b.text == "Сюди" and not b.is_queued_for_deletion())
+	if here.is_empty():
+		box.free()
+		return "«Закріпити транспорт» lists no vehicle"
+	here[0].pressed.emit()
+	box.free()
+	if NetAuto.vehs(sim, int(CO.hq)).is_empty():
+		return "«Сюди» gave no vehicle to the hub"
+	return ""
+
+
 static func _tender(sim: Sim, not_ids: Array) -> Dictionary:
 	var t0: int = int(sim.CO.tier)
 	for d in 40:
