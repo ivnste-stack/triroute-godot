@@ -60,6 +60,74 @@ func net_init() -> void:
 		i += 1
 
 
+## the other carriers' terminals (CO.comp: «Атлас Карго», «Нордлайн»…): each its colour and towns, the bigger
+## ones in more of them, round the bigger towns and the ports, rail and air; they grow month by month. Made on
+## first use, so a game saved before has them too
+const RIVAL_COL := ["#e8785a", "#b08cf0", "#5fd0a8", "#f0b35a", "#6aa8f5", "#e06aa8", "#a8c85a", "#d0d0d0"]
+
+
+func rivals() -> Array:
+	if CO.get("comp", []).is_empty() or CO.comp[0].has("pts"):
+		return CO.get("comp", [])
+	var R := Mulberry.new((seed_value ^ 0x51c3) & 0xFFFFFFFF)
+	var order: Array = range(CO.comp.size())
+	order.sort_custom(func(a, b): return float(CO.comp[a].rev) > float(CO.comp[b].rev))
+	for r in order.size():
+		var c: Dictionary = CO.comp[order[r]]
+		c.col = RIVAL_COL[order[r] % RIVAL_COL.size()]
+		c.pts = []
+		if r < 3 and CO.hq != null:   # the three biggest are at the player's home too: someone to see from the start
+			_rival_grow(c, R, int(PL[CO.hq].cid))
+		for i in maxi(3, 9 - r):   # the biggest carrier in about nine towns, the smallest in three
+			_rival_grow(c, R)
+	return CO.comp
+
+
+## one more terminal of a carrier: a town weighted by its size and transport, near its others when it has any
+func _rival_grow(c: Dictionary, R: Mulberry, only_cid := -1) -> void:
+	var has := {}
+	for p in c.pts:
+		has[int(p)] = true
+	var tw := 0.0
+	var ws := []
+	var cand := []
+	for P in PL:
+		if has.has(int(P.id)) or P.get("type", "") == "vil" or (only_cid >= 0 and int(P.cid) != only_cid):
+			continue
+		var w: float = sqrt(maxf(.05, float(P.pop))) * (1.0 + (.6 if P.port != null else 0.0) + (.4 if P.rail else 0.0) + (.4 if P.air else 0.0))
+		if c.pts.size():   # the network spreads from where it is
+			var d := 1e9
+			for q in c.pts:
+				var Q: Dictionary = PL[int(q)]
+				d = minf(d, JS.hypot(float(P.x) - float(Q.x), float(P.z) - float(Q.z)))
+			w *= .15 + 2.0 * exp(-d * d / 60.0)
+		cand.append(int(P.id))
+		ws.append(w)
+		tw += w
+	if cand.is_empty():
+		return
+	var x: float = R.next() * tw
+	for j in cand.size():
+		x -= ws[j]
+		if x <= 0:
+			c.pts.append(cand[j])
+			return
+	c.pts.append(cand.back())
+
+
+## the month: a carrier that grows opens another terminal now and then
+func rivals_month() -> void:
+	var R := Mulberry.new((seed_value * 31 + int(day)) & 0xFFFFFFFF)
+	for c in rivals():
+		if R.next() < .25 + float(c.g) * 20.0:
+			_rival_grow(c, R)
+
+
+## the carriers with a terminal in a town
+func rivals_at(pid: int) -> Array:
+	return rivals().filter(func(c): return c.pts.has(pid))
+
+
 ## what the licence opens in the network: own rounds and the warehouse from the start; partner carriers and
 ## lines on a schedule with «Вантажні перевезення» (2); other kinds of transport and routes of several of them
 ## with «Міжнародні перевезення» (3) — partners first, own trains from the railway licence

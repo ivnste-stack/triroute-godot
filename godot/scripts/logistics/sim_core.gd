@@ -3114,6 +3114,8 @@ func co_month() -> void:
 	# competitors
 	for c in CO.comp:
 		c.rev *= 1 + c.g + rnd(-.02, .02)
+	if CO.get("alt"):   # the network (SimNet): the other carriers' terminals on the map grow
+		call("rivals_month")
 	# world: border conflicts
 	for x in CO.conf:
 		if x.until <= day:

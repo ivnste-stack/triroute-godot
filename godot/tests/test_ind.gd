@@ -511,6 +511,50 @@ func test_drop_codes_and_the_garage() -> String:
 	return ""
 
 
+## the other carriers: terminals in towns, some at the player's home, more of them month by month; the board
+## with a town picked on the map shows only the offers from it and to it
+func test_rivals_and_the_town_board() -> String:
+	if not ClassDB.class_exists("TRWorldGen"):
+		return "no native module"
+	var sim := _game(777)
+	var R: Array = sim.rivals()
+	if R.size() < 3 or R.any(func(c): return c.get("pts", []).size() < 3 or String(c.get("col", "")) == ""):
+		return "the carriers have no terminals"
+	var home: int = int(sim.PL[sim.CO.hq].cid)
+	if not R.any(func(c): return c.pts.any(func(p): return int(sim.PL[int(p)].cid) == home)):
+		return "no carrier at the player's home"
+	var n0: int = NetLayer._rival_n(sim)
+	for m in 6:
+		sim.rivals_month()
+	if NetLayer._rival_n(sim) <= n0:
+		return "the carriers do not grow"
+	var I := NetInd.of(sim)
+	var twn: int = int(I.off[0].from)
+	var w := Windows.new(sim)
+	NetWin.town = twn
+	NetWin.cty = int(sim.PL[twn].cid)
+	var body := VBoxContainer.new()
+	IndWin.new(w).board(body)
+	NetWin.town = -1
+	NetWin.cty = -1
+	var head := false
+	for ch in _all(body):
+		if ch is Label and String(ch.text).begins_with(("Вантажі міста " + sim.PL[twn].name).to_upper()):
+			head = true
+	body.free()
+	if not head:
+		return "the board with a town picked has no «Вантажі міста»"
+	return ""
+
+
+static func _all(n: Node) -> Array:
+	var out := []
+	for c in n.get_children():
+		out.append(c)
+		out.append_array(_all(c))
+	return out
+
+
 static func _tender(sim: Sim, not_ids: Array) -> Dictionary:
 	var t0: int = int(sim.CO.tier)
 	for d in 80:   # a tender comes about once in ten days, some of them abroad

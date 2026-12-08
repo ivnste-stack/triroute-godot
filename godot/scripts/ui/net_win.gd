@@ -12,6 +12,7 @@ const MODE_N := {"road": "Авто", "rail": "Залізниця", "sea": "Мо�
 var w: Windows
 var sim: Sim
 static var cty := -1           # «Альтернативний баланс»: the country picked on the map — only its orders on the board
+static var town := -1          # the town picked on the map: only the offers from it and to it on the board
 static var mu: Node = null     # the map's interface (the country card)
 
 

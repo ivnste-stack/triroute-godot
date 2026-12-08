@@ -62,8 +62,17 @@ func board(body: VBoxContainer) -> void:
 		Windows._stat("Виручка контрактів", Ui.usd(rv[0]), "цього місяця · минулого %s" % Ui.usd(rv[1]))]))
 	body.add_child(Ui.hint("[b]Контракти промисловості.[/b] Концерни мають заводи в різних країнах і на різних материках: руда йде на комбінат, сталь — на завод комплектуючих, двигуни — на автозавод, продукти — в розподільчі центри. Контракт — це потік: стільки тонн щомісяця на місяці й роки. Поставки з'являються у відправника за графіком, щойно ви прокладете під контракт рейс: зупинки по черзі й що робити на кожній. Техніка, закріплена за хабом («Керування хабом» → «Гараж»), їздить вашими рейсами сама. Разові вантажі — одна партія: взяли й відправили своїм рейсом. Тендери (з ліцензії «Вантажні перевезення»): подайте ставку, і контракт дістанеться тому, хто запросить найменше.", "factory"))
 	var cty: int = NetWin.cty
+	var twn: int = NetWin.town
 	var L: Array = I.off.duplicate()
-	if cty >= 0 and cty < sim.states.size():
+	if twn >= 0 and twn < sim.PL.size():   # a town picked on the map: what goes from it and to it
+		var tc: int = int(sim.PL[twn].cid)
+		var ab := Windows._btn("Уся країна", "sm", "flag", func(): if NetWin.mu != null: NetWin.mu.show_country(tc))
+		var all := Windows._btn("Весь світ", "sm", "globe", func(): if NetWin.mu != null: NetWin.mu.close_insp())
+		var hd := Ui.hbox(8, [Windows._sect("Вантажі міста " + sim.PL[twn].name), ab, all])
+		hd.get_child(0).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		body.add_child(hd)
+		L = L.filter(func(O): return int(O.from) == twn or int(O.to) == twn)
+	elif cty >= 0 and cty < sim.states.size():
 		var all := Windows._btn("Весь світ", "sm", "globe", func(): if NetWin.mu != null: NetWin.mu.close_insp())
 		var hd := Ui.hbox(8, [Windows._sect("Контракти з країни " + sim.states[cty].name), all])
 		hd.get_child(0).size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -89,7 +98,10 @@ func board(body: VBoxContainer) -> void:
 	if flt != "all":
 		L = L.filter(func(O): return kk[O.id].get(flt, false))
 	if L.is_empty():
-		body.add_child(Windows._note("Пропозицій поки немає — вони з'являються щодня." if cty < 0 and flt == "all" else "Таких пропозицій зараз немає. Оберіть іншу групу%s." % (" або «Весь світ»" if cty >= 0 else "")))
+		if twn >= 0 and flt == "all":
+			body.add_child(Windows._note("З цього міста й сюди зараз вантажів немає. Подивіться всю країну або весь світ."))
+		else:
+			body.add_child(Windows._note("Пропозицій поки немає — вони з'являються щодня." if cty < 0 and flt == "all" else "Таких пропозицій зараз немає. Оберіть іншу групу%s." % (" або «Весь світ»" if cty >= 0 else "")))
 		return
 	# first what the company may take now, near its hubs first
 	var dd := {}

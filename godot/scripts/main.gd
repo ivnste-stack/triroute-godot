@@ -766,7 +766,7 @@ func _process(delta: float) -> void:
 		if _perf_t >= 2.0:
 			RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 			print("PERF fps %.0f · trips %d · gpu %.1f ms · process %.2f ms · draw calls %d · %s" % [_perf_n / _perf_t, session.sim.CO.get("jobs", []).size() if session != null and session.sim != null else 0, RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid()), Performance.get_monitor(Performance.TIME_PROCESS) * 1000,
-				Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Perf.report(_perf_n)])
+				Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Perf.report(_perf_n)] + (" · rivals %d marks %.2f ms" % [NetLayer._rival_n(session.sim), map.net.perf_us / 1000.0] if session != null and session.sim != null and session.sim.alt() else ""))
 			_perf_t = 0
 			_perf_n = 0
 	_live_n += 1
@@ -820,8 +820,10 @@ func _process_t(delta: float) -> void:
 			_nat_tick(sim)
 		if sim.alt():   # «Альтернативний баланс»: the board follows the country picked on the map
 			var cty: int = map_ui.sel_c if map_ui.insp_open() else -1
-			if cty != NetWin.cty:
+			var twn: int = map_ui.sel_p if map_ui.insp_open() else -1
+			if cty != NetWin.cty or twn != NetWin.town:
 				NetWin.cty = cty
+				NetWin.town = twn
 				if cty >= 0:
 					sim.net_fill_cty(cty)
 					map_ui.refresh()
@@ -1233,6 +1235,14 @@ func _on_world(w: Dictionary) -> void:
 				j.t0 = float(j.t0) - rng.randf() * float(j.get("tot", j.tl)) * .9
 				j.hold = 0
 				sm.CO.jobs.append(j)
+				i += 1
+		if _args.has("rivals") and session.sim.alt():   # benchmark: the other carriers grown to N terminals in all
+			var sm := session.sim
+			var R := Mulberry.new(99)
+			var cs: Array = sm.rivals()
+			var i := 0
+			while NetLayer._rival_n(sm) < int(_args.rivals) and i < 100000:
+				sm._rival_grow(cs[i % cs.size()], R)
 				i += 1
 		if _args.has("cty") and session.sim.CO.hq != null:   # test: a country's card (--cty=hq: the headquarters')
 			map_ui.show_country(int(session.sim.PL[session.sim.CO.hq].cid) if String(_args.cty) == "hq" else int(_args.cty))
