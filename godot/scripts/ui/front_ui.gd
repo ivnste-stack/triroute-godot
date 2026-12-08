@@ -1,8 +1,9 @@
 class_name FrontUi
 extends Control
 ## «Фронт» (test): its own interface. The top bar (the units, the antimatter, the land, the crystals, the
-## time, the speed), the panel on the left (the picked cell: its units and the share of them sent; a new
-## crystal, the walls, the upgrades, the states at war), a card over the cell under the pointer. A click on an
+## time, the speed), the states at war under it; the dock at the bottom centre (the upgrades on the left, the
+## antimatter gem, a new crystal and the walls on the right) and a strip over it (the picked cell: its units
+## and the share of them sent, or what a click does now); a card over the cell under the pointer. A click on an
 ## own cell with units (a crystal's) picks it, the next click on the land sends them there; or the crystal
 ## placed; raising walls, the left button held drags a wall along the sides of the cells.
 
@@ -26,8 +27,13 @@ var _kpi := {}
 var _speed_btns: Array = []
 var _sw: ColorRect
 var _name: Label
-var _panel: PanelContainer
-var _body: VBoxContainer
+var _states: PanelContainer     # top left: the states at war
+var _st_body: VBoxContainer
+var _dock: PanelContainer       # bottom centre: the upgrades, the antimatter gem, a crystal and walls
+var _dock_body: HBoxContainer
+var _hint: PanelContainer       # over the dock: the picked cell, what a click does now
+var _hint_body: HBoxContainer
+var _gem: Gem
 var _card: PanelContainer
 var _card_t := -1
 var _key := ""
@@ -42,12 +48,20 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visible = false
 	_build_top()
-	_panel = Ui.glass()
-	_panel.position = Vector2(14, 84)
-	_panel.custom_minimum_size.x = 320
-	_body = Ui.vbox(10)
-	_panel.add_child(Ui.margin(_body, 16, 14))
-	add_child(_panel)
+	_states = Ui.glass()
+	_states.position = Vector2(14, 84)
+	_states.custom_minimum_size.x = 260
+	_st_body = Ui.vbox(7)
+	_states.add_child(Ui.margin(_st_body, 14, 12))
+	add_child(_states)
+	_hint = Ui.glass()
+	_hint_body = Ui.hbox(12)
+	_hint.add_child(Ui.margin(_hint_body, 14, 8))
+	add_child(_hint)
+	_dock = Ui.glass()
+	_dock_body = Ui.hbox(10)
+	_dock.add_child(Ui.margin(_dock_body, 12, 10))
+	add_child(_dock)
 	_card = PanelContainer.new()
 	_card.add_theme_stylebox_override("panel", Ui.box(Color(.035, .06, .09, .95), Ui.LINE_HI, 1, Vector4(12, 9, 12, 9)))
 	_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -172,12 +186,14 @@ func _process(delta: float) -> void:
 	if _t >= .2:
 		_t = 0.0
 		_refresh_top()
+		_gem_paint()
 		var k := _state_key()
 		if k != _key:
 			if k.get_slice("|", 0) != _key.get_slice("|", 0):
 				colors()   # a state fell
 			_key = k
 			_rebuild()
+	_place()
 	if sel >= 0 and (fr.own[sel] != fr.me or (fr.u[sel] < 1 and fr.city_at(sel) == null)):   # lost, or empty
 		_select(-1)
 	_hover()
@@ -197,47 +213,55 @@ func _state_key() -> String:
 
 
 func _rebuild() -> void:
-	for c in _body.get_children():
-		_body.remove_child(c)
-		c.queue_free()
 	var A: Dictionary = fr.F[fr.me]
-	var B := _body
-	_sel_panel(A)
-	B.add_child(W._sect("Кристали й стіни"))
-	var cc := fr.city_cost(A)
-	var cb := Ui.btn(("Скасувати" if placing else "Новий кристал · %d антиматерії" % cc), "" if placing else "pri", "" if placing else "building", func():
-		var on := not placing
-		_select(-1)
-		placing = on
-		walling = false
-		if not placing:
-			map.front.ghost = -1
-		_key = "")
-	cb.disabled = not placing and float(A.xp) < cc
-	cb.size_flags_horizontal = Control.SIZE_FILL
-	B.add_child(cb)
-	B.add_child(Ui.note("Клікніть на своїй землі: малий кристал виробляє юнітів і антиматерію, менше за великий." if placing else "Великий кристал дає %.0f юнітів і %.0f антиматерії на секунду, малий — %.0f і %.2f." % [Front.CAP_UPS, Front.CAP_XP, Front.CITY_UPS, Front.CITY_XP], Ui.MUTED))
-	var wb := Ui.btn(("Досить стін" if walling else "Зводити стіни · %d за грань" % int(Front.WALL_COST)), "" if walling else "pri", "" if walling else "shield", func():
-		var on := not walling
-		_select(-1)
-		walling = on
-		placing = false
-		map.front.ghost = -1
-		_key = "")
-	wb.disabled = not walling and float(A.xp) < Front.WALL_COST
-	wb.size_flags_horizontal = Control.SIZE_FILL
-	B.add_child(wb)
-	if walling:
-		B.add_child(Ui.note("Затисніть ліву кнопку й ведіть уздовж граней клітинок біля своєї землі. Стіна %d с не дає захопити клітинки за нею. Мапу рухайте правою кнопкою." % int(Front.WALL_T), Ui.MUTED))
-	B.add_child(W._sect("Покращення"))
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 8)
-	grid.add_theme_constant_override("v_separation", 8)
+	_build_states()
+	_build_hint(A)
+	for c in _dock_body.get_children():
+		_dock_body.remove_child(c)
+		c.queue_free()
+	var D := _dock_body
 	for k in Front.UP:
-		grid.add_child(_up_tile(A, k))
-	B.add_child(grid)
-	B.add_child(W._sect("Держави у війні"))
+		D.add_child(_up_tile(A, k))
+	D.add_child(_vsep())
+	_gem = Gem.new()
+	D.add_child(_gem)
+	_gem_paint()
+	D.add_child(_vsep())
+	var cc := fr.city_cost(A)
+	D.add_child(_tile("building", "Кристал", "Скасувати" if placing else "%d антиматерії" % cc, placing, placing or float(A.xp) >= cc,
+		"Новий малий кристал на своїй землі: виробляє юнітів і антиматерію, менше за великий.", func():
+			var on := not placing
+			_select(-1)
+			placing = on
+			walling = false
+			if not placing:
+				map.front.ghost = -1
+			_key = ""))
+	D.add_child(_tile("shield", "Стіна", "Досить" if walling else "%d за грань" % int(Front.WALL_COST), walling, walling or float(A.xp) >= Front.WALL_COST,
+		"Світловий бар'єр на гранях клітинок: %d с не дає захопити клітинки за ним." % int(Front.WALL_T), func():
+			var on := not walling
+			_select(-1)
+			walling = on
+			placing = false
+			map.front.ghost = -1
+			_key = ""))
+	_dock.size = Vector2.ZERO
+	_place()
+
+
+func _vsep() -> Control:
+	var r := ColorRect.new()
+	r.color = Ui.LINE
+	r.custom_minimum_size = Vector2(1, 0)
+	return r
+
+
+## the states at war, the biggest first
+func _build_states() -> void:
+	for c in _st_body.get_children():
+		_st_body.remove_child(c)
+		c.queue_free()
+	_st_body.add_child(Ui.label("ДЕРЖАВИ У ВІЙНІ", 11, Ui.MUTED, Ui.font("mono", 600, 1.5)))
 	var L: Array = fr.F.filter(func(f): return f.act)
 	L.sort_custom(func(a, b): return int(a.n) > int(b.n))
 	for f in L:
@@ -248,41 +272,67 @@ func _rebuild() -> void:
 		var nm := Ui.label(String(f.name) + ("  (ви)" if int(f.cid) == fr.me else ""), 13, Ui.FG if f.alive else Ui.MUTED)
 		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var v := Ui.num(("%.1f%% · %d" % [fr.share(f) * 100.0, int(fr.army(f))]) if f.alive else "розгромлено", 12, Ui.FG2 if f.alive else Ui.MUTED)
-		B.add_child(Ui.hbox(8, [sw, nm, v]))
-	_panel.size = Vector2(320, 0)
+		_st_body.add_child(Ui.hbox(8, [sw, nm, v]))
+	_states.size = Vector2.ZERO
 
 
-## the picked cell: its units, how many go; nothing — how to pick, the crystals to pick from
-func _sel_panel(A: Dictionary) -> void:
-	var B := _body
-	if sel < 0:
-		B.add_child(W._sect("Юніти"))
-		B.add_child(Ui.note("Клікніть на свій кристал або клітинку з юнітами, потім — на землю, куди бігти. Кожен юніт біжить сам; на чужій клітинці він б'є її захисників, а коли їх не лишилось — захоплює її. Що темніша клітинка, то більше в ній юнітів.", Ui.MUTED))
-		var L := []
-		for i in A.cities.size():
-			var c: Dictionary = A.cities[i]
-			var k: int = c.t
-			L.append(Ui.btn(("Великий кристал · %d" % int(fr.u[k])) if c.cap else ("Кристал %d · %d" % [i, int(fr.u[k])]), "sm", "", func(): _select(k)))
-		var fl := HFlowContainer.new()
-		fl.add_theme_constant_override("h_separation", 6)
-		fl.add_theme_constant_override("v_separation", 6)
-		for b in L:
-			fl.add_child(b)
-		B.add_child(fl)
-		return
-	var c: Variant = fr.city_at(sel)
-	B.add_child(W._sect(("Великий кристал" if c.cap else "Кристал") if c != null else "Клітинка"))
-	if c != null:
-		B.add_child(Ui.label("Юнітів: %d із %d · +%.1f/с" % [int(fr.u[sel]), int(fr.c_max(A, c)), fr.c_ups(A, c)], 13, Ui.FG))
+## over the dock: the picked cell (how many go), or what a click does now
+func _build_hint(A: Dictionary) -> void:
+	for c in _hint_body.get_children():
+		_hint_body.remove_child(c)
+		c.queue_free()
+	var H := _hint_body
+	if sel >= 0:
+		var c: Variant = fr.city_at(sel)
+		var t: String = ("Великий кристал" if c.cap else "Кристал") if c != null else "Клітинка"
+		H.add_child(Ui.label(t, 14, Ui.FG, Ui.font("display", 700)))
+		H.add_child(Ui.num(("%d / %d · +%.1f/с" % [int(fr.u[sel]), int(fr.c_max(A, c)), fr.c_ups(A, c)]) if c != null else "%d" % int(fr.u[sel]), 13, Ui.FG2))
+		var pick := func(v) -> void:
+			frac = v
+			_key = ""
+		var sg := Ui.seg([[.25, "25%"], [.5, "50%"], [.75, "75%"], [1.0, "100%"]], frac, pick, true)
+		sg.custom_minimum_size.x = 220
+		H.add_child(sg)
+		H.add_child(Ui.label("Побіжить %d. Клікніть на землю — туди." % int(floorf(fr.u[sel] * frac)), 13, Ui.ACCENT))
+		H.add_child(Ui.btn("Скасувати", "sm", "", func(): _select(-1)))
+	elif placing:
+		H.add_child(Ui.label("Клікніть на своїй землі — там виросте кристал. Esc — скасувати.", 13, Ui.ACCENT))
+	elif walling:
+		H.add_child(Ui.label("Затисніть ліву кнопку й ведіть уздовж граней клітинок. Мапу рухайте правою кнопкою.", 13, Ui.ACCENT))
 	else:
-		B.add_child(Ui.label("Юнітів: %d" % int(fr.u[sel]), 13, Ui.FG))
-	B.add_child(Ui.note("Скільки відправити:", Ui.MUTED))
-	var pick := func(v) -> void:
-		frac = v
-		_key = ""
-	B.add_child(Ui.seg([[.25, "25%"], [.5, "50%"], [.75, "75%"], [1.0, "100%"]], frac, pick, true))
-	B.add_child(Ui.label("Побіжить %d. Клікніть на землю — туди." % int(floorf(fr.u[sel] * frac)), 12, Ui.FG2))
-	B.add_child(Ui.btn("Скасувати вибір", "sm", "", func(): _select(-1)))
+		H.add_child(Ui.label("Клікніть на свій кристал або клітинку з юнітами, потім — на землю, куди бігти.", 13, Ui.FG2))
+	_hint.size = Vector2.ZERO
+
+
+## the dock and the hint at the bottom centre
+func _place() -> void:
+	var vs := get_viewport_rect().size
+	var ds := _dock.get_combined_minimum_size()
+	_dock.size = ds
+	_dock.position = Vector2(roundf((vs.x - ds.x) * .5), vs.y - ds.y - 14)
+	var hs := _hint.get_combined_minimum_size()
+	_hint.size = hs
+	_hint.position = Vector2(roundf((vs.x - hs.x) * .5), _dock.position.y - hs.y - 8)
+
+
+func _gem_paint() -> void:
+	if _gem == null or fr == null:
+		return
+	var A: Dictionary = fr.F[fr.me]
+	_gem.xp = float(A.xp)
+	_gem.rate = fr.xps(A)
+	_gem.fill = clampf(float(A.xp) / maxf(1.0, fr.city_cost(A)), 0.0, 1.0)
+	_gem.col = A.col
+	_gem.tooltip_text = "Антиматерія: %d, +%.1f за секунду. Новий кристал — %d, стіна — %d за грань, покращення — від %d." % [int(A.xp), fr.xps(A), fr.city_cost(A), int(Front.WALL_COST), _cheapest_up(A)]
+	_gem.queue_redraw()
+
+
+func _cheapest_up(A: Dictionary) -> int:
+	var m := 1 << 30
+	for k in Front.UP:
+		if int(A.up[k]) < Front.UP_MAX:
+			m = mini(m, fr.up_cost(A, k))
+	return m if m < 1 << 30 else 0
 
 
 ## the picked cell's count (the panel follows it)
@@ -300,33 +350,54 @@ func _select(k: int) -> void:
 	_key = ""
 
 
+## a square button of the dock: an icon, a name, a line under it; lit while on
+func _tile(ic: String, title: String, sub: String, on: bool, can: bool, tip: String, cb: Callable, pips := -1) -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(112, 86)
+	b.focus_mode = Control.FOCUS_NONE
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if can else Control.CURSOR_ARROW
+	var bg := Ui.ACCENT_SOFT if on else Color(1, 1, 1, .04)
+	b.add_theme_stylebox_override("normal", Ui.box(bg, Ui.ACCENT if can or on else Ui.LINE, 2 if on else 1))
+	b.add_theme_stylebox_override("hover", Ui.box(Color(1, 1, 1, .09) if not on else bg, Ui.ACCENT if can or on else Ui.LINE, 2 if on else 1))
+	b.add_theme_stylebox_override("pressed", Ui.box(Ui.ACCENT_SOFT, Ui.ACCENT, 2))
+	b.add_theme_stylebox_override("disabled", Ui.box(Color(1, 1, 1, .02), Ui.LINE, 1))
+	b.disabled = not can
+	b.tooltip_text = tip
+	var ic_t := Ui.icon(ic, 22, Ui.ACCENT if can or on else Ui.MUTED)
+	ic_t.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var rows: Array = [ic_t, Ui.label(title, 12, Ui.FG if can or on else Ui.FG2)]
+	if pips >= 0:
+		var ph := Ui.hbox(3)
+		ph.alignment = BoxContainer.ALIGNMENT_CENTER
+		for i in Front.UP_MAX:
+			var r := ColorRect.new()
+			r.custom_minimum_size = Vector2(9, 3)
+			r.color = Ui.ACCENT if i < pips else Color(1, 1, 1, .14)
+			ph.add_child(r)
+		rows.append(ph)
+	rows.append(Ui.num(sub, 11, Ui.ACCENT if can or on else Ui.MUTED))
+	var v := Ui.vbox(3, rows)
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	for c in v.get_children():
+		if c is Label:
+			c.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for c in v.get_children():
+		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	b.add_child(v)
+	b.pressed.connect(cb)
+	return b
+
+
 func _up_tile(A: Dictionary, k: String) -> Control:
 	var u: Array = Front.UP[k]
 	var lv: int = int(A.up[k])
 	var cost := fr.up_cost(A, k)
 	var can: bool = lv < Front.UP_MAX and float(A.xp) >= cost
-	var b := Button.new()
-	b.custom_minimum_size = Vector2(136, 70)
-	b.focus_mode = Control.FOCUS_NONE
-	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if can else Control.CURSOR_ARROW
-	b.add_theme_stylebox_override("normal", Ui.box(Color(1, 1, 1, .04), Ui.ACCENT if can else Ui.LINE, 1, Vector4(10, 8, 10, 8)))
-	b.add_theme_stylebox_override("hover", Ui.box(Color(1, 1, 1, .08), Ui.ACCENT if can else Ui.LINE, 1, Vector4(10, 8, 10, 8)))
-	b.add_theme_stylebox_override("disabled", Ui.box(Color(1, 1, 1, .02), Ui.LINE, 1, Vector4(10, 8, 10, 8)))
-	b.disabled = not can
-	b.tooltip_text = "%s: +%d%% за рівень. Зараз +%d%%." % [u[0], roundi(float(u[2]) * 100), roundi(float(u[2]) * 100 * lv)]
-	var v := Ui.vbox(3, [Ui.hbox(6, [Ui.icon(String(u[1]), 15, Ui.ACCENT if can else Ui.MUTED), Ui.label(String(u[0]), 13, Ui.FG)]),
-		Ui.label("Рівень %d / %d" % [lv, Front.UP_MAX], 11, Ui.FG2),
-		Ui.num("найвищий" if lv >= Front.UP_MAX else "%d антиматерії" % cost, 11, Ui.ACCENT if can else Ui.MUTED)])
-	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for c in v.get_children():
-		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	v.offset_left = 10
-	v.offset_top = 8
-	b.add_child(v)
-	b.pressed.connect(func():
-		_act(fr.act_up(fr.me, k)))
-	return b
+	return _tile(String(u[1]), String(u[0]), "найвищий" if lv >= Front.UP_MAX else "%d антиматерії" % cost, false, can,
+		"%s: +%d%% за рівень. Зараз +%d%%, рівень %d з %d." % [u[0], roundi(float(u[2]) * 100), roundi(float(u[2]) * 100 * lv), lv, Front.UP_MAX],
+		func(): _act(fr.act_up(fr.me, k)), lv)
 
 
 func _act(r: Dictionary) -> void:
@@ -485,3 +556,65 @@ func _hover() -> void:
 	if px + cs.x > vs.x - 10:
 		px = mp.x - 24 - cs.x
 	_card.position = Vector2(px, clampf(mp.y + 16, 10, vs.y - cs.y - 10))
+
+
+
+## the antimatter: a crystal that fills up towards the next small crystal, the amount in it, the rate under it
+class Gem extends Control:
+	var xp := 0.0
+	var rate := 0.0
+	var fill := 0.0
+	var col := Color.WHITE
+
+	func _init() -> void:
+		custom_minimum_size = Vector2(112, 86)
+		mouse_filter = Control.MOUSE_FILTER_STOP
+
+	func _draw() -> void:
+		var c := Vector2(size.x * .5, 34)
+		var r := 32.0
+		var dia := PackedVector2Array([c + Vector2(0, -r), c + Vector2(r, 0), c + Vector2(0, r), c + Vector2(-r, 0)])
+		var ac := Ui.ACCENT
+		var t := Time.get_ticks_msec() / 1000.0
+		if fill >= 1.0:   # enough for a crystal: it glows
+			var g := .5 + .5 * sin(t * 3.0)
+			for i in 4:
+				var rr := r + 4.0 + i * 3.0
+				draw_colored_polygon(PackedVector2Array([c + Vector2(0, -rr), c + Vector2(rr, 0), c + Vector2(0, rr), c + Vector2(-rr, 0)]), Color(ac, (.06 + .05 * g) * (1.0 - i * .22)))
+		draw_colored_polygon(dia, Color(.02, .05, .08, .9))
+		if fill > 0.0:   # the antimatter in it, from the bottom up
+			var y := c.y + r - 2.0 * r * fill
+			var cut := PackedVector2Array([Vector2(c.x - r - 1, y), Vector2(c.x + r + 1, y), Vector2(c.x + r + 1, c.y + r + 1), Vector2(c.x - r - 1, c.y + r + 1)])
+			for poly in Geometry2D.intersect_polygons(dia, cut):
+				draw_colored_polygon(poly, Color(ac, .55))
+				var top := []
+				for p in poly:
+					if absf(p.y - y) < .01:
+						top.append(p)
+				if top.size() == 2 and fill < 1.0:   # the surface, a little wave of light
+					draw_line(top[0], top[1], Color(1, 1, 1, .55 + .2 * sin(t * 4.0)), 1.5, true)
+		# the facets
+		draw_colored_polygon(PackedVector2Array([c + Vector2(0, -r), c + Vector2(-r, 0), c]), Color(1, 1, 1, .1))
+		draw_colored_polygon(PackedVector2Array([c + Vector2(0, -r), c + Vector2(r, 0), c]), Color(1, 1, 1, .04))
+		draw_colored_polygon(PackedVector2Array([c + Vector2(0, r), c + Vector2(r, 0), c]), Color(0, 0, 0, .12))
+		var rim := dia.duplicate()
+		rim.append(dia[0])
+		draw_polyline(rim, ac.lightened(.3), 2.0, true)
+		draw_line(c + Vector2(0, -r), c + Vector2(0, r), Color(1, 1, 1, .12), 1.0, true)
+		draw_line(c + Vector2(-r, 0), c + Vector2(r, 0), Color(1, 1, 1, .12), 1.0, true)
+		var f := Ui.font("display", 700)
+		var s := str(int(xp))
+		var fs := 20 if s.length() < 4 else 16
+		var w := f.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
+		var p := Vector2(c.x - w.x * .5, c.y + fs * .36)
+		for o in [Vector2(-1, 0), Vector2(1, 0), Vector2(0, -1), Vector2(0, 1)]:
+			draw_string(f, p + o, s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(0, 0, 0, .7))
+		draw_string(f, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
+		var m := Ui.font("mono", 600, 1.0)
+		var s2 := "АНТИМАТЕРІЯ +%.1f/с" % rate
+		var w2 := m.get_string_size(s2, HORIZONTAL_ALIGNMENT_LEFT, -1, 10)
+		draw_string(m, Vector2(c.x - w2.x * .5, size.y - 4), s2, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Ui.FG2)
+
+	func _process(_d: float) -> void:
+		if fill > 0.0:
+			queue_redraw()
