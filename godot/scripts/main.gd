@@ -20,6 +20,7 @@ var wins: Windows
 var toasts: Toasts
 var map_ui: MapUi
 var arc_ui: ArcadeUi   # «Аркада»: its own interface instead of the HUD
+var front_ui: FrontUi   # «Фронт» (test): its own interface instead of the HUD
 var tips: TipLayer
 var perf_rec: PerfRecorder
 var perf_panel: PerfPanel
@@ -212,6 +213,11 @@ func _ready() -> void:
 	arc_ui.menu_requested.connect(_game_menu)
 	arc_ui.over.connect(_arcade_over)
 	_ui.add_child(arc_ui)
+	front_ui = FrontUi.new()
+	front_ui.toast.connect(func(tone, t, d): toasts.push(tone, t, d))
+	front_ui.menu_requested.connect(_game_menu)
+	front_ui.over.connect(_front_over)
+	_ui.add_child(front_ui)
 	# the legend of the map layer, over the bottom left corner
 	legend = Legend.new()
 	hud.add_child(legend)
@@ -431,7 +437,7 @@ func _company_dialog(done: Callable = Callable()) -> void:
 		sim.CO.name = n
 		sim.CO.logo = pick.logo
 		sim.CO.col = pick.col
-		if session.arc == null:   # the arcade has no windows
+		if session.arc == null and session.fr == null:   # the arcade has no windows
 			_win_tick(true)
 		if done.is_valid():
 			done.call()
@@ -559,10 +565,11 @@ func _new_game_dialog() -> void:
 			"mm": "Мультимодальний: на біржі немає поділу на авто, потяги, кораблі й літаки — кожне замовлення ви берете й самі будуєте маршрут з ділянок, обираючи для кожної вид транспорту й конкретну техніку.",
 			"nat": "Країна: ви — уряд однієї держави й будівельник її мереж. Податки, армія й стабільність; дипломатія, торговельні угоди й блоки; торгівля йде вашими й чужими лініями — санкції й війни її зупиняють. Усі інші держави — боти з характерами: будують свої мережі, торгують, тиснуть і воюють.",
 			"inf": "Інфраструктура: ви — міжнародна інфраструктурна корпорація. Світ живе власною економікою: шахти, заводи, електростанції, ферми й міста п'яти рівнів пов'язані ланцюжками ресурсів, держави торгують тим, чого їм бракує. Знаходьте дефіцити — їх усуватимуть ваші мережі: дороги й залізниці, ЛЕП, водопроводи, трубопроводи й зв'язок.",
+			"front": "Фронт (тест): лише мапа й держави. Поставте столицю на своїй землі — вона щосекунди набирає військо й досвід. Клік на чужу землю відправляє туди хвилю: вона захоплює кожен трикутник, де військ більше, ніж у гарнізоні, і лишається там гарнізоном. За досвід — нові міста (де клікнете) і покращення. Сусідні держави — боти, решта — нейтральна земля.",
 			"arcade": "Аркада: одна країна, столиця — головний хаб. Замовлення йдуть з міст у хаб і з хабу в місто призначення. Прокладайте маршрути, ставте на них машини й розширюйте хаби, щоб жодне місто не почервоніло від затримок. Міста приєднуються одне за одним, замовлень дедалі більше.",
 			"alt": "Альтернативний баланс — логістика промисловості. Світ відкритий одразу, без ліцензій і дозволів. Концерни мають заводи в різних країнах і на різних материках, і всі виробництва пов'язані: руда йде на комбінат, сталь — на заводи комплектуючих, двигуни — на автозавод, продукти — в розподільні центри. Біржа пропонує не разові замовлення, а контракти на потік: стільки тонн щомісяця на 3 місяці — 3 роки, розрахунок щомісяця, штраф за недовіз, розірвати можна з неустойкою. Суть — налагодити логістику: техніка, закріплена за хабом, сама збирає вантажі по окрузі на склад і везе магістралями до наступного хабу, де їх підхоплює інший транспорт. Ручні рейси й лінії за розкладом лишаються."}.get(_ng.mode, "")
 	var nat_box := Ui.vbox(10)
-	c.add_child(field.call("Режим", Ui.seg([["classic", "Класичний"], ["mm", "Мультимодальний (тест)"], ["alt", "Альтернативний баланс"], ["inf", "Інфраструктура"], ["nat", "Країна"], ["arcade", "Аркада"]], _ng.mode, func(v):
+	c.add_child(field.call("Режим", Ui.seg([["classic", "Класичний"], ["mm", "Мультимодальний (тест)"], ["alt", "Альтернативний баланс"], ["inf", "Інфраструктура"], ["nat", "Країна"], ["arcade", "Аркада"], ["front", "Фронт (тест)"]], _ng.mode, func(v):
 		_ng.mode = v
 		nat_box.visible = v == "nat"
 		mode_txt.call())))
@@ -663,7 +670,7 @@ func open_checks() -> void:
 func _game_menu() -> void:
 	modals.push({"icon": "shield", "eyebrow": "Пауза", "title": "Меню гри", "close": true, "width": 420, "choices": [
 		{"t": "Продовжити", "center": true, "f": func(): pass},
-		{"t": "Зберегти гру", "center": true, "disabled": session != null and session.arc != null, "f": func(): _slots(true)},
+		{"t": "Зберегти гру", "center": true, "disabled": session != null and (session.arc != null or session.fr != null), "f": func(): _slots(true)},
 		{"t": "Завантажити гру", "center": true, "disabled": not SaveSystem.any(), "f": func(): _slots(false)},
 		{"t": "Налаштування", "center": true, "f": _settings},
 		{"t": "Головне меню", "center": true, "f": func():
@@ -774,7 +781,7 @@ func _process(delta: float) -> void:
 		var fo := get_viewport().gui_get_focus_owner()
 		if editor == null:   # the left button drags the map everywhere but in the editor's brushes and while a road is laid
 			map.camera.left_locked = map_ui != null and map_ui.road_on and not InfWorld.on(session.sim)   # «Інфраструктура»: a click lays a line, a drag moves the map
-		map.camera.keys_on = ((hud != null and hud.visible) or (arc_ui != null and arc_ui.visible) or editor != null) and not modals.is_open() and not (fo is LineEdit or fo is TextEdit)
+		map.camera.keys_on = ((hud != null and hud.visible) or (arc_ui != null and arc_ui.visible) or (front_ui != null and front_ui.visible) or editor != null) and not modals.is_open() and not (fo is LineEdit or fo is TextEdit)
 	if _live_n % 6 == 0 and win.visible and session != null and session.sim != null:
 		Windows.tick_trips(session.sim, get_tree())
 	_pick_process()
@@ -904,6 +911,8 @@ func _on_world(w: Dictionary) -> void:
 		session.pol = true
 	if _ng.mode == "arcade" or _args.get("gmode", "") == "arcade":   # «Аркада»: a puzzle of routes in one country
 		session.arcade = true
+	if _ng.mode == "front" or _args.get("gmode", "") == "front":   # «Фронт» (test): a war for the land, nothing else
+		session.front = true
 	hud.session = session
 	var loaded := _pending != null
 	if loaded:
@@ -919,6 +928,19 @@ func _on_world(w: Dictionary) -> void:
 	if loaded:
 		if _args.has("win"):
 			_toggle_window(_args.win)
+	elif _args.has("company") and session.front:   # test: «Фронт» from the first country offered, its capital town
+		var p: Dictionary = session.sim.PL[int(_args.get("hq", str(session.choices[0].id)))]
+		_play_front(int(p.cid), PolProd.tri_at(session.sim, float(p.x), float(p.z)))
+		var fr: Front = session.fr
+		if _args.has("frsec"):   # --frsec=N: N seconds of the war, the player played by the bot too
+			fr.auto_me = true
+			for k in int(float(_args.frsec) / Front.TICK):
+				fr.step(Front.TICK)
+				if fr.over != "":
+					break
+			fr.auto_me = _args.has("frauto")
+		if _args.has("frplace"):   # --frplace: a city being placed
+			front_ui.placing = true
 	elif _args.has("company") and session.arcade:   # test: «Аркада» in the biggest country offered, a few days played
 		var big: int = session.choices[0].id
 		var bn := 0
@@ -2058,6 +2080,14 @@ func _pick_hq() -> void:
 			"choices": [{"t": "Обрати на мапі", "d": "Камера покаже весь світ", "f": func():
 				var ws: Vector2 = map.camera.world_size
 				map.camera.look_at_point(Vector2(0, .55), ws.x * 1.03)}]})
+	elif session.front:   # «Фронт»: the capital placed on the land
+		_front_dark(true)
+		modals.push({"icon": "flag", "eyebrow": "Фронт · тест", "title": "Поставте столицю",
+			"body": "Клікніть на суші: держава, на землі якої ви клікнете, стане вашою, а місце кліку — столицею. Вона щосекунди набирає військо й досвід. П'ять найближчих держав — боти, з якими ви воюєте; решта — нейтральна земля.",
+			"hint": "Клік на чужу землю — [b]хвиля[/b] туди частиною армії. Перемагає той, у кого в клітинці більше військ. За досвід — [b]нові міста[/b] й [b]покращення[/b].",
+			"choices": [{"t": "Обрати на мапі", "d": "Камера покаже весь світ", "f": func():
+				var ws: Vector2 = map.camera.world_size
+				map.camera.look_at_point(Vector2(0, .55), ws.x * 1.03)}]})
 	elif session.arcade:   # «Аркада»: what the choice means there
 		modals.push({"icon": "globe", "eyebrow": "Аркада", "title": "Оберіть країну",
 			"body": "Клікніть на мапі на будь-яку державу. Решта світу згасне, її столиця стане головним хабом, а міста приєднуватимуться до мережі одне за одним.",
@@ -2075,7 +2105,7 @@ func _pick_hq() -> void:
 				map.camera.look_at_point(Vector2(0, .55), ws.x * 1.03)}]})
 	_pick_bar = Ui.glass(Ui.GLASS_HI, Ui.LINE_HI)
 	_pick_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_pick_bar.add_child(Ui.margin(Ui.hbox(10, [Ui.icon("pin", 16, Ui.ACCENT), Ui.label("Клікніть на територію для свого народу" if session.pol else ("Клікніть на державу, щоб грати в ній" if session.arcade or session.nat else "Клікніть на державу, щоб відкрити в ній штаб"), 13)]), 16, 10))
+	_pick_bar.add_child(Ui.margin(Ui.hbox(10, [Ui.icon("pin", 16, Ui.ACCENT), Ui.label("Клікніть на суші, щоб поставити столицю" if session.front else "Клікніть на територію для свого народу" if session.pol else ("Клікніть на державу, щоб грати в ній" if session.arcade or session.nat else "Клікніть на державу, щоб відкрити в ній штаб"), 13)]), 16, 10))
 	_ui.add_child(_pick_bar)
 	_pick_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_pick_bar.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 24)
@@ -2223,6 +2253,22 @@ func _pick_click(mp: Vector2) -> void:
 	if cid < 0:
 		toasts.push("warn", "Тут немає держави", "Клікніть на сушу")
 		return
+	if session.front:   # «Фронт»: the capital on the triangle clicked
+		var t := PolProd.tri_at(session.sim, w.x, w.z)
+		if t < 0 or int(session.sim.world_d.sql[t]) != cid:
+			toasts.push("warn", "Тут немає суші", "Клікніть на суші")
+			return
+		modals.push({"icon": "flag", "eyebrow": "Фронт", "title": "Столиця тут, %s?" % session.sim.states[cid].name,
+			"choices": [{"t": "Поставити столицю", "d": "Війна почнеться одразу", "hl": true, "f": func():
+				_picking = false
+				for n in [_pick_bar, _pick_tip]:
+					if n != null:
+						n.queue_free()
+				_pick_bar = null
+				_pick_tip = null
+				_play_front(cid, t)},
+				{"t": "Обрати інше місце", "d": "Повернутися до мапи", "f": func(): pass}]})
+		return
 	var p: Variant = _pick_cap(cid)
 	if p == null:
 		toasts.push("warn", "У цій державі немає міст", "Оберіть іншу")
@@ -2248,7 +2294,7 @@ var _zones_sim: Variant = null
 
 
 func _licence_view() -> void:
-	if session == null or session.sim == null or session.arc != null:
+	if session == null or session.sim == null or session.arc != null or session.fr != null:
 		return
 	var sim := session.sim
 	var cids := {}
@@ -2306,6 +2352,44 @@ func _play_arcade(pid: int) -> void:
 	arc_ui.start(session, a, map)
 	Music.game()
 	_company_dialog(func(): toasts.push("", "Гра почалась", "Проведіть перший маршрут від хабу %s і поставте на нього машину" % sim.PL[pid].name))
+
+
+## «Фронт»: only the land and the borders on the map (no towns, roads, railways, ports)
+func _front_dark(on: bool) -> void:
+	var off := {}
+	if on:
+		for k in ["hub", "v_road", "v_rail", "v_sea", "v_air", "mark", "fuel", "s_city", "s_town", "cp", "r2", "r3", "roads", "rail", "rails", "port", "air", "toll", "hban"]:
+			off[k] = true
+	MapVis.off = off
+	MapVis.ver += 1
+	map.apply_vis()
+
+
+## «Фронт» (test): the war begins — the player's state, its capital on triangle t
+func _play_front(cid: int, t: int) -> void:
+	var sim := session.sim
+	session.set_speed(1)
+	var f := Front.new()
+	f.start(sim, cid, t, _ng.diff)
+	session.fr = f
+	_front_dark(true)
+	map.focus(-1)
+	map_ui.visible = false
+	hud.visible = false
+	front_ui.start(session, f, map)
+	var c: Vector2 = f.cen[t]
+	map.camera.look_at_point(Vector2(c.x, c.y + .3), 9.0)
+	Music.game()
+
+
+func _front_over(why: String) -> void:
+	var A: Dictionary = session.fr.F[session.fr.me]
+	var c := Ui.vbox(10, [Ui.note("Усіх суперників розгромлено." if why == "win" else "Вашу державу розгромлено."),
+		Ui.label("Час: %02d:%02d · захоплено трикутників: %d · втрачено: %d" % [int(session.fr.t) / 60, int(session.fr.t) % 60, int(A.took), int(A.lost)], 14, Ui.FG)])
+	modals.push({"icon": "flag", "eyebrow": "Фронт", "title": "Перемога" if why == "win" else "Поразка", "content": c, "width": 520, "choices": [
+		{"t": "Головне меню", "center": true, "f": func():
+			_end_game()
+			_show_menu()}]})
 
 
 ## the arcade is over: the reputation is gone, or the money
@@ -2948,6 +3032,10 @@ func _end_game() -> void:
 		arc_ui.stop()
 		map.focus(-1)
 		map.towns.sim = null
+	if front_ui.visible or (session != null and (session.fr != null or session.front)):
+		front_ui.stop()
+		_front_dark(false)
+		map.set_colors(map.world.states.map(func(st): return Color(st.color)))
 	tutorial.visible = false
 	tutorial.i = -1
 	if planner.on:

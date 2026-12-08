@@ -37,6 +37,9 @@ var nat_scen := "free"
 var nat_goal := "econ"
 var pol := false      # a new game of «Держава» (the alternative balance with the states' economy and politics)
 var arc: Arcade = null   # «Аркада» under way: its clock runs instead of the company's
+var front := false   # a new game of «Фронт» (test), set before the capital is placed
+var fr: Front = null   # «Фронт» under way: its clock runs instead of the company's
+const FR_K := [0.0, 1.0, 2.0, 4.0]   # «Фронт»: game seconds a second at speed 0..3
 const ARC_DUR := [0.0, 60000.0, 24000.0, 8000.0]   # ms per day of the arcade at speed 1 / 2 / 3
 
 
@@ -159,6 +162,10 @@ const DAY_BUDGET_US := 4000   # the part of a frame the day may take
 
 func _process_t(delta: float) -> void:
 	if sim == null:
+		return
+	if fr != null:   # «Фронт»: its own clock, the company's logic stands still
+		if speed > 0 and not hold:
+			fr.step(minf(delta, .25) * FR_K[speed])
 		return
 	if arc != null:   # «Аркада»: its own clock, the company's logic stands still
 		if speed > 0 and not hold:

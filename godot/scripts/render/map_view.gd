@@ -38,6 +38,7 @@ var net: NetLayer               # the alternative balance: flows, warehouses, ca
 var fuel: FuelLayer             # the filling stations
 var arc_lo: ArcadeLayer         # «Аркада»: the routes, under the towns' names
 var arc_hi: ArcadeLayer         # «Аркада»: the towns' levels, the hubs, the vehicles
+var front: FrontLayer           # «Фронт»: the capitals, the cities, the waves
 var vehicles: VehicleLayer
 var deposits: DepositLayer      # «Держава»: the deposits, the lines to the plants, the plants
 var infl: InfLayer               # «Інфраструктура»: the world's enterprises and the added settlements
@@ -150,6 +151,9 @@ func _ready() -> void:
 	arc_hi.camera = camera
 	arc_hi.top = true
 	cl.add_child(arc_hi)
+	front = FrontLayer.new()
+	front.camera = camera
+	cl.add_child(front)
 
 
 ## Starts generating a world; world_ready fires when the map is on screen.
@@ -544,6 +548,28 @@ func set_occupation(data: PackedByteArray, sqw: int, sqh: int) -> void:
 	_mat.set_shader_parameter("occ_on", any)
 	if any:
 		_mat.set_shader_parameter("tO", ImageTexture.create_from_image(Image.create_from_data(sqw * 2, sqh, false, Image.FORMAT_R8, data)))
+
+
+## «Фронт»: the holders of the triangles, several times a second — one texture, its data replaced
+var _occ_img: Image
+var _occ_tex: ImageTexture
+
+
+func set_occupation_fast(data: PackedByteArray, sqw: int, sqh: int) -> void:
+	if _occ_img == null or _occ_img.get_width() != sqw * 2 or _occ_img.get_height() != sqh:
+		_occ_img = Image.create_from_data(sqw * 2, sqh, false, Image.FORMAT_R8, data)
+		_occ_tex = ImageTexture.create_from_image(_occ_img)
+		_mat.set_shader_parameter("tO", _occ_tex)
+	else:
+		_occ_img.set_data(sqw * 2, sqh, false, Image.FORMAT_R8, data)
+		_occ_tex.update(_occ_img)
+		_mat.set_shader_parameter("tO", _occ_tex)
+	_mat.set_shader_parameter("occ_on", true)
+
+
+func occupation_off() -> void:
+	_mat.set_shader_parameter("occ_on", false)
+	_occ_img = null
 
 
 func focus_set(cids: Dictionary, edge_cps: bool = true) -> void:
