@@ -35,7 +35,7 @@ const KIND := {
 	"motor": {"n": "Моторний завод", "ic": "gear", "out": {"engines": 40}, "in": {"steel": 120, "parts": 60}, "at": "big"},
 	"auto": {"n": "Автозавод", "ic": "factory", "out": {"cars": 400}, "in": {"steel": 300, "parts": 200, "elec": 20, "engines": 30}, "at": "big"},
 	"foodp": {"n": "Харчовий комбінат", "ic": "apple", "out": {"food": 500}, "in": {"grain": 700, "meat": 150}, "at": "any"},
-	"furn": {"n": "Меблева фабрика", "ic": "house", "out": {"furn": 120}, "in": {"parts": 30, "chem": 15}, "at": "any"},
+	"furn": {"n": "Меблева фабрика", "ic": "sofa", "out": {"furn": 120}, "in": {"parts": 30, "chem": 15}, "at": "any"},
 	"pharma": {"n": "Фармацевтичний завод", "ic": "pill", "out": {"med": 20}, "in": {"chem": 30}, "at": "big"},
 	"explp": {"n": "Завод вибухівки", "ic": "flask", "out": {"expl": 30}, "in": {"chem": 40}, "at": "any"},
 	"dc": {"n": "Розподільчий центр", "ic": "warehouse", "out": {}, "in": {"food": 150, "med": 8, "elec": 15, "cars": 60, "furn": 25, "fuel": 300, "cement": 400}, "at": "big"}}

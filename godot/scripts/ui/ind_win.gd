@@ -196,20 +196,20 @@ func offer_card(O: Dictionary) -> PanelContainer:
 		var sg := Ui.seg(ks, sel, func(x): pick[0] = x)
 		var bb := Windows._btn("Змінити заявку" if cur > 0 else "Подати заявку", "pri sm", "doc", func(): w._do(NetInd.bid(sim, oid, float(pick[0]))), why == "",
 			why if why != "" else Windows._tip("Подати заявку", "Ставка за тонну на %d міс., %s т/міс. Нижча ставка — більше шансів, менший заробіток." % [int(O.months), Ui.grp(O.tpm)]))
-		var row := Ui.hbox(8, [shw, Ui.spacer(), Ui.lbl("Ставка"), sg, bb])
+		var row := Ui.hbox(8, [Ui.spacer(), shw, Ui.lbl("Ставка"), sg, bb])
 		if cur > 0:
 			row.add_child(Ui.pill("Подано %s/т" % Ui.usd(cur), "good", "check"))
-			row.move_child(row.get_child(row.get_child_count() - 1), 1)
+			row.move_child(row.get_child(row.get_child_count() - 1), 0)
 		return Windows._blk(Ui.vbox(8, [Ui.hbox(10, [mi, info, Ui.vbox(2, [rate, mon])]), pills, Windows._card_rule(), row]), Color(TAG.tender) if cur > 0 else Ui.LINE)
 	if once:
 		var tk := Windows._btn("Взяти вантаж", "pri sm", "box", func(): w._do(NetInd.take(sim, oid)), why == "",
 			why if why != "" else Windows._tip("Взяти вантаж", "%s т з міста %s до %s за %s. Вантаж чекатиме у відправника: заберіть його своїм рейсом і довезіть за %s." % [
 				Ui.loc(O.tons), A.name, B.name, Ui.usd(float(O.pay)), Ui.days(float(O.dl))]))
-		return Windows._blk(Ui.vbox(8, [Ui.hbox(10, [mi, info, Ui.vbox(2, [rate, mon])]), pills, Windows._card_rule(), Ui.hbox(8, [shw, Ui.spacer(), tk])]))
+		return Windows._blk(Ui.vbox(8, [Ui.hbox(10, [mi, info, Ui.vbox(2, [rate, mon])]), pills, Windows._card_rule(), Ui.hbox(8, [Ui.spacer(), shw, tk])]))
 	var take := Windows._btn("Укласти контракт", "pri sm", "handshake", func(): w._do(NetInd.take(sim, oid)), why == "",
 		why if why != "" else Windows._tip("Укласти контракт", "%s т на місяць з міста %s до %s протягом %d міс., %s за тонну. Оплата за кожну доставлену партію; якщо за місяць вчасно доставлено менше %d%%, штраф %d%% від ставки за недовезене. Три такі місяці — і концерн розриває контракт." % [
 			Ui.grp(O.tpm), A.name, B.name, int(O.months), Ui.usd(float(O.rate)), roundi(NetInd.OK_SHARE * 100), roundi(NetInd.PEN * 100)]))
-	return Windows._blk(Ui.vbox(8, [Ui.hbox(10, [mi, info, Ui.vbox(2, [rate, mon])]), pills, Windows._card_rule(), Ui.hbox(8, [shw, Ui.spacer(), take])]))
+	return Windows._blk(Ui.vbox(8, [Ui.hbox(10, [mi, info, Ui.vbox(2, [rate, mon])]), pills, Windows._card_rule(), Ui.hbox(8, [Ui.spacer(), shw, take])]))
 
 
 # ====================================================================== the contracts under way
