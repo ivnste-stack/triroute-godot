@@ -5,8 +5,9 @@ extends RefCounted
 ## owner (a state), the units that stand in it, its own resistance and — while someone is taking it — the
 ## taker and how far it has got. The great crystal (the capital) and the small crystals make units into their
 ## cells every second, and the state its antimatter. A cell with units (a crystal's too) is picked with a
-## click, and the next click sends a share of them: every unit runs on its own, one after another in three
-## lanes, in straight lines over the land to the cell clicked. Over own land they run freely; at a cell of
+## click, and the next click sends a share of them: every unit runs on its own — out of its cell at a time of
+## its own, at a speed of its own, off to a side of the way and swaying — fanning out of the cell it leaves and
+## gathering again at the cell clicked; the way runs in straight lines over the land. Over own land they run freely; at a cell of
 ## another a unit strikes it — first its units, then its resistance — and is spent; the strike that breaks it
 ## takes the cell, and the next units run on into it. At the goal they stand. More units in a cell: the cell
 ## darker; over 100: it glows. Antimatter grows small crystals (where the player clicks), buys upgrades and
@@ -29,8 +30,9 @@ const G_NEU := 1.5
 const G_TAKEN := 1.0
 const CITY_WALL := 10.0          # a crystal's cell: so much more resistance
 const SPD := .3                  # world units a second
-const GAP := .03                 # between two units in a lane
-const LANE := [0.0, -.1, .1]     # the lanes' offsets from the way (world units): a stream three cells wide
+const OUT_T := [.01, .07]        # seconds between two units leaving a cell (at random within)
+const SPREAD := .065             # how far off the way a unit runs (world units, at random round it)
+const SWAY := [.008, .035]       # how far it sways from side to side
 const CITY_GAP := .9             # world units between two crystals
 const WALL_COST := 2.0           # antimatter a side of a cell; how long a wall stands (s)
 const WALL_T := 45.0
@@ -60,7 +62,9 @@ var walls := {}                  # a side of a cell (edge id) → {f, end}: no c
 var F: Array = []                # by state: {cid, name, col, act, alive, cap, cities, xp, up, n, u, built, took, lost}
                                  # a crystal: {t (its cell), cap}; u: all its units, in cells and running
 var me := -1
-var groups: Array = []           # the units on their way: {id, f, dst, path, cum, len, s, ps, live, n}
+var groups: Array = []           # the units on their way: {id, f, dst, path, cum, len, s, ps, live, n, k, off, ph}:
+                                 # each unit its distance along the way, its speed, its place off the way, its sway
+var fx: Array = []               # flashes for the map: {p, t, f, big} (a strike, a cell taken)
 var t := 0.0
 var over := ""                   # "win" / "lose"
 var events: Array = []           # {tone, t, d}: toasts for the interface
@@ -324,6 +328,8 @@ func step(dt: float) -> void:
 
 func _tick() -> void:
 	t += TICK
+	while fx.size() and t - float(fx[0].t) > 1.0:
+		fx.pop_front()
 	for f in F:
 		if not f.alive:
 			continue
@@ -384,14 +390,28 @@ func act_send(f: int, src: int, to: Vector2, frac: float) -> Dictionary:
 	_addu(src, -n)
 	F[f].u = float(F[f].u) + n
 	_gid += 1
+	# each its own: when it leaves (s below 0: still in the cell), how fast, where off the way, how it sways
 	var s := PackedFloat32Array()
-	s.resize(n)
+	var k := PackedFloat32Array()
+	var off := PackedFloat32Array()
+	var ph := PackedFloat32Array()
+	var at := 0.0
+	var v := spd(f)
 	for i in n:
-		s[i] = -float(i / 3) * GAP
+		var ki := _rng.randf_range(.78, 1.3)
+		s.append(-at * v * ki)
+		at += _rng.randf_range(OUT_T[0], OUT_T[1])
+		k.append(ki)
+		off.append(clampf(_rng.randfn(0.0, SPREAD), -SPREAD * 2.2, SPREAD * 2.2))
+		ph.append(_rng.randf() * 1000.0)
 	var live := PackedByteArray()
 	live.resize(n)
 	live.fill(1)
-	groups.append({"id": _gid, "f": f, "dst": dst, "path": path, "cum": cum, "len": cum[cum.size() - 1], "s": s, "ps": s.duplicate(), "live": live, "n": n})
+	var hold := PackedFloat32Array()
+	hold.resize(n)
+	hold.fill(0.0)
+	groups.append({"id": _gid, "f": f, "dst": dst, "path": path, "cum": cum, "len": cum[cum.size() - 1], "s": s, "ps": s.duplicate(), "live": live, "n": n,
+		"k": k, "off": off, "ph": ph, "safe": 0.0, "safe_t": 0.0, "hold": hold})
 	return {"ok": true, "id": _gid, "n": n}
 
 
@@ -580,8 +600,9 @@ func _clear(a: Vector2, b: Vector2) -> bool:
 
 
 # ================================================================ the units on their way
-## where unit i of a group is at distance s along its way: in its lane (the lanes meet at both ends, and
-## where a lane would leave the land the unit keeps to the way itself)
+## where unit i of a group is at distance s along its way: off to its side of it and swaying, the more the
+## farther from both ends (they fan out of the cell they leave and gather at the goal); where that would be
+## off the land, nearer the way
 func gpos(G: Dictionary, s: float, i: int) -> Vector2:
 	var path: PackedVector2Array = G.path
 	var cum: PackedFloat32Array = G.cum
@@ -595,41 +616,76 @@ func gpos(G: Dictionary, s: float, i: int) -> Vector2:
 	var sl: float = maxf(1e-5, cum[j + 1] - cum[j])
 	var d := (b - a) / sl
 	var p := a + d * (s - cum[j])
-	var off: float = LANE[i % 3] + (float((i * 7919) % 97) / 97.0 - .5) * .03
-	off *= clampf(s / .15, 0, 1) * clampf((L - s) / .2, 0, 1)
+	var ph: float = G.ph[i]
+	var sw: float = lerpf(SWAY[0], SWAY[1], fmod(ph * .137, 1.0))
+	var off: float = G.off[i] + sw * sin(ph + s * (16.0 + 14.0 * fmod(ph * .371, 1.0)))
+	off *= smoothstep(0.0, .22, s) * smoothstep(0.0, .3, L - s)
 	if absf(off) < 1e-4:
 		return p
-	var q := p + Vector2(-d.y, d.x) * off
-	return q if sq_at(q.x, q.y) >= 0 else p
+	var n := Vector2(-d.y, d.x)
+	for m in [1.0, .5]:
+		var q: Vector2 = p + n * off * m
+		if sq_at(q.x, q.y) >= 0:
+			return q
+	return p
+
+
+## how far along a group's way all the land on both sides of it (as far as its units stray) is its own: there
+## the units only run (looked at again twice a second)
+func _safe(G: Dictionary) -> float:
+	var f: int = G.f
+	var path: PackedVector2Array = G.path
+	var cum: PackedFloat32Array = G.cum
+	var L: float = G.len
+	var x := 0.0
+	var j := 0
+	while x < L:
+		while j < cum.size() - 2 and cum[j + 1] < x:
+			j += 1
+		var d: Vector2 = (path[j + 1] - path[j]) / maxf(1e-5, cum[j + 1] - cum[j])
+		var p: Vector2 = path[j] + d * (x - cum[j])
+		var n := Vector2(-d.y, d.x)
+		for o in [-.2, -.1, 0.0, .1, .2]:
+			var c := sq_at(p.x + n.x * o, p.y + n.y * o)
+			if c >= 0 and own[c] != f:
+				return maxf(0.0, x - .09)
+		x += .05
+	return maxf(0.0, L - .06)
 
 
 func _group(G: Dictionary) -> void:
 	var f: int = G.f
+	if t >= float(G.safe_t):
+		G.safe = _safe(G)
+		G.safe_t = t + .5
+	var safe: float = G.safe
 	var st: float = spd(f) * TICK
 	var s: PackedFloat32Array = G.s
 	var ps: PackedFloat32Array = G.ps
 	var live: PackedByteArray = G.live
+	var kk: PackedFloat32Array = G.k
+	var hold: PackedFloat32Array = G.hold
 	var L: float = G.len
 	for i in s.size():
 		if live[i] == 0:
 			continue
 		var s0 := s[i]
 		ps[i] = s0
-		var lim := L
-		if i >= 3 and live[i - 3] == 1:
-			lim = minf(lim, s[i - 3] - GAP)
-		var ns := minf(s0 + st, lim)
-		if ns <= s0:
-			continue
-		if ns <= 0:   # still waiting in the cell it leaves
+		var ns := minf(s0 + st * kk[i], L)
+		if ns < safe:   # still waiting in the cell it leaves, or running over own land
 			s[i] = ns
+			continue
+		if hold[i] > t:   # it waits at a wall
 			continue
 		var q := gpos(G, ns, i)
 		var c := sq_at(q.x, q.y)
-		if c >= 0 and own[c] != f:   # a cell of another: struck (behind a wall: the unit waits)
+		if c >= 0 and own[c] != f:   # a cell of another: struck (behind a wall: the unit waits a while)
 			if shielded(c):
+				hold[i] = t + .4
 				continue
-			if not _hit(c, f):
+			var took := _hit(c, f)
+			_fx(q, f, took)
+			if not took:
 				live[i] = 0
 				G.n = int(G.n) - 1
 				F[f].u = float(F[f].u) - 1.0
@@ -644,6 +700,14 @@ func _group(G: Dictionary) -> void:
 	G.s = s
 	G.ps = ps
 	G.live = live
+	G.hold = hold
+
+
+## a flash on the map where a unit struck (big: where it took the cell); the old ones go
+func _fx(p: Vector2, f: int, big: bool) -> void:
+	fx.append({"p": p, "t": t, "f": f, "big": big})
+	if fx.size() > 400:
+		fx = fx.slice(fx.size() - 300)
 
 
 ## a unit of f strikes cell k: its units first, then its resistance; true when the strike takes it

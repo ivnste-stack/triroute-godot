@@ -128,7 +128,7 @@ func test_units() -> String:
 	var p0 := fr.gpos(G2, lerpf(G2.ps[0], G2.s[0], fr.alpha()), 0)
 	fr.step(Front.TICK * .5)
 	var p1 := fr.gpos(G2, lerpf(G2.ps[0], G2.s[0], fr.alpha()), 0)
-	if p0.distance_to(p1) <= 0 or p0.distance_to(p1) > Front.SPD * Front.TICK * 1.5:
+	if p0.distance_to(p1) <= 0 or p0.distance_to(p1) > Front.SPD * Front.TICK * 3.0:
 		return "the units do not glide"
 	# the defenders of a cell: they are struck first
 	var o: int = fr.F.filter(func(f): return f.act and f.cid != me)[0].cid

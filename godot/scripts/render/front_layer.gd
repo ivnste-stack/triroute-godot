@@ -98,22 +98,52 @@ func _draw() -> void:
 				var ak := fr.sq_at(aim.x, aim.y)
 				if ak >= 0:
 					_cell_mark(ak, Color(c, .12), Color(c, .9), 1.6 * dpr)
-	# the units on their way: a circle each
+	# the units on their way: a circle each, a little bigger or smaller, lighter or darker, with a short tail of
+	# light behind it (towards where it was a moment ago)
 	var al := fr.alpha()
-	var r := 2.4 * dpr * zf
+	var r := 2.3 * dpr * zf
 	for G in fr.groups:
-		var col: Color = fr.F[G.f].col.lightened(.35)
+		var base: Color = fr.F[G.f].col
 		var s: PackedFloat32Array = G.s
 		var ps: PackedFloat32Array = G.ps
 		var live: PackedByteArray = G.live
+		var ph: PackedFloat32Array = G.ph
 		for i in s.size():
 			if live[i] == 0 or s[i] <= 0:
 				continue
-			var p: Variant = _P(fr.gpos(G, lerpf(maxf(0.0, ps[i]), s[i], al), i))
+			var sd := lerpf(maxf(0.0, ps[i]), s[i], al)
+			var p: Variant = _P(fr.gpos(G, sd, i))
 			if p == null:
 				continue
-			draw_circle(p, r + 1.3 * dpr, Color(INK, .75), true, -1.0, true)
-			draw_circle(p, r, col, true, -1.0, true)
+			var h := fmod(ph[i] * .613, 1.0)
+			var col := base.lightened(.2 + .4 * h)
+			var ri := r * (.75 + .5 * fmod(ph[i] * .291, 1.0))
+			var tp: Variant = _P(fr.gpos(G, maxf(0.0, sd - .05), i))
+			if tp != null and (tp as Vector2).distance_to(p) > 1.0:
+				var mid: Vector2 = (tp as Vector2).lerp(p, .5)
+				draw_line(tp, mid, Color(col, .12), ri * .9, true)
+				draw_line(mid, p, Color(col, .4), ri * 1.3, true)
+			draw_circle(p, ri * 2.2, Color(col, .12), true, -1.0, true)
+			draw_circle(p, ri + 1.1 * dpr, Color(INK, .7), true, -1.0, true)
+			draw_circle(p, ri, col, true, -1.0, true)
+			draw_circle(p - Vector2(ri, ri) * .3, ri * .38, Color(1, 1, 1, .7), true, -1.0, true)
+	# the flashes: a ring where a unit struck, a bigger burst of rays where a cell was taken
+	for e in fr.fx:
+		var a := clampf((fr.t + al * Front.TICK - float(e.t)) / (.6 if e.big else .35), 0, 1)
+		if a >= 1:
+			continue
+		var p: Variant = _P(e.p)
+		if p == null:
+			continue
+		var col: Color = fr.F[int(e.f)].col.lightened(.5)
+		if e.big:
+			var rr := (6.0 + 22.0 * a) * dpr * zf
+			draw_arc(p, rr, 0, TAU, 32, Color(col, 1.0 - a), 2.2 * dpr, true)
+			for k in 8:
+				var d := Vector2.from_angle(k * TAU / 8 + float(e.t) * 3.0)
+				draw_line(p + d * rr * .5, p + d * rr * 1.1, Color(1, 1, 1, .8 * (1.0 - a)), 1.4 * dpr, true)
+		else:
+			draw_arc(p, (2.0 + 9.0 * a) * dpr * zf, 0, TAU, 20, Color(col, .8 * (1.0 - a)), 1.3 * dpr, true)
 	# the crystals, with the units in their cells
 	for f in fr.F:
 		if not f.alive:
