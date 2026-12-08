@@ -128,7 +128,7 @@ func offer_card(O: Dictionary) -> PanelContainer:
 		one = float(O.tons)
 	var info := Ui.vbox(3)
 	info.add_child(Ui.hbox(6, [w._place(O.from), Ui.label("→", 14), w._place(O.to)]))
-	info.add_child(Windows._icl(cg.ic, "%s · %s т" % [NetInd.pname(O.p), Ui.loc(O.tons)] if once else "%s · %s т/міс · %d міс." % [NetInd.pname(O.p), Ui.grp(O.tpm), int(O.months)]))
+	info.add_child(Windows._icl(cg.ic, "%s · %s т" % [NetInd.pname(O.p), Ui.loc(O.tons)] if once else "%s · партія %s т · %s т/міс · %d міс." % [NetInd.pname(O.p), Ui.loc(float(O.tpm) * float(O.every) / 30.0 / maxf(1.0, float(O.n))), Ui.grp(O.tpm), int(O.months)]))
 	info.add_child(Windows._icl("factory", _plants_line(O), Ui.MUTED, 12))
 	var P: Variant = sim.net_path(O.from, O.to, one, float(O.dl), one * float(O.rate))
 	if P != null and P.legs.size():

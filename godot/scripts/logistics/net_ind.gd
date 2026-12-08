@@ -279,7 +279,7 @@ static func terms(sim: Variant, L: Dictionary) -> Variant:
 		ln += x.len
 	return {"ln": int(L.id), "a": int(L.a), "b": int(L.b), "from": int(A.pid), "to": int(B.pid), "p": L.p, "cg": cg.id, "tpm": t, "months": months,
 		"rate": snappedf(rate, .01), "every": every, "n": n, "dl": snappedf(maxf(6.0, ref.t * 3.0 + 5.0), .1), "mode": ref.m, "ref": ref.legs.map(func(x): return x.m),
-		"len": ln, "own": A.corp == B.corp, "corp": int(A.corp)}
+		"len": ln, "own": A.corp == B.corp, "corp": int(A.corp), "cap": piece}
 
 
 ## the exchange each day: old offers go, new ones come (from the links nobody carries for the player), more of
@@ -430,7 +430,11 @@ static func _as_tender(sim: Variant, T: Dictionary) -> void:
 ## an offer as a one-off shipment: one consignment (k times one delivery of the flow), paid a little better
 static func _as_once(sim: Variant, T: Dictionary, k: float) -> void:
 	T.once = 1
-	T.tons = maxf(.1, snappedf(float(T.tpm) * float(T.every) / 30.0 / maxf(1.0, float(T.n)) * k, .1))
+	var t: float = float(T.tpm) * float(T.every) / 30.0 / maxf(1.0, float(T.n)) * k
+	var cap: float = float(T.get("cap", 1e9))   # one vehicle takes it: a light truck's 5 t at the start
+	if t > cap:
+		t = cap * (.7 + sim.RX.next() * .3)
+	T.tons = maxf(.1, snappedf(t, .1))
 	T.pay = round(float(T.tons) * float(T.rate) * 1.25)
 	T.exp = sim.day + 3 + int(sim.RX.next() * 6)
 

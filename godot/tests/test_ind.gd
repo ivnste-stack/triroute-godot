@@ -400,7 +400,7 @@ func test_tenders_from_the_second_licence() -> String:
 	sim.CO.tier = 1
 	var O := _tender(sim, [])
 	if O.is_empty():
-		return "no tender in 40 days"
+		return "no tender in 80 days"
 	if not NetInd.kinds(sim, O).tender or int(O.months) < 12:
 		return "a tender is not in «Тендери» or short"
 	if NetInd.why(sim, O).find("Тендер") < 0:
@@ -513,7 +513,7 @@ func test_drop_codes_and_the_garage() -> String:
 
 static func _tender(sim: Sim, not_ids: Array) -> Dictionary:
 	var t0: int = int(sim.CO.tier)
-	for d in 40:
+	for d in 80:   # a tender comes about once in ten days, some of them abroad
 		sim.CO.tier = NetInd.TENDER_TIER
 		for O in NetInd.of(sim).off:
 			if O.get("tender") and not not_ids.has(int(O.id)) and NetInd.why(sim, O) == "":
