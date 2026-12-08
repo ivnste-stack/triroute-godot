@@ -781,6 +781,8 @@ func _process(delta: float) -> void:
 		var fo := get_viewport().gui_get_focus_owner()
 		if editor == null:   # the left button drags the map everywhere but in the editor's brushes and while a road is laid
 			map.camera.left_locked = map_ui != null and map_ui.road_on and not InfWorld.on(session.sim)   # «Інфраструктура»: a click lays a line, a drag moves the map
+			if front_ui != null and front_ui.visible and front_ui.walling:   # «Фронт»: the left button raises walls
+				map.camera.left_locked = true
 		map.camera.keys_on = ((hud != null and hud.visible) or (arc_ui != null and arc_ui.visible) or (front_ui != null and front_ui.visible) or editor != null) and not modals.is_open() and not (fo is LineEdit or fo is TextEdit)
 	if _live_n % 6 == 0 and win.visible and session != null and session.sim != null:
 		Windows.tick_trips(session.sim, get_tree())
@@ -2381,7 +2383,7 @@ func _play_front(cid: int, t: int) -> void:
 	map_ui.visible = false
 	hud.visible = false
 	front_ui.start(session, f, map)
-	var c: Vector2 = f.cen[t]
+	var c: Vector2 = f.cen[int(f.F[cid].cap)]
 	map.camera.look_at_point(Vector2(c.x, c.y + .3), 9.0)
 	Music.game()
 

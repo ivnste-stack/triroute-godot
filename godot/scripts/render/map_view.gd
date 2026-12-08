@@ -550,18 +550,18 @@ func set_occupation(data: PackedByteArray, sqw: int, sqh: int) -> void:
 		_mat.set_shader_parameter("tO", ImageTexture.create_from_image(Image.create_from_data(sqw * 2, sqh, false, Image.FORMAT_R8, data)))
 
 
-## «Фронт»: the triangles' owners, takers and progress (Front.tex, 4 bytes a triangle), several times a second —
-## one texture, its data replaced; the shader draws smooth borders from them
+## «Фронт»: the cells' owners, takers and progress (Front.tex, 4 bytes a lattice square), several times a
+## second — one texture, its data replaced
 var _fr_img: Image
 var _fr_tex: ImageTexture
 
 
 func set_front(data: PackedByteArray, sqw: int, sqh: int) -> void:
-	if _fr_img == null or _fr_img.get_width() != sqw * 2 or _fr_img.get_height() != sqh:
-		_fr_img = Image.create_from_data(sqw * 2, sqh, false, Image.FORMAT_RGBA8, data)
+	if _fr_img == null or _fr_img.get_width() != sqw or _fr_img.get_height() != sqh:
+		_fr_img = Image.create_from_data(sqw, sqh, false, Image.FORMAT_RGBA8, data)
 		_fr_tex = ImageTexture.create_from_image(_fr_img)
 	else:
-		_fr_img.set_data(sqw * 2, sqh, false, Image.FORMAT_RGBA8, data)
+		_fr_img.set_data(sqw, sqh, false, Image.FORMAT_RGBA8, data)
 		_fr_tex.update(_fr_img)
 	_mat.set_shader_parameter("tF", _fr_tex)
 	_mat.set_shader_parameter("front_on", true)

@@ -1,9 +1,10 @@
 class_name FrontUi
 extends Control
-## «Фронт» (test): its own interface. The top bar (the army, the experience, the land, the cities, the time, the
-## speed), the panel on the left (what is picked: a city and the share of its units a troop takes, or a troop;
-## a new city, the upgrades, the states at war), a card over the land under the pointer. A click on the
-## player's city or troop picks it, the next click on the land sends it there; or the city placed.
+## «Фронт» (test): its own interface. The top bar (the particles, the antimatter, the land, the crystals, the
+## time, the speed), the panel on the left (what is picked: a crystal and the share of its particles a swarm
+## takes, or a swarm; a new crystal, the walls, the upgrades, the states at war), a card over the cell under
+## the pointer. A click on the player's crystal or swarm picks it, the next click on the land sends it there;
+## or the crystal placed; raising walls, the left button held drags a wall along the sides of the cells.
 
 const W = preload("res://scripts/ui/windows.gd")
 
@@ -15,7 +16,10 @@ var session: GameSession
 var fr: Front
 var map: MapView
 var frac := .5                  # the share of a city's units a troop takes
-var placing := false            # a city being placed
+var placing := false            # a crystal being placed
+var walling := false            # walls being raised (the left button: main locks it from the camera)
+var _wall_down := false
+var _wall_last: Variant = null
 var sel := {}                   # what is picked (FrontLayer.sel)
 var _top: PanelContainer
 var _kpi := {}
@@ -56,6 +60,7 @@ func start(s: GameSession, f: Front, m: MapView) -> void:
 	fr = f
 	map = m
 	placing = false
+	walling = false
 	sel = {}
 	_over_said = false
 	_key = ""
@@ -74,6 +79,7 @@ func stop() -> void:
 	if map != null:
 		map.front.fr = null
 		map.front.ghost = -1
+		map.front.wall_e = -1
 		map.front.sel = {}
 		map.front.aim = null
 		map.front_off()
@@ -102,7 +108,7 @@ func _build_top() -> void:
 	_sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_name = Ui.label("", 15, Ui.FG, Ui.font("display", 700))
 	h.add_child(Ui.hbox(10, [_sw, Ui.vbox(0, [_name, Ui.label("ФРОНТ · ТЕСТ", 11, Ui.MUTED, Ui.font("mono", 600, 1.5))])]))
-	for k in [["army", "Армія"], ["xp", "Досвід"], ["land", "Територія"], ["cities", "Міста"], ["time", "Час"]]:
+	for k in [["army", "Частинки"], ["xp", "Антиматерія"], ["land", "Територія"], ["cities", "Кристали"], ["time", "Час"]]:
 		var v := Ui.num("—", 15)
 		_kpi[k[0]] = v
 		h.add_child(Ui.vbox(2, [Ui.label(k[1].to_upper(), 10, Ui.MUTED, Ui.font("mono", 600, 1.5)), v]))
@@ -161,7 +167,7 @@ func _process(delta: float) -> void:
 	if fr.ver != _occ_ver and _occ_t >= .045:
 		_occ_t = 0.0
 		_occ_ver = fr.ver
-		map.set_front(fr.tex, int(fr.sim.world_d.sqw), int(fr.sim.world_d.sqh))
+		map.set_front(fr.tex, fr.sw, fr.sh)
 	_t += delta
 	if _t >= .2:
 		_t = 0.0
@@ -183,7 +189,7 @@ func _state_key() -> String:
 	for f in fr.F:
 		if f.act:
 			alive.append(int(f.alive))
-	var parts := [placing, frac, int(A.xp), str(sel), _sel_n()]
+	var parts := [placing, walling, frac, int(A.xp), str(sel), _sel_n()]
 	for f in fr.F:
 		if f.act:
 			parts.append([int(f.n) / 5, int(fr.army(f)) / 10, f.cities.size()])
@@ -197,19 +203,32 @@ func _rebuild() -> void:
 	var A: Dictionary = fr.F[fr.me]
 	var B := _body
 	_sel_panel(A)
-	B.add_child(W._sect("Місто"))
+	B.add_child(W._sect("Кристали й стіни"))
 	var cc := fr.city_cost(A)
-	var cb := Ui.btn(("Скасувати" if placing else "Нове місто · %d досвіду" % cc), "" if placing else "pri", "" if placing else "building", func():
+	var cb := Ui.btn(("Скасувати" if placing else "Новий кристал · %d антиматерії" % cc), "" if placing else "pri", "" if placing else "building", func():
 		var on := not placing
 		_select({})
 		placing = on
+		walling = false
 		if not placing:
 			map.front.ghost = -1
 		_key = "")
 	cb.disabled = not placing and float(A.xp) < cc
 	cb.size_flags_horizontal = Control.SIZE_FILL
 	B.add_child(cb)
-	B.add_child(Ui.note("Клікніть на своїй землі: місто набирає військо й досвід, менше за столицю." if placing else "Столиця дає %.0f військ і %.0f досвіду на секунду, місто — %.0f і %.2f." % [Front.CAP_UPS, Front.CAP_XP, Front.CITY_UPS, Front.CITY_XP], Ui.MUTED))
+	B.add_child(Ui.note("Клікніть на своїй землі: малий кристал виробляє частинки й антиматерію, менше за великий." if placing else "Великий кристал дає %.0f частинок і %.0f антиматерії на секунду, малий — %.0f і %.2f." % [Front.CAP_UPS, Front.CAP_XP, Front.CITY_UPS, Front.CITY_XP], Ui.MUTED))
+	var wb := Ui.btn(("Досить стін" if walling else "Зводити стіни · %d за грань" % int(Front.WALL_COST)), "" if walling else "pri", "" if walling else "shield", func():
+		var on := not walling
+		_select({})
+		walling = on
+		placing = false
+		map.front.ghost = -1
+		_key = "")
+	wb.disabled = not walling and float(A.xp) < Front.WALL_COST
+	wb.size_flags_horizontal = Control.SIZE_FILL
+	B.add_child(wb)
+	if walling:
+		B.add_child(Ui.note("Затисніть ліву кнопку й ведіть уздовж граней клітинок біля своєї землі. Стіна %d с не дає захопити клітинки за нею. Мапу рухайте правою кнопкою." % int(Front.WALL_T), Ui.MUTED))
 	B.add_child(W._sect("Покращення"))
 	var grid := GridContainer.new()
 	grid.columns = 2
@@ -237,17 +256,17 @@ func _rebuild() -> void:
 func _sel_panel(A: Dictionary) -> void:
 	var B := _body
 	if sel.is_empty():
-		B.add_child(W._sect("Військо"))
-		B.add_child(Ui.note("Клікніть на своє місто або загін, потім — на землю, куди йти. Загін бере землю навколо себе трикутник за трикутником і йде далі лише по взятій.", Ui.MUTED))
+		B.add_child(W._sect("Частинки"))
+		B.add_child(Ui.note("Клікніть на свій кристал або рій, потім — на землю, куди летіти. Рій захоплює клітинки навколо себе одну за одною і летить далі лише над захопленими.", Ui.MUTED))
 		var L := []
 		for i in A.cities.size():
 			var c: Dictionary = A.cities[i]
 			var n: int = i
-			L.append(Ui.btn(("Столиця" if c.cap else "Місто %d" % i) + " · %d" % int(c.n), "sm", "", func(): _select({"k": "city", "i": n})))
+			L.append(Ui.btn(("Великий кристал · %d" % int(c.n)) if c.cap else ("Кристал %d · %d" % [i, int(c.n)]), "sm", "", func(): _select({"k": "city", "i": n})))
 		var mine: Array = fr.troops.filter(func(q): return q.f == fr.me)
 		for q in mine.slice(0, 6):
 			var id: int = q.id
-			L.append(Ui.btn("Загін · %d" % int(ceil(q.n)), "sm", "", func(): _select({"k": "troop", "id": id})))
+			L.append(Ui.btn("Рій · %d" % int(ceil(q.n)), "sm", "", func(): _select({"k": "troop", "id": id})))
 		var fl := HFlowContainer.new()
 		fl.add_theme_constant_override("h_separation", 6)
 		fl.add_theme_constant_override("v_separation", 6)
@@ -257,20 +276,20 @@ func _sel_panel(A: Dictionary) -> void:
 		return
 	if sel.k == "city":
 		var c: Dictionary = A.cities[int(sel.i)]
-		B.add_child(W._sect("Столиця" if c.cap else "Місто"))
-		B.add_child(Ui.label("У місті %d із %d військ · +%.1f/с" % [int(c.n), int(fr.c_max(A, c)), fr.c_ups(A, c)], 13, Ui.FG))
-		B.add_child(Ui.note("Скільки взяти в загін:", Ui.MUTED))
+		B.add_child(W._sect("Великий кристал" if c.cap else "Кристал"))
+		B.add_child(Ui.label("У кристалі %d із %d частинок · +%.1f/с" % [int(c.n), int(fr.c_max(A, c)), fr.c_ups(A, c)], 13, Ui.FG))
+		B.add_child(Ui.note("Скільки частинок випустити:", Ui.MUTED))
 		var pick := func(v) -> void:
 			frac = v
 			_key = ""
 		B.add_child(Ui.seg([[.25, "25%"], [.5, "50%"], [.75, "75%"], [1.0, "100%"]], frac, pick, true))
-		B.add_child(Ui.label("Загін: %d військ. Клікніть на землю — він піде туди." % int(floorf(float(c.n) * frac)), 12, Ui.FG2))
+		B.add_child(Ui.label("Рій: %d частинок. Клікніть на землю — він полетить туди." % int(floorf(float(c.n) * frac)), 12, Ui.FG2))
 	else:
 		var q: Variant = fr.troop(int(sel.id))
-		B.add_child(W._sect("Загін"))
-		var st := "У бою" if q.fight else ("Тримає землю" if q.idle else "У дорозі")
-		B.add_child(Ui.label("%d військ · %s" % [int(ceil(q.n)), st], 13, Ui.FG))
-		B.add_child(Ui.note("Клікніть на землю — загін піде туди.", Ui.MUTED))
+		B.add_child(W._sect("Рій"))
+		var st := "У бою" if q.fight else ("Тримає землю" if q.idle else "Летить")
+		B.add_child(Ui.label("%d частинок · %s" % [int(ceil(q.n)), st], 13, Ui.FG))
+		B.add_child(Ui.note("Клікніть на землю — рій полетить туди.", Ui.MUTED))
 	var cb := Ui.btn("Скасувати вибір", "sm", "", func(): _select({}))
 	B.add_child(cb)
 
@@ -289,6 +308,7 @@ func _select(s: Dictionary) -> void:
 	map.front.sel = s
 	if not s.is_empty():
 		placing = false
+		walling = false
 		map.front.ghost = -1
 	_key = ""
 
@@ -309,7 +329,7 @@ func _up_tile(A: Dictionary, k: String) -> Control:
 	b.tooltip_text = "%s: +%d%% за рівень. Зараз +%d%%." % [u[0], roundi(float(u[2]) * 100), roundi(float(u[2]) * 100 * lv)]
 	var v := Ui.vbox(3, [Ui.hbox(6, [Ui.icon(String(u[1]), 15, Ui.ACCENT if can else Ui.MUTED), Ui.label(String(u[0]), 13, Ui.FG)]),
 		Ui.label("Рівень %d / %d" % [lv, Front.UP_MAX], 11, Ui.FG2),
-		Ui.num("найвищий" if lv >= Front.UP_MAX else "%d досвіду" % cost, 11, Ui.ACCENT if can else Ui.MUTED)])
+		Ui.num("найвищий" if lv >= Front.UP_MAX else "%d антиматерії" % cost, 11, Ui.ACCENT if can else Ui.MUTED)])
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for c in v.get_children():
 		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -329,18 +349,54 @@ func _act(r: Dictionary) -> void:
 
 
 # ================================================================ the map
-func _tri_at(mp: Vector2) -> int:
+func _sq_at(mp: Vector2) -> int:
 	var w: Variant = map.camera.pick_plane(mp)
 	if w == null:
 		return -1
-	return fr.tri_at(w.x, w.z)
+	return fr.sq_at(w.x, w.z)
+
+
+## raising walls: the button held, every side of a cell the pointer passes near gets one
+func _unhandled_input(ev: InputEvent) -> void:
+	if not visible or fr == null or not walling or fr.over != "":
+		return
+	if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
+		_wall_down = ev.pressed
+		_wall_last = null
+		if ev.pressed:
+			_wall_to(ev.position)
+		get_viewport().set_input_as_handled()
+	elif ev is InputEventMouseMotion and _wall_down:
+		_wall_to(ev.position)
+
+
+func _wall_to(mp: Vector2) -> void:
+	var w: Variant = map.camera.pick_plane(mp)
+	if w == null:
+		return
+	var b := Vector2(w.x, w.z)
+	var a: Vector2 = b if _wall_last == null else _wall_last
+	_wall_last = b
+	var n := maxi(1, int(ceil(a.distance_to(b) / .02)))
+	for k in n + 1:
+		var e := fr.edge_at(a.lerp(b, float(k) / n))
+		if e < 0 or (fr.walls.has(e) and int(fr.walls[e].f) == fr.me):
+			continue
+		var why := fr.wall_why(fr.me, e)
+		if why == "Бракує антиматерії":
+			_act({"tone": "warn", "t": "Стіни більше не буде", "d": why})
+			_wall_down = false
+			return
+		if why == "":
+			fr.act_wall(fr.me, e)
+	_key = ""
 
 
 func _on_click(mp: Vector2) -> void:
 	if fr == null or not visible or fr.over != "":
 		return
 	if placing:
-		var x := _tri_at(mp)
+		var x := _sq_at(mp)
 		if x < 0 or fr.own[x] < 0:
 			return
 		var r := fr.act_city(fr.me, x)
@@ -373,8 +429,9 @@ func _on_click(mp: Vector2) -> void:
 func _unhandled_key_input(e: InputEvent) -> void:
 	if not visible or fr == null or not (e is InputEventKey) or not e.pressed:
 		return
-	if e.keycode == KEY_ESCAPE and (placing or not sel.is_empty()):
+	if e.keycode == KEY_ESCAPE and (placing or walling or not sel.is_empty()):
 		placing = false
+		walling = false
 		map.front.ghost = -1
 		_select({})
 		get_viewport().set_input_as_handled()
@@ -391,7 +448,7 @@ func _hover() -> void:
 	var mp := get_viewport().get_mouse_position() if force_hover.x < 0 else force_hover
 	var x := -1
 	if force_hover.x >= 0 or get_viewport().gui_get_hovered_control() == null:
-		x = _tri_at(mp)
+		x = _sq_at(mp)
 	if x >= 0 and fr.own[x] < 0:
 		x = -1
 	map.front.ghost = x if placing else -1
@@ -401,6 +458,12 @@ func _hover() -> void:
 		map.front.aim = Vector2(w.x, w.z) if w != null else fr.cen[x]
 	map.front.aim_ok = x >= 0
 	map.front.ghost_ok = placing and x >= 0 and fr.city_why(fr.me, x) == ""
+	map.front.wall_e = -1
+	if walling and x >= 0:
+		var w: Variant = map.camera.pick_plane(mp)
+		if w != null:
+			map.front.wall_e = fr.edge_at(Vector2(w.x, w.z))
+			map.front.wall_ok = fr.wall_why(fr.me, map.front.wall_e) == ""
 	if x < 0:
 		_card.visible = false
 		_card_t = -1
@@ -418,14 +481,19 @@ func _hover() -> void:
 		sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		sw.color = o.col
 		var lines := [Ui.hbox(8, [sw, Ui.label(who, 13, Ui.FG, Ui.font("display", 700))]),
-			Ui.label("Гарнізон: %.1f" % (fr.g[x] * fr.dfn(fr.own[x])), 12, Ui.FG2)]
+			Ui.label("Опір: %.1f" % (fr.g[x] * fr.dfn(fr.own[x])), 12, Ui.FG2)]
+		if fr.shielded(x):
+			lines.append(Ui.label("За стіною: не захопити", 12, Ui.ACCENT))
 		if fr.by[x] >= 0:
-			lines.append(Ui.label("Захоплює %s: %d%%" % [("ваш загін" if fr.by[x] == fr.me else String(fr.F[fr.by[x]].name)), int(fr.prog[x] * 100)], 12, Ui.WARN))
+			lines.append(Ui.label("Захоплює %s: %d%%" % [("ваш рій" if fr.by[x] == fr.me else String(fr.F[fr.by[x]].name)), int(fr.prog[x] * 100)], 12, Ui.WARN))
 		if placing:
 			var why := fr.city_why(fr.me, x)
-			lines.append(Ui.label("Тут можна збудувати місто" if why == "" else why, 12, Ui.GOOD if why == "" else Ui.BAD))
+			lines.append(Ui.label("Тут можна виростити кристал" if why == "" else why, 12, Ui.GOOD if why == "" else Ui.BAD))
+		elif walling:
+			var why := fr.wall_why(fr.me, map.front.wall_e)
+			lines.append(Ui.label("Тут можна звести стіну" if why == "" else why, 12, Ui.GOOD if why == "" else Ui.BAD))
 		elif not sel.is_empty():
-			lines.append(Ui.label("Клік — загін піде сюди", 12, Ui.ACCENT))
+			lines.append(Ui.label("Клік — рій полетить сюди", 12, Ui.ACCENT))
 		_card.add_child(Ui.vbox(3, lines))
 	_card.visible = true
 	var vs := get_viewport_rect().size

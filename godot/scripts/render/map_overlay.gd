@@ -222,9 +222,6 @@ func _process_t(_delta: float) -> void:
 		var L: LineLayer = e[1]
 		var px: float = GRID[k][0] * p
 		var wk := clampf(.7 + p / 400, .7, 1.4)
-		if MapVis.off.has("front"):   # «Фронт»: the land in one piece, no grid over it
-			L.visible = false
-			continue
 		if hk >= 0 and k <= hk and hpx >= 6:
 			L.set_style(HI_COL, (1.0 if hk == 3 else 1.8) * dpr * (1.0 if hk == 0 else wk))
 			L.set_alpha(clampf((hpx - 6) / 8, 0, 1))

@@ -1,5 +1,6 @@
 extends RefCounted
-## «Фронт» (test mode): the land of the lattice triangles, troops, cities and upgrades for experience, bots.
+## «Фронт» (test mode): the land in cells (the lattice's squares), swarms, crystals, walls and upgrades for
+## antimatter, bots.
 
 
 static func _game(seed_value: int) -> Front:
@@ -15,27 +16,29 @@ static func _game(seed_value: int) -> Front:
 	return fr
 
 
-## the lattice: every land triangle's neighbours are land triangles that have it as a neighbour too
+## the cells: every land cell's neighbours are land cells that have it as a neighbour too, a side apart
 func test_lattice() -> String:
 	if not ClassDB.class_exists("TRWorldGen"):
 		return "no native module"
 	var fr := _game(777)
 	var land := 0
-	for x in fr.nt:
+	for x in fr.nk:
 		if fr.own[x] < 0:
 			continue
 		land += 1
-		for k in 3:
-			var y: int = fr.nb[x * 3 + k]
+		for k in 4:
+			var y: int = fr.nb[x * 4 + k]
 			if y < 0:
 				continue
 			if fr.own[y] < 0:
 				return "a neighbour in the sea"
-			if not [fr.nb[y * 3], fr.nb[y * 3 + 1], fr.nb[y * 3 + 2]].has(x):
+			if fr.nb[y * 4 + (k + 2) % 4] != x:
 				return "neighbours not both ways: %d %d" % [x, y]
-			if fr.cen[x].distance_to(fr.cen[y]) > PolProd.SQ:
-				return "a neighbour too far"
-	print("    %d triangles, %d land, %d states at war" % [fr.nt, land, fr.F.filter(func(f): return f.act).size()])
+			if absi(y - x) != 1 and absi(y - x) != fr.sw:
+				return "a neighbour not a side apart"
+		if fr.sq_at(fr.cen[x].x, fr.cen[x].y) != x:
+			return "the middle of a cell not on it: %d" % x
+	print("    %d cells, %d land, %d states at war" % [fr.nk, land, fr.F.filter(func(f): return f.act).size()])
 	return ""
 
 
@@ -51,10 +54,10 @@ func test_troops() -> String:
 	# a target: another state's land a little beyond the border nearest the capital
 	var tg := -1
 	var bd := 1e9
-	for x in fr.nt:
+	for x in fr.nk:
 		if fr.own[x] == me:
-			for k in 3:
-				var y: int = fr.nb[x * 3 + k]
+			for k in 4:
+				var y: int = fr.nb[x * 4 + k]
 				if y >= 0 and fr.own[y] != me and fr.cen[y].distance_to(fr.cen[A.cap]) < bd:
 					bd = fr.cen[y].distance_to(fr.cen[A.cap])
 					tg = y
@@ -63,8 +66,8 @@ func test_troops() -> String:
 	var o0: int = fr.own[tg]
 	for k in 12:   # a few triangles deeper into it
 		var best := tg
-		for j in 3:
-			var y: int = fr.nb[tg * 3 + j]
+		for j in 4:
+			var y: int = fr.nb[tg * 4 + j]
 			if y >= 0 and fr.own[y] == o0 and fr.cen[y].distance_to(fr.cen[A.cap]) > fr.cen[best].distance_to(fr.cen[A.cap]):
 				best = y
 		tg = best
@@ -76,8 +79,8 @@ func test_troops() -> String:
 	if absf(float(cap.n) - 50.0) > .01 or fr.troops.size() != 1 or int(fr.troops[0].n) != 50:
 		return "the troop did not take half the city"
 	var q: Dictionary = fr.troops[0]
-	var most := 0   # the most triangles taken in one step
-	var half := 0   # steps with a triangle half taken
+	var most := 0   # the most cells taken in one step
+	var half := 0   # steps with a cell half taken
 	for k in 1200:
 		var a: int = A.n
 		fr.step(Front.TICK)
@@ -86,7 +89,7 @@ func test_troops() -> String:
 			if fr.by[x] == me and fr.prog[x] > .2 and fr.prog[x] < .8:
 				half += 1
 				break
-		var here := fr.tri_at(q.p.x, q.p.y)
+		var here := fr.sq_at(q.p.x, q.p.y)
 		if here >= 0 and fr.own[here] != me and fr.by[here] != me:
 			return "the troop on land not taken"
 		if q.idle:
@@ -103,7 +106,7 @@ func test_troops() -> String:
 		return "the land not taken one by one: %d at once, %d steps half" % [most, half]
 	if q.n >= 50:
 		return "taking cost nothing"
-	print("    took %d triangles, %d units left, %.1f s" % [int(A.n) - n0, int(q.n), fr.t])
+	print("    took %d cells, %d units left, %.1f s" % [int(A.n) - n0, int(q.n), fr.t])
 	# the same troop sent back home, and the drawing between two steps
 	if not fr.act_move(q.id, fr.cen[A.cap]).get("ok", false) or q.idle:
 		return "the troop does not take a new order"
@@ -132,15 +135,79 @@ func test_texture() -> String:
 	if not ClassDB.class_exists("TRWorldGen"):
 		return "no native module"
 	var fr := _game(777)
-	for x in fr.nt:
+	for x in fr.nk:
 		if fr.tex[x * 4] != (fr.own[x] + 1 if fr.own[x] >= 0 else 0):
 			return "the owner wrong at %d" % x
-	var x := fr._own_tri(fr.me)
+	var x := fr._own_sq(fr.me)
 	fr.by[x] = 3
 	fr.prog[x] = .5
 	fr._tex(x)
 	if fr.tex[x * 4 + 1] != 4 or absi(fr.tex[x * 4 + 2] - 127) > 1:
 		return "the taking not shown"
+	return ""
+
+
+## a wall on the side of a cell: it costs antimatter, keeps the cell on it from being taken while it stands,
+## then falls; a wall only by own land
+func test_walls() -> String:
+	if not ClassDB.class_exists("TRWorldGen"):
+		return "no native module"
+	var fr := _game(777)
+	var me := fr.me
+	var A: Dictionary = fr.F[me]
+	# an own cell on the border and the side it shares with another's
+	var k := -1
+	var e := -1
+	for x in fr.nk:
+		if fr.own[x] != me:
+			continue
+		var es := fr._edges(x)
+		for d in 4:
+			var y: int = fr.nb[x * 4 + d]
+			if y >= 0 and fr.own[y] != me and fr.city_at(x) == null:
+				k = x
+				e = es[d]
+		if k >= 0:
+			break
+	if k < 0:
+		return "no border"
+	var c: Array = fr.edge_cells(e)
+	if not (c.has(k)) or fr.edge_at((fr.edge_ends(e)[0] + fr.edge_ends(e)[1]) / 2.0) != e:
+		return "the side of a cell wrong"
+	A.xp = 1.0
+	if fr.act_wall(me, e).get("ok", false):
+		return "a wall without antimatter"
+	A.xp = 10.0
+	if not fr.act_wall(me, e).get("ok", false) or absf(float(A.xp) - (10.0 - Front.WALL_COST)) > .01:
+		return "the wall not raised"
+	if not fr.shielded(k):
+		return "the cell not behind the wall"
+	# an enemy swarm right on it: the cell holds while the wall stands
+	var o: int = c[0] if c[1] == k else c[1]
+	var foe: int = fr.own[o]
+	fr.troops.append({"id": 999, "f": foe, "n": 400.0, "p": fr.cen[k], "pp": fr.cen[k], "path": PackedVector2Array(), "wi": 0, "idle": true, "fight": false})
+	for s in int(10.0 / Front.TICK):
+		fr._troop(fr.troops[0])
+		if fr.own[k] != me:
+			return "a cell behind a wall taken"
+	fr.t += Front.WALL_T
+	fr._wall_t = 0.0
+	fr._tick()
+	if fr.walls.has(e) or fr.shielded(k):
+		return "the wall stands for ever"
+	for s in int(20.0 / Front.TICK):
+		if fr.troop(999) == null:
+			break
+		fr._troop(fr.troop(999))
+	if fr.own[k] == me:
+		return "the cell not taken after the wall fell"
+	# far from own land: no wall
+	for x in fr.nk:
+		var es := fr._edges(x)
+		if fr.own[x] >= 0 and fr.own[x] != me and es[1] >= 0 and fr.own[x + 1] >= 0 and fr.own[x + 1] != me:
+			if fr.wall_why(me, es[1]) == "":
+				return "a wall far from own land"
+			break
 	return ""
 
 
@@ -157,7 +224,7 @@ func test_cities_and_upgrades() -> String:
 	if fr.act_city(me, A.cap).get("ok", false):
 		return "a city on the capital"
 	var far := -1
-	for x in fr.nt:
+	for x in fr.nk:
 		if fr.own[x] == me and fr.cen[x].distance_to(fr.cen[A.cap]) > Front.CITY_GAP * 1.2:
 			far = x
 			break
