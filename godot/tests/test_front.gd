@@ -1,5 +1,5 @@
 extends RefCounted
-## «Фронт» (test mode): the land of the lattice triangles, waves of units, cities and upgrades for experience, bots.
+## «Фронт» (test mode): the land of the lattice triangles, troops, cities and upgrades for experience, bots.
 
 
 static func _game(seed_value: int) -> Front:
@@ -39,59 +39,108 @@ func test_lattice() -> String:
 	return ""
 
 
-## a wave: it takes the land on its way and round the target, leaves its rest as the garrison; the more units
-## win; a reinforcement adds to the garrison
-func test_waves() -> String:
+## a troop out of a city: it takes the share asked, drives over the land and takes the triangles ahead one by
+## one (never all at once), moves on only over taken land, stays at its goal; a click on it sends it again
+func test_troops() -> String:
 	if not ClassDB.class_exists("TRWorldGen"):
 		return "no native module"
 	var fr := _game(777)
 	var me := fr.me
 	var A: Dictionary = fr.F[me]
-	# a target: another state's triangle near the border
+	var cap: Dictionary = A.cities[0]
+	# a target: another state's land a little beyond the border nearest the capital
 	var tg := -1
+	var bd := 1e9
 	for x in fr.nt:
 		if fr.own[x] == me:
 			for k in 3:
 				var y: int = fr.nb[x * 3 + k]
-				if y >= 0 and fr.own[y] != me:
+				if y >= 0 and fr.own[y] != me and fr.cen[y].distance_to(fr.cen[A.cap]) < bd:
+					bd = fr.cen[y].distance_to(fr.cen[A.cap])
 					tg = y
-		if tg >= 0:
-			break
 	if tg < 0:
 		return "no border"
+	var o0: int = fr.own[tg]
+	for k in 12:   # a few triangles deeper into it
+		var best := tg
+		for j in 3:
+			var y: int = fr.nb[tg * 3 + j]
+			if y >= 0 and fr.own[y] == o0 and fr.cen[y].distance_to(fr.cen[A.cap]) > fr.cen[best].distance_to(fr.cen[A.cap]):
+				best = y
+		tg = best
 	var n0: int = A.n
-	A.pool = 100.0
-	var r := fr.act_send(me, tg, .5)
+	cap.n = 100.0
+	var r := fr.act_city_send(me, 0, fr.cen[tg], .5)
 	if not r.get("ok", false):
-		return "no wave: " + str(r)
-	if absf(float(A.pool) - 50.0) > .01:
-		return "the wave did not take half the army"
-	for k in 100:
-		fr.step(.1)
+		return "no troop: " + str(r)
+	if absf(float(cap.n) - 50.0) > .01 or fr.troops.size() != 1 or int(fr.troops[0].n) != 50:
+		return "the troop did not take half the city"
+	var q: Dictionary = fr.troops[0]
+	var most := 0   # the most triangles taken in one step
+	var half := 0   # steps with a triangle half taken
+	for k in 1200:
+		var a: int = A.n
+		fr.step(Front.TICK)
+		most = maxi(most, int(A.n) - a)
+		for x in fr._wip:
+			if fr.by[x] == me and fr.prog[x] > .2 and fr.prog[x] < .8:
+				half += 1
+				break
+		var here := fr.tri_at(q.p.x, q.p.y)
+		if here >= 0 and fr.own[here] != me and fr.by[here] != me:
+			return "the troop on land not taken"
+		if q.idle:
+			break
+	if not q.idle:
+		return "the troop never got there"
+	for k in 60:   # it holds the land round it
+		fr.step(Front.TICK)
 	if fr.own[tg] != me:
-		return "the target not taken"
-	if int(A.n) <= n0 + 10:
+		return "the goal not taken"
+	if int(A.n) <= n0 + 5:
 		return "too little land taken: %d" % (int(A.n) - n0)
-	if fr.waves.any(func(w): return w.f == me):
-		return "the wave still goes"
-	if fr.occ[tg] != 128 + me + 1:
-		return "the map does not show it"
-	# a garrison stronger than a wave holds
+	if most > 3 or half < 5:
+		return "the land not taken one by one: %d at once, %d steps half" % [most, half]
+	if q.n >= 50:
+		return "taking cost nothing"
+	print("    took %d triangles, %d units left, %.1f s" % [int(A.n) - n0, int(q.n), fr.t])
+	# the same troop sent back home, and the drawing between two steps
+	if not fr.act_move(q.id, fr.cen[A.cap]).get("ok", false) or q.idle:
+		return "the troop does not take a new order"
+	fr.step(Front.TICK * 1.5)
+	var p0: Vector2 = fr.troop_pos(q)
+	fr.step(Front.TICK * .5)
+	var p1: Vector2 = fr.troop_pos(q)
+	if p0.distance_to(p1) <= 0 or p0.distance_to(p1) > Front.SPD * Front.TICK * 1.5:
+		return "the troop does not glide"
+	# a city's units fight a troop: the bigger side wins, the city falls to it
 	var o: int = fr.F.filter(func(f): return f.act and f.cid != me)[0].cid
-	var x := fr._own_tri(o)
-	fr.g[x] = 1000.0
-	var w := {"f": me, "n": 50.0, "got": [], "gd": {}, "tgt": x, "rein": false}
-	fr.waves.append(w)
-	if fr._take(w, x, true) or fr.own[x] != o or fr.g[x] > 1000.0 - 49.0:
-		return "a weaker wave took a strong garrison"
-	# a reinforcement
-	A.pool = 60.0
-	var g0: float = fr.g[A.cap]
-	fr.act_send(me, A.cap, 1.0)
-	for k in 60:
-		fr.step(.1)
-	if fr.g[A.cap] <= g0:
-		return "the reinforcement did not reach the capital"
+	var oc: Dictionary = fr.F[o].cities[0]
+	oc.n = 5.0
+	fr.troops.append({"id": 999, "f": me, "n": 200.0, "p": fr.cen[int(oc.t)], "pp": fr.cen[int(oc.t)], "path": PackedVector2Array(), "wi": 0, "idle": true, "fight": false})
+	for k in 200:
+		fr._fights()
+		if fr.own[int(oc.t)] == me:
+			break
+	if fr.own[int(oc.t)] != me or not A.cities.any(func(c): return int(c.t) == int(oc.t)):
+		return "a strong troop did not take a weak capital"
+	return ""
+
+
+## the map's texture: owner, taker, progress
+func test_texture() -> String:
+	if not ClassDB.class_exists("TRWorldGen"):
+		return "no native module"
+	var fr := _game(777)
+	for x in fr.nt:
+		if fr.tex[x * 4] != (fr.own[x] + 1 if fr.own[x] >= 0 else 0):
+			return "the owner wrong at %d" % x
+	var x := fr._own_tri(fr.me)
+	fr.by[x] = 3
+	fr.prog[x] = .5
+	fr._tex(x)
+	if fr.tex[x * 4 + 1] != 4 or absi(fr.tex[x * 4 + 2] - 127) > 1:
+		return "the taking not shown"
 	return ""
 
 
@@ -119,6 +168,10 @@ func test_cities_and_upgrades() -> String:
 		return "the city not built"
 	if fr.ups(A) <= u0 or fr.xps(A) <= Front.CAP_XP:
 		return "the city makes nothing"
+	for k in 40:
+		fr.step(Front.TICK)
+	if float(A.cities[1].n) <= 0:
+		return "the city gathers no units"
 	var c0 := fr.up_cost(A, "prod")
 	var u1: float = fr.ups(A)
 	if not fr.act_up(me, "prod").get("ok", false) or fr.ups(A) <= u1 or fr.up_cost(A, "prod") <= c0:
@@ -142,7 +195,7 @@ func test_bots_war() -> String:
 		var line := []
 		for f in fr.F.filter(func(e): return e.act):
 			line.append("%s%d%s" % [f.name.substr(0, 3), int(f.n), "" if f.alive else "†"])
-		print("    %2d min: %s · waves %d" % [m + 1, " ".join(line), fr.waves.size()])
+		print("    %2d min: %s · troops %d" % [m + 1, " ".join(line), fr.troops.size()])
 		if fr.over != "":
 			break
 	var us := (Time.get_ticks_usec() - t0) / maxf(1.0, fr.t / Front.TICK)

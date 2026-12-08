@@ -17,6 +17,9 @@ uniform sampler2D tZ : filter_nearest, repeat_disable;   // a byte a triangle: 0
 uniform vec3 zcol[24];
 uniform bool occ_on = false;   // «Держава»: the occupied (hatched in the holder's colour) and annexed triangles
 uniform sampler2D tO : filter_nearest, repeat_disable;   // one byte a triangle: holder + 1 (+128: annexed)
+uniform bool front_on = false;   // «Фронт»: the land by its holders with smooth borders, the taking shown as it goes
+uniform sampler2D tF : filter_nearest, repeat_disable;   // 4 bytes a triangle: owner + 1, taker + 1, progress
+uniform float fr_sig = .42;   // the reach of a triangle in the smooth borders (lattice squares)
 uniform vec2 MWH = vec2(1800.0, 1200.0);    // texture size
 uniform vec2 WSZ = vec2(22.5, 15.0);        // world size
 uniform vec3 col[120];
@@ -193,6 +196,60 @@ vec3 triCol(vec2 q, float bd, float hatch, vec2 puv, float play, uint ppid, out 
 	L = mix(L, L * 1.08 + vec3(.03, .05, .07) + vec3(.35, .7, .9) * (1. - smoothstep(1.2, 14., bd)) * (.35 + .12 * sin(TIME * 3.)), fs);
 	return mix(w, L, land);
 }
+// «Фронт»: every triangle near the pixel votes for its owner (and, as far as it is taken, for its taker), the
+// nearer the stronger (a gaussian of the distance to its middle); the pixel takes the strongest. The border
+// runs where two are even: smooth, and a triangle being taken pushes it forward bit by bit. edge: 0 on the border
+vec3 frontCol(vec2 q, out float edge) {
+	vec2 fl = floor(q - .5);   // the 4×4 squares round the pixel, centred on it (no seam where the window moves)
+	uint id0 = 0u, id1 = 0u, id2 = 0u, id3 = 0u;
+	float w0 = 0., w1 = 0., w2 = 0., w3 = 0.;
+	float k2 = 1. / (2. * fr_sig * fr_sig);
+	for (int dj = -1; dj <= 2; dj++) {
+		for (int di = -1; di <= 2; di++) {
+			vec2 s = fl + vec2(float(di), float(dj));
+			if (s.x < 0. || s.y < 0. || s.x >= SQWH.x || s.y >= SQWH.y) {
+				continue;
+			}
+			float dg = textureLod(t0, (s + .5) * triS / MWH, 0.).g;
+			for (int h = 0; h < 2; h++) {
+				vec4 e = texelFetch(tF, ivec2(int(s.x) * 2 + h, int(s.y)), 0);
+				uint o = uint(round(e.r * 255.));
+				if (o == 0u) {
+					continue;
+				}
+				vec2 m = dg > .5 ? (h == 0 ? vec2(2. / 3., 1. / 3.) : vec2(1. / 3., 2. / 3.)) : (h == 0 ? vec2(1. / 3.) : vec2(2. / 3.));
+				vec2 d = s + m - q;
+				float w = exp(-dot(d, d) * k2);
+				uint b = uint(round(e.g * 255.));
+				float p = b > 0u ? e.b : 0.;
+				for (int v = 0; v < 2; v++) {
+					uint u = v == 0 ? o : b;
+					float a = v == 0 ? w * (1. - p) : w * p;
+					if (u == 0u || a <= 0.) {
+						continue;
+					}
+					if (id0 == u || id0 == 0u) { id0 = u; w0 += a; }
+					else if (id1 == u || id1 == 0u) { id1 = u; w1 += a; }
+					else if (id2 == u || id2 == 0u) { id2 = u; w2 += a; }
+					else if (id3 == u || id3 == 0u) { id3 = u; w3 += a; }
+				}
+			}
+		}
+	}
+	// the strongest two
+	uint ba = id0, bb = 0u;
+	float wa = w0, wb = 0.;
+	if (w1 > wa) { bb = ba; wb = wa; ba = id1; wa = w1; } else if (w1 > wb) { bb = id1; wb = w1; }
+	if (w2 > wa) { bb = ba; wb = wa; ba = id2; wa = w2; } else if (w2 > wb) { bb = id2; wb = w2; }
+	if (w3 > wa) { bb = ba; wb = wa; ba = id3; wa = w3; } else if (w3 > wb) { bb = id3; wb = w3; }
+	float sd = (wa - wb) / max(wa + wb, 1e-5);
+	float aw = clamp(fwidth(sd), 1e-4, .25);
+	edge = smoothstep(aw * .6, aw * 2.2, sd);
+	vec3 ca = cc(ba), cb = bb > 0u ? cc(bb) : ca;
+	vec3 L = mix(cb, ca, .5 + .5 * smoothstep(0., aw * 1.2, sd));
+	L *= mix(.86, 1., smoothstep(0., .45, sd));   // a little darker along the border inside
+	return mix(L * .45, L, mix(1., edge, step(.5, float(bb > 0u))));
+}
 vec3 srgb_to_linear(vec3 c) {
 	return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
 }
@@ -271,6 +328,11 @@ void fragment() {
 			land = mix(land, ln, k);
 		}
 		land = step(.5, land);
+		if (front_on && !edit_on) {   // computed everywhere (its fwidth wants all the pixels), used on land
+			float fe_;
+			vec3 fc = frontCol(q, fe_);
+			c = mix(c, fc, land);
+		}
 		is_land = land * step(0., sd);
 		// ---- state border: soft shade along the line (the line itself is drawn by the overlay)
 		float bl = max(bd - .78, 0.);
@@ -279,7 +341,7 @@ void fragment() {
 		// a few screen pixels wide at any zoom (a fixed width in the texture's units blurred into a broad band up
 		// close); none in the dark of the countries out of play
 		float halo = (1. - smoothstep(lw, lw + px * 3., bl)) * .25;
-		c = mix(c, c * .72, halo * land * play);
+		c = mix(c, c * .72, halo * land * play * (front_on ? 0. : 1.));
 		// ---- board grid shimmer on the water
 		c += vec3(.6, .8, 1.) * g1 * .03 * (1. - land * .75) + vec3(.6, .8, 1.) * g2 * .05 * (1. - land * .6);
 		c = mix(cf, c, mask);

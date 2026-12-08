@@ -941,6 +941,10 @@ func _on_world(w: Dictionary) -> void:
 			fr.auto_me = _args.has("frauto")
 		if _args.has("frplace"):   # --frplace: a city being placed
 			front_ui.placing = true
+		if _args.has("frsel"):   # --frsel=x,y: the capital picked, the pointer there
+			front_ui._select({"k": "city", "i": 0})
+			var v: PackedStringArray = String(_args.frsel).split(",")
+			front_ui.force_hover = Vector2(float(v[0]), float(v[1]))
 	elif _args.has("company") and session.arcade:   # test: «Аркада» in the biggest country offered, a few days played
 		var big: int = session.choices[0].id
 		var bn := 0
@@ -2358,7 +2362,7 @@ func _play_arcade(pid: int) -> void:
 func _front_dark(on: bool) -> void:
 	var off := {}
 	if on:
-		for k in ["hub", "v_road", "v_rail", "v_sea", "v_air", "mark", "fuel", "s_city", "s_town", "cp", "r2", "r3", "roads", "rail", "rails", "port", "air", "toll", "hban"]:
+		for k in ["hub", "v_road", "v_rail", "v_sea", "v_air", "mark", "fuel", "s_city", "s_town", "cp", "r2", "r3", "roads", "rail", "rails", "port", "air", "toll", "hban", "front"]:
 			off[k] = true
 	MapVis.off = off
 	MapVis.ver += 1

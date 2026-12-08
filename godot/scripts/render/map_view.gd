@@ -550,26 +550,26 @@ func set_occupation(data: PackedByteArray, sqw: int, sqh: int) -> void:
 		_mat.set_shader_parameter("tO", ImageTexture.create_from_image(Image.create_from_data(sqw * 2, sqh, false, Image.FORMAT_R8, data)))
 
 
-## «Фронт»: the holders of the triangles, several times a second — one texture, its data replaced
-var _occ_img: Image
-var _occ_tex: ImageTexture
+## «Фронт»: the triangles' owners, takers and progress (Front.tex, 4 bytes a triangle), several times a second —
+## one texture, its data replaced; the shader draws smooth borders from them
+var _fr_img: Image
+var _fr_tex: ImageTexture
 
 
-func set_occupation_fast(data: PackedByteArray, sqw: int, sqh: int) -> void:
-	if _occ_img == null or _occ_img.get_width() != sqw * 2 or _occ_img.get_height() != sqh:
-		_occ_img = Image.create_from_data(sqw * 2, sqh, false, Image.FORMAT_R8, data)
-		_occ_tex = ImageTexture.create_from_image(_occ_img)
-		_mat.set_shader_parameter("tO", _occ_tex)
+func set_front(data: PackedByteArray, sqw: int, sqh: int) -> void:
+	if _fr_img == null or _fr_img.get_width() != sqw * 2 or _fr_img.get_height() != sqh:
+		_fr_img = Image.create_from_data(sqw * 2, sqh, false, Image.FORMAT_RGBA8, data)
+		_fr_tex = ImageTexture.create_from_image(_fr_img)
 	else:
-		_occ_img.set_data(sqw * 2, sqh, false, Image.FORMAT_R8, data)
-		_occ_tex.update(_occ_img)
-		_mat.set_shader_parameter("tO", _occ_tex)
-	_mat.set_shader_parameter("occ_on", true)
+		_fr_img.set_data(sqw * 2, sqh, false, Image.FORMAT_RGBA8, data)
+		_fr_tex.update(_fr_img)
+	_mat.set_shader_parameter("tF", _fr_tex)
+	_mat.set_shader_parameter("front_on", true)
 
 
-func occupation_off() -> void:
-	_mat.set_shader_parameter("occ_on", false)
-	_occ_img = null
+func front_off() -> void:
+	_mat.set_shader_parameter("front_on", false)
+	_fr_img = null
 
 
 func focus_set(cids: Dictionary, edge_cps: bool = true) -> void:
@@ -747,7 +747,7 @@ func apply_vis() -> void:
 		overlay.vis_mway = MapVis.vis("r3")
 		for k in ["rail", "rail_case"]:
 			L[k].visible = MapVis.vis("rail")
-		L.borders.visible = not (mode == "pol" and not MapVis.vis("pol_b"))
+		L.borders.visible = not (mode == "pol" and not MapVis.vis("pol_b")) and not MapVis.off.has("front")   # «Фронт»: its own borders
 		if L.has("toll"):
 			L.toll.visible = MapVis.vis("toll") and MapVis.vis("r3")
 		if L.has("hban"):   # the bans lie on the roads: hidden with them
