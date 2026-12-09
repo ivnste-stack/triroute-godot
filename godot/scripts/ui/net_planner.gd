@@ -470,7 +470,7 @@ func click(mp: Vector2) -> void:
 	if not Sim.lp_is_w(q) and not sim.co_scope(sim.PL[q]):   # the industry: a country with no permit yet
 		acted.emit({"tone": "warn", "t": "%s: тут поки не можна працювати" % sim.PL[q].name, "d": "Потрібні ліцензія «%s» і дозвіл на роботу в країні %s" % [D.LIC[NetInd.LIC_INTL].n, sim.states[sim.PL[q].cid].name]})
 		return
-	var shut: String = sim.ind_path_why(seg.p) if m == "road" or m == "rail" else ""
+	var shut: String = sim.ind_path_why(seg.p, -1 if Sim.lp_is_w(last) else last, -1 if Sim.lp_is_w(q) else q) if m == "road" or m == "rail" else ""
 	if shut != "":
 		acted.emit({"tone": "warn", "t": "Шлях через %s закритий" % shut, "d": "Без ліцензії «%s» і дозволу країни туди не можна, навіть транзитом. Клікніть на дорозі, щоб об'їхати" % D.LIC[NetInd.LIC_INTL].n})
 		return

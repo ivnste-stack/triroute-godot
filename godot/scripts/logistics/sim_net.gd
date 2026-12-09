@@ -163,25 +163,29 @@ func inc_seen(cid: int) -> bool:
 
 ## the industry: the first country on a way (x, z pairs) the company may not work in yet ("" — none): a run
 ## may not cross it, not even in transit
-## the countries a path goes through, in order (each once)
+## the countries a path goes through between its ends, in order (each once; the ends' own cells left out, as
+## in ind_path_why)
 func path_cids(p: PackedFloat32Array) -> Array:
 	var out := []
-	for i in range(0, p.size() - 1, 2):
+	for i in range(2, p.size() - 3, 2):
 		var cid: int = gen.state_at(p[i], p[i + 1])
 		if cid >= 0 and cid < states.size() and not cid in out:
 			out.append(cid)
 	return out
 
 
-func ind_path_why(p: PackedFloat32Array) -> String:
+## the first closed country on a road or rail path ("" — none); a, b: the towns at its ends, when known. A run
+## from home to home may cross a neighbour in transit (a country whose own roads between its towns go abroad
+## would otherwise have towns no run reaches without the international licence); the ends themselves are left
+## out (a town by a border may sit on the neighbour's cell of the map: its country is the town's own)
+func ind_path_why(p: PackedFloat32Array, a := -1, b := -1) -> String:
 	if not CO.has("ind"):
 		return ""
-	# from home to home: a domestic run may cross a neighbour in transit (a country whose own roads between its
-	# towns go abroad would otherwise have towns no run can reach without the international licence)
-	if CO.hq != null and p.size() >= 4:
+	if CO.hq != null and a >= 0 and b >= 0:
 		var home: int = PL[CO.hq].cid
-		if gen.state_at(p[0], p[1]) == home and gen.state_at(p[p.size() - 2], p[p.size() - 1]) == home:
+		if int(PL[a].cid) == home and int(PL[b].cid) == home:
 			return ""
+	p = p.slice(2, p.size() - 2) if p.size() > 4 else PackedFloat32Array()
 	var seen := {}
 	for i in range(0, p.size() - 1, 2):
 		var cid: int = gen.state_at(p[i], p[i + 1])
@@ -905,7 +909,7 @@ func net_leg_route(m: String, a: int, b: int, via: Array, av: String = "") -> Va
 	if m == "road" and CO.has("ind") and via.is_empty():
 		# the industry: the road keeps to the countries the company may work in (around the closed ones)
 		var r1: Variant = co_route(m, a, b)
-		if r1 == null or ind_path_why(r1.p) == "":
+		if r1 == null or ind_path_why(r1.p, a, b) == "":
 			return r1
 		var p1: PackedFloat32Array = gen.node_path_avoid(PL[a].node, PL[b].node, _closed_nodes(), PackedFloat64Array())
 		if p1.size() < 4:
@@ -1090,7 +1094,7 @@ func net_calc(spec: Dictionary) -> Dictionary:
 			if r == null:
 				res.why = "Немає маршруту %s → %s" % [PL[a].name, PL[b].name]
 				return res
-			var shut := ind_path_why(r.p) if m == "road" or m == "rail" else ""
+			var shut := ind_path_why(r.p, a, b) if m == "road" or m == "rail" else ""
 			if shut != "":   # the industry: no way through a country the company may not work in
 				res.why = "Маршрут %s → %s проходить через %s: там поки не можна працювати" % [PL[a].name, PL[b].name, shut]
 				return res

@@ -305,6 +305,11 @@ static func off_max(sim: Variant) -> int:
 ## the terms of a link as a contract (null: no way to it)
 ## pmax: the shipment no bigger than this (a «попутний» offer: the room left in the vehicle); every_fix: the
 ## shipments on this schedule (the anchor's, so both are loaded together)
+## the difficulty: how well the shippers pay, how hard they fine a missed delivery or a broken contract
+const DIFF_RATE := [1.12, 1.0, .9]
+const DIFF_PEN := [.6, 1.0, 1.4]
+
+
 static func terms(sim: Variant, L: Dictionary, pmax := 0.0, every_fix := 0) -> Variant:
 	var I := of(sim)
 	var A: Dictionary = I.pl[L.a]
@@ -343,7 +348,7 @@ static func terms(sim: Variant, L: Dictionary, pmax := 0.0, every_fix := 0) -> V
 	var r := Mulberry.new((int(sim.seed_value) * 13 + int(L.id) * 977 + int(sim.day)) & 0xFFFFFFFF)
 	var months: int = MONTHS[int(r.next() * MONTHS.size())]
 	var pk: float = (sim.price_k(Pa.cid) + sim.price_k(Pb.cid)) / 2
-	var rate: float = ref.c / one * 1.8 * float(cg.k) * pk * (.95 + r.next() * .25) * float(TERM_K[months]) * (1.1 if Pa.land != Pb.land else 1.0)
+	var rate: float = ref.c / one * 1.8 * DIFF_RATE[clampi(int(sim.diff), 0, 2)] * float(cg.k) * pk * (.95 + r.next() * .25) * float(TERM_K[months]) * (1.1 if Pa.land != Pb.land else 1.0)
 	var ln := 0.0
 	var via := []   # the countries the road or rail way crosses between the two (a transit one may be closed)
 	var vl := []
@@ -791,7 +796,7 @@ static func _via_shut(sim: Variant, O: Dictionary) -> String:
 	var shut := ""
 	for x in O.get("vl", []):
 		var r: Variant = sim.net_leg_route(String(x[0]), int(x[1]), int(x[2]), [])
-		shut = sim.ind_path_why(r.p) if r != null else sim.states[int(O.get("via")[0])].name
+		shut = sim.ind_path_why(r.p, int(x[1]), int(x[2])) if r != null else sim.states[int(O.get("via")[0])].name
 		if shut != "":
 			break
 	O.vs = [key, shut]
@@ -1011,7 +1016,7 @@ static func end(sim: Variant, cid: int) -> Dictionary:
 	if C.is_empty():
 		return {}
 	var left: float = maxf(0.0, (float(C.until) - sim.day) / 30.0)
-	var fine: float = round(float(C.tpm) * float(C.rate) * minf(left, 3.0) * .15)
+	var fine: float = round(float(C.tpm) * float(C.rate) * minf(left, 3.0) * .15 * DIFF_PEN[clampi(int(sim.diff), 0, 2)])
 	sim.CO.cash -= fine
 	sim.CO.m.claims = float(sim.CO.m.get("claims", 0.0)) + fine
 	sim.CO.rating = JS.clamp_js(sim.CO.rating - .2, 1, 5)
@@ -1099,7 +1104,7 @@ static func month(sim: Variant) -> void:
 		link_ok[int(C.ln)] = sh
 		var pen := 0.0
 		if done > 0 and sh < OK_SHARE:
-			pen = round(float(C.m.bad) * float(C.rate) * PEN)
+			pen = round(float(C.m.bad) * float(C.rate) * PEN * DIFF_PEN[clampi(int(sim.diff), 0, 2)])
 			sim.CO.cash -= pen
 			sim.CO.m.claims = float(sim.CO.m.get("claims", 0.0)) + pen
 			C.tot.pen += pen

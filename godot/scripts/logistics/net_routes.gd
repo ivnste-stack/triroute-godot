@@ -59,7 +59,7 @@ static func check(sim: Variant, R: Dictionary) -> String:
 				return "Немає шляху %s → %s" % [sim.PL[st[i - 1]].name, sim.PL[st[i]].name]
 			if not sim.co_scope(sim.PL[st[i]]):
 				return "%s: тут поки не можна працювати" % sim.PL[st[i]].name
-			var shut: String = sim.ind_path_why(r.p) if R.m == "road" or R.m == "rail" else ""
+			var shut: String = sim.ind_path_why(r.p, st[i - 1], st[i]) if R.m == "road" or R.m == "rail" else ""
 			if shut != "":
 				return "Шлях %s → %s проходить через %s: там поки не можна працювати" % [sim.PL[st[i - 1]].name, sim.PL[st[i]].name, shut]
 	if not range(st.size()).any(func(i): return can_load(R, i)):
