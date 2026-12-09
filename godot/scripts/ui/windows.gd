@@ -1210,7 +1210,8 @@ func _job_row(j: Dictionary) -> PanelContainer:
 	var prog := clampf(e / j.tot, 0, 1)
 	var left := maxf(0, j.tot - e)
 	var late_by: float = sim.day + left - j.dl
-	var head := Ui.hbox(8, [_place(j.k.from, 14, true, false), Ui.label("→", 14), _place(j.k.to, 14, true, false), Ui.spacer(),
+	var head := Ui.hbox(8, [_place(j.k.from, 14, true, false), Ui.label("→", 14), _place(j.k.to, 14, true, false)] + \
+		([_ctr_tag()] if j.get("net") != null and not j.get("ret") and run_ctr(sim, int(j.net.run)) else []) + [Ui.spacer(),
 		Ui.label("%s%s · %s · %s т" % [T.n, (" ×%d" % j.n) if j.get("n", 1) > 1 else "", cg_n, j.k.tons] if not (j.get("net") != null and int(j.net.n) == 0) \
 			else "%s · без вантажу, по %s" % [T.n, cg_n], 13, Ui.FG2)])   # an empty leg of a run: on its way to load
 	var bad: bool = j.get("hold", 0) > 0 or j.get("lost", false)
@@ -1326,11 +1327,36 @@ func _load_row(r: Dictionary) -> PanelContainer:
 		if c.run == r.id:
 			n += 1
 			tons += c.k.tons
+	if run_ctr(sim, int(r.id)):
+		head.add_child(_ctr_tag())
 	head.add_child(Ui.label("%s · вантажів мережі: %d · %s т" % [T.n if v != null else "Партнер-перевізник", n, Ui.loc(tons)], 13, Ui.FG2))
 	var left := maxf(0, r.t_dep - sim.co_now())
 	var what: String = ("Завантаження в %s" if r.vid >= 0 else "Чекає відправлення партнера в %s") % _pl(r.stops[r.i])
 	var mid := Ui.vbox(5, [head, _meter(1.0, Ui.ACCENT, 0, true), Ui.rich("%s · рушить за %s" % [what, Ui.days(left)], 13)])
-	return _lrow(T.ic, mid, Ui.num(Ui.usd(sim.net_run_pay(r.id)), 14))
+	var row := _lrow(T.ic, mid, Ui.num(Ui.usd(sim.net_run_pay(r.id)), 14))
+	# the vehicle stands in the town while it loads (no dot on the map yet): a click shows that town
+	var pid: int = r.stops[r.i]
+	row.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_pass_clicks(row)
+	row.gui_input.connect(func(e): if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT: goto_place.emit(pid))
+	row.mouse_entered.connect(func(): row.add_theme_stylebox_override("panel", Ui.box(Ui.GLASS_LO, Ui.LINE_HI, 1, Vector4(12, 10, 12, 10))))
+	row.mouse_exited.connect(func(): row.add_theme_stylebox_override("panel", Ui.box(Ui.GLASS_LO, Ui.LINE, 1, Vector4(12, 10, 12, 10))))
+	return row
+
+
+## a run of the network carries a contract's shipment (an industry contract or a contract of the network)
+static func run_ctr(sim: Variant, rid: int) -> bool:
+	for c in sim.CO.net.cs:
+		if int(c.run) == rid and (c.k.has("ictr") or c.k.get("ctr") != null):
+			return true
+	return false
+
+
+## the «Контракт» tag of a row
+static func _ctr_tag() -> Label:
+	var l := Ui.label("КОНТРАКТ", 10, Ui.ACCENT, Ui.font("mono", 700))
+	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return l
 
 
 static func _table_rows(rows: Array, cols: Array) -> VBoxContainer:
@@ -1350,10 +1376,14 @@ func _fleet(body: VBoxContainer) -> void:
 	var f_ok := func(t): return ff == "all" or D.VT[t].mode == ff
 	var groups := {}
 	var order := []
+	var kept := {}   # the vehicles of a contract's route (alternative balance): vehicle id → true
+	if sim.alt():
+		for cid in NetRoutes.ctr_keep(sim).values():
+			kept.merge(cid)
 	for v in CO.veh:
 		if not f_ok.call(v.t):
 			continue
-		var k := "%s:%s:%s" % [v.t, v.loc, v.st]
+		var k := "%s:%s:%s%s" % [v.t, v.loc, v.st, ":c" if kept.has(int(v.id)) else ""]
 		if not groups.has(k):
 			groups[k] = []
 			order.append(k)
@@ -1430,7 +1460,11 @@ func _fleet(body: VBoxContainer) -> void:
 				acts.add_child(_btn("Ремонт", "sm", "gear", func(): _do(sim.act_repair(t, loc)), true, "≈ " + Ui.usd(sim.repair_cost(t, loc))))
 			acts.add_child(_btn("Продати", "sm", "coins", func(): _do(sim.act_sell(t, loc)), true, _tip("Продати одну", "≈ " + Ui.usd(Ty.cost * (.25 + .35 * v.cond / 100)))))
 		var stv: Array = ST.get(v.st, ["—", ""])
-		var pc := Ui.hbox(0, [Ui.pill(stv[0], stv[1])])
+		var pc := Ui.hbox(4, [Ui.pill(stv[0], stv[1])])
+		if kept.has(int(v.id)):
+			var cp := Ui.pill("Контракт", "acc")
+			cp.tooltip_text = "Машина маршруту контракту: вантаж контракту везе лише вона"
+			pc.add_child(cp)
 		var cond_c: Control = _meter(cond / 100, Ui.GOOD if cond > 65 else (Ui.WARN if cond > 40 else Ui.BAD))
 		if D.TANK.has(v.t) and sim.tanks_on():   # the tank: what is left (on a trip: what will be left at its end)
 			var fl := 0.0
@@ -1442,7 +1476,7 @@ func _fleet(body: VBoxContainer) -> void:
 			tl.mouse_filter = Control.MOUSE_FILTER_PASS
 			cond_c = Ui.vbox(1, [cond_c, tl])
 		trs.append([name_c, Ui.label("в дорозі" if v.st == "trip" else _pl(v.loc), 13, Ui.FG2), cond_c, pc, acts])
-	body.add_child(_table([["Тип", 0, false], ["Де", 100, false], ["Стан", 100, false], ["Статус", 76, false], ["Дії", 180, true]], trs, "Техніки немає."))
+	body.add_child(_table([["Тип", 0, false], ["Де", 100, false], ["Стан", 100, false], ["Статус", 150, false], ["Дії", 180, true]], trs, "Техніки немає."))
 	if rows.size() > nmax:
 		body.add_child(_more(rows.size() - nmax, "fmore"))
 	body.add_child(_sect("Купити"))

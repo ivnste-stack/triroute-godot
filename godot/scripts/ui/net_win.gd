@@ -358,7 +358,7 @@ func cs_row(c: Dictionary) -> PanelContainer:
 	if c.st != "move" and c.run >= 0:
 		var r: Variant = _run_of(c)
 		where += " · заброньовано на рейс" + ((" з %s" % _pl(r.stops[0])) if r != null else "")
-	var line := Ui.rich(("[color=#5cc8f2]Контракт[/color] · " if k.get("ctr") != null else "") + "%s · %s т · %s · [color=#%s]%s[/color]%s" % [cg.n, Ui.loc(k.tons), where, _left_col(left).to_html(false), _left_s(left),
+	var line := Ui.rich(("[color=#5cc8f2]Контракт[/color] · " if k.get("ctr") != null or k.has("ictr") else "") + "%s · %s т · %s · [color=#%s]%s[/color]%s" % [cg.n, Ui.loc(k.tons), where, _left_col(left).to_html(false), _left_s(left),
 		(" · [color=#f1c453]пошкоджено %d%%[/color]" % int(c.dmg * 100)) if c.dmg > .02 else ""], 13)
 	var mid := Ui.vbox(4, [head, line])
 	if c.st != "move" and c.run < 0:

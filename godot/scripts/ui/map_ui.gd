@@ -925,6 +925,16 @@ func build_card_for(j: Dictionary) -> void:
 			for c in ncs:
 				tons += c.k.tons
 			rows.append(["Вантаж", "%s · %s т" % [cg.n, Ui.loc(tons)]])
+			var cts := {}   # the contracts whose shipments it carries
+			for c in ncs:
+				if c.k.has("ictr"):
+					var C := NetInd.ctr(sim, int(c.k.ictr))
+					if C.size():
+						cts["%s → %s · %s т/міс" % [sim.PL[C.from].name, sim.PL[C.to].name, Ui.grp(C.tpm)]] = true
+				elif c.k.get("ctr") != null:
+					cts["%s → %s" % [sim.PL[c.k.from].name, sim.PL[c.k.to].name]] = true
+			for t in cts:
+				rows.append(["Контракт", t, Ui.ACCENT])
 		else:
 			rows.append(["Вантаж", "%s · %s т" % [cg.n, Ui.loc(j.k.tons)]])
 		if j.get("lp") and j.lp.plan.legs.size() > 1:
