@@ -137,19 +137,6 @@ vec3 triCol(vec2 q, float bd, float hatch, vec2 puv, float play, uint ppid, out 
 	w = mix(w, deep, smoothstep(.18, .85, depth));
 	w += vec3(.12, .22, .24) * exp(-depth * 45.);
 	w = w * (.84 + .32 * tH) + vec3(0., .035, .045) * (tH - .5);
-	// ---- the swell: slow light bands run across the water triangle by triangle (each triangle one shade, the
-	// low-poly look kept), two crossing swells and a brighter crest now and then; deep water barely, the
-	// shelf more. A few sines a pixel: no cost to speak of
-	if (glint > 0.) {
-		vec2 kc = (fl + cc_) * triS / MWH * WSZ;   // the triangle's centre in world units
-		float s1 = sin(dot(kc, vec2(1.35, .82)) - TIME * .62);
-		float s2 = sin(dot(kc, vec2(-.58, 1.47)) - TIME * .41 + 1.7);
-		float sw = s1 * .6 + s2 * .4;
-		float crest = pow(max(0., sin(dot(kc, vec2(.74, .45)) - TIME * .95 + tH * .8)), 10.);
-		float sk = glint * smoothstep(0., .03, depth) * (1. - .45 * smoothstep(.3, .9, depth));
-		w *= 1. + .075 * sw * sk;
-		w += vec3(.06, .12, .14) * crest * sk;
-	}
 	// ---- glints: now and then a water triangle slowly lights up (or darkens a little) and slowly returns.
 	// Every triangle has its own slow cycle (26…46 s) and is lit only in a short part of it (4…8 s);
 	// only one in five takes part, so at any moment just a few are changing
