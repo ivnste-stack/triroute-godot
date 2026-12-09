@@ -29,6 +29,7 @@ var wall_e := -1             # raising walls: the side of a cell under the point
 var wall_ok := false
 
 var _glow: Texture2D         # a soft round spot of light
+var _ray: Texture2D          # a soft ray of light: brightest along its middle and at its foot, gone at the sides and the top
 var _light: Pass
 var _solid: Pass
 var _shine: Pass
@@ -64,6 +65,15 @@ func _ready() -> void:
 	gt.width = 128
 	gt.height = 128
 	_glow = gt
+	var im := Image.create(64, 128, false, Image.FORMAT_RGBA8)
+	for y in 128:
+		var v := float(y) / 127.0   # 0 the top, 1 the foot
+		var fade := pow(v, 1.25)
+		for x in 64:
+			var u := (float(x) + .5) / 64.0 - .5
+			var h := exp(-pow(u / .3, 2.0)) * .6 + exp(-pow(u / .09, 2.0)) * .4
+			im.set_pixel(x, y, Color(1, 1, 1, clampf(h * fade, 0, 1)))
+	_ray = ImageTexture.create_from_image(im)
 	_light = _pass(_draw_light, true)
 	_solid = _pass(_draw_solid, false)
 	_shine = _pass(_draw_shine, true)
@@ -153,7 +163,7 @@ func _prep() -> void:
 		if h != null:
 			_plate((h as Vector2) + Vector2(10 * dpr, -8 * dpr), str(int(round(float(G.n)))), fr.F[int(G.f)].col, false)
 	for e in _pyr:
-		_plate((e[0] as Vector2) + Vector2(0, (16.0 if e[3] else 12.0) * dpr), str(int(fr.u[int(e[1])])), e[2].col, true)
+		_plate((e[0] as Vector2) + Vector2(0, (14.0 if e[3] else 11.0) * dpr), str(int(fr.u[int(e[1])])), e[2].col, true)
 
 
 ## a plate of numbers: centred on p (mid), or its left bottom at p
@@ -280,45 +290,54 @@ func _beam(G: Dictionary, tl: float, s: float) -> PackedVector2Array:
 	return out
 
 
-## a crystal: a pillar of light rising from its cell — wide at the foot, narrowing upwards, its light pulsing
-## and a band of light running up it, a glow and rings of light on the land round its foot; core: the white
-## middle of it (the shine pass)
+## a crystal: a ray of light rising from its cell — as wide as the cell at its foot, narrowing upwards, soft at
+## its sides and fading to nothing at the top, its light pulsing and a band of light running up it; the cell
+## under it glowing. core: its white middle (the shine pass)
 func _pillar(cv: CanvasItem, e: Array, core: bool) -> void:
 	var big: bool = e[3]
-	var c: Vector2 = fr.cen[int(e[1])]
+	var k: int = e[1]
+	var c: Vector2 = fr.cen[k]
 	var B: Vector2 = e[0]
 	var pxu := maxf(.0001, _px_unit(c))
-	var T: Vector2 = B - Vector2(0, fr.S * (3.0 if big else 2.4) / pxu)   # upright on the screen
+	var T: Vector2 = B - Vector2(0, fr.S * (3.0 if big else 2.3) / pxu)   # upright on the screen
 	var col: Color = e[2].col
-	var ph := float(e[1]) * .37
+	var ph := float(k) * .37
 	var pu := .5 + .5 * sin(_now * 3.0 + ph)
-	var wb := fr.S * (.4 if big else .32) / pxu
+	var wb := fr.S * .5 / pxu * (1.0 if big else .8)   # half its width at the foot: the cell's
+	var wt := wb * .18
+	if core:
+		_ray_quad(cv, B, T, wb * .45, wt * .3, Color(1, 1, 1, .55 + .3 * pu), 0.0, 1.0, 1.0, 1.0)
+		return
+	var pts := _cell_poly(k)
+	if not pts.is_empty():
+		cv.draw_colored_polygon(pts, Color(col, .22 + .18 * pu))
+	_ray_quad(cv, B, T, wb, wt, Color(col.lightened(.15), .75 + .25 * pu), 0.0, 1.0, 1.0, 1.0)
+	# a band of light running up it, soft above and below
+	var h := fmod(_now * .6 + ph, 1.0)
+	var bw := .12
+	var a := .6 * (1.0 - h)
+	_ray_quad(cv, B, T, wb, wt, Color(col.lightened(.55), a), maxf(0.0, h - bw), h, 0.0, 1.0)
+	_ray_quad(cv, B, T, wb, wt, Color(col.lightened(.55), a), h, minf(1.0, h + bw), 1.0, 0.0)
+
+
+## a ray of light from B (its foot, half width w0) to T (its top, half width w1), from f0 to f1 of its height;
+## k0, k1: its brightness there (a band); in slices, so the texture does not bend
+func _ray_quad(cv: CanvasItem, B: Vector2, T: Vector2, w0: float, w1: float, col: Color, f0: float, f1: float, k0: float, k1: float) -> void:
 	var d := (T - B).normalized()
 	var nn := Vector2(-d.y, d.x)
-	var trap := func(w0: float, w1: float, a0: float, a1: float, cl: Color, f0: float = 0.0, f1: float = 1.0) -> void:
-		var p0 := B.lerp(T, f0)
-		var p1 := B.lerp(T, f1)
-		var q0 := lerpf(w0, w1, f0)
-		var q1 := lerpf(w0, w1, f1)
-		cv.draw_polygon(PackedVector2Array([p0 - nn * q0, p0 + nn * q0, p1 + nn * q1, p1 - nn * q1]),
-			PackedColorArray([Color(cl, a0), Color(cl, a0), Color(cl, a1), Color(cl, a1)]))
-	if core:
-		trap.call(wb * .22, wb * .03, .4 + .25 * pu, 0.0, Color.WHITE)
-		var r := wb * (.7 + .2 * pu)
-		cv.draw_texture_rect(_glow, Rect2(B - Vector2(r, r * .6), Vector2(r * 2, r * 1.2)), false, Color(1, 1, 1, .3 + .2 * pu))
-		return
-	# the glow on the land, a ring of light spreading from the foot now and then
-	var g := wb * (3.4 if big else 2.8) * (1.0 + .08 * pu)
-	cv.draw_texture_rect(_glow, Rect2(B - Vector2(g, g * .6), Vector2(g * 2, g * 1.2)), false, Color(col, .35 + .15 * pu))
-	var rp := fmod(_now * .55 + ph, 1.0)
-	var rr := wb * (1.0 + 3.0 * rp)
-	cv.draw_arc(B, rr, 0, TAU, 40, Color(col.lightened(.4), .55 * (1.0 - rp)), 1.6 * dpr, true)
-	# the pillar: a wide soft glow, its body, a band running up
-	trap.call(wb * 1.8, wb * .3, .12 + .08 * pu, 0.0, col)
-	trap.call(wb * 1.1, wb * .18, .16 + .08 * pu, 0.0, col)
-	trap.call(wb * .7, wb * .1, .3 + .2 * pu, 0.0, col.lightened(.3))
-	var h := fmod(_now * .7 + ph, 1.0)
-	trap.call(wb * .8, wb * .12, .35 * (1.0 - h), .35 * (1.0 - h), col.lightened(.6), maxf(0.0, h - .05), h)
+	var n := maxi(2, int(ceil((f1 - f0) * 14.0)))
+	for i in n:
+		var a := lerpf(f0, f1, float(i) / n)
+		var b := lerpf(f0, f1, float(i + 1) / n)
+		var pa := B.lerp(T, a)
+		var pb := B.lerp(T, b)
+		var qa := lerpf(w0, w1, a)
+		var qb := lerpf(w0, w1, b)
+		var ca := Color(col, col.a * lerpf(k0, k1, float(i) / n))
+		var cb := Color(col, col.a * lerpf(k0, k1, float(i + 1) / n))
+		cv.draw_polygon(PackedVector2Array([pa - nn * qa, pa + nn * qa, pb + nn * qb, pb - nn * qb]),
+			PackedColorArray([ca, ca, cb, cb]),
+			PackedVector2Array([Vector2(0, 1.0 - a), Vector2(1, 1.0 - a), Vector2(1, 1.0 - b), Vector2(0, 1.0 - b)]), _ray)
 
 
 # ================================================================ the solid things
