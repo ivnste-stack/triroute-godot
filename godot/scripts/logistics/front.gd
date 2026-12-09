@@ -435,8 +435,9 @@ func _reway(G: Dictionary, w: PackedInt32Array) -> void:
 	G.ptl = clampf(float(G.ptl) - o, 0.0, hs)
 
 
-## an army on its way turned to the cell at point to
-func act_move(f: int, gid: int, to: Vector2) -> Dictionary:
+## an army on its way turned to the cell at point to — all of it, or a share of it split off (a new stream from
+## the cell of its head; the rest goes on)
+func act_move(f: int, gid: int, to: Vector2, frac: float = 1.0) -> Dictionary:
 	var G: Variant = group(gid)
 	if G == null or int(G.f) != f:
 		return {"tone": "warn", "t": "Цієї армії вже немає", "d": ""}
@@ -448,6 +449,17 @@ func act_move(f: int, gid: int, to: Vector2) -> Dictionary:
 	var w := _cells(int(G.cells[int(G.ci)]), dst, f)
 	if w.is_empty():
 		return {"tone": "warn", "t": "Туди не дістатися", "d": "Шлях закривають стіни або море"}
+	if frac < .999:   # a share split off
+		var m := floorf(float(G.n) * clampf(frac, 0, 1))
+		if m < 1 or float(G.n) - m < 1:
+			return {"tone": "warn", "t": "Замало юнітів", "d": "Нема кого відділити"}
+		G.n = float(G.n) - m
+		_gid += 1
+		var H := {"id": _gid, "f": f, "n": m, "s": 0.0, "tl": 0.0, "ps": 0.0, "ptl": 0.0, "ci": 0, "dst": dst, "fight": -1,
+			"stuck": false, "st0": 0.0, "rt": 0.0, "fx_t": 0.0}
+		_way(H, w)
+		groups.append(H)
+		return {"ok": true, "id": _gid, "n": int(m)}
 	_reway(G, w)
 	G.dst = dst
 	G.stuck = false

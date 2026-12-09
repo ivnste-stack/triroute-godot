@@ -128,6 +128,13 @@ func test_units() -> String:
 	var p1 := fr.head(G2, fr.alpha())
 	if p0.distance_to(p1) <= 0 or p0.distance_to(p1) > fr.spd(me) * Front.TICK * 1.01:
 		return "the army does not glide"
+	# a quarter of it split off on its way: a new army, the rest goes on
+	var n2 := float(G2.n)
+	var sp := fr.act_move(me, int(G2.id), fr.cen[cap], .25)
+	if not sp.get("ok", false) or absf(float(G2.n) - (n2 - floorf(n2 * .25))) > .01 or fr.group(int(sp.id)) == null:
+		return "a quarter not split off: %s" % str(sp)
+	G2.n = float(G2.n) + float(fr.group(int(sp.id)).n)   # put back (the test goes on with the whole army)
+	fr.groups.erase(fr.group(int(sp.id)))
 	# turned on its way: to a cell of the player's beside the great crystal
 	var side := -1
 	for j in 4:

@@ -15,7 +15,6 @@ signal over(why: String)
 var session: GameSession
 var fr: Front
 var map: MapView
-var frac := .5                  # the share of the picked cell's units sent
 var placing := false            # a crystal being placed
 var walling := false            # walls being raised (the left button: main locks it from the camera)
 var _wall_down := false
@@ -148,7 +147,7 @@ func _state_key() -> String:
 	for f in fr.F:
 		if f.act:
 			alive.append(int(f.alive))
-	var parts := [placing, walling, frac, int(A.xp), str(sel), _sel_n(), sel_g]
+	var parts := [placing, walling, int(A.xp), str(sel), _sel_n(), sel_g]
 	for f in fr.F:
 		if f.act:
 			parts.append([int(f.n) / 5, int(fr.army(f)) / 10, f.cities.size()])
@@ -240,20 +239,14 @@ func _build_hint(A: Dictionary) -> void:
 	if sel_g >= 0:
 		H.add_child(Ui.label("Армія", 14, Ui.FG, Ui.font("display", 700)))
 		H.add_child(Ui.num("%d" % _sel_n(), 13, Ui.FG2))
-		H.add_child(Ui.label("Клікніть на землю — армія змінить маршрут.", 13, Ui.ACCENT))
+		H.add_child(Ui.label("Клік на землю — уся армія змінить маршрут; Shift — половина, Ctrl — чверть піде окремо.", 13, Ui.ACCENT))
 		H.add_child(Ui.btn("Скасувати", "sm", "", func(): _select(-1)))
 	elif sel >= 0:
 		var c: Variant = fr.city_at(sel)
 		var t: String = ("Великий кристал" if c.cap else "Кристал") if c != null else "Клітинка"
 		H.add_child(Ui.label(t, 14, Ui.FG, Ui.font("display", 700)))
 		H.add_child(Ui.num(("%d / %d · +%.1f/с" % [int(fr.u[sel]), int(fr.c_max(A, c)), fr.c_ups(A, c)]) if c != null else "%d" % int(fr.u[sel]), 13, Ui.FG2))
-		var pick := func(v) -> void:
-			frac = v
-			_key = ""
-		var sg := Ui.seg([[.25, "25%"], [.5, "50%"], [.75, "75%"], [1.0, "100%"]], frac, pick, true)
-		sg.custom_minimum_size.x = 220
-		H.add_child(sg)
-		H.add_child(Ui.label("Побіжить %d. Клікніть на землю — туди." % int(floorf(fr.u[sel] * frac)), 13, Ui.ACCENT))
+		H.add_child(Ui.label("Клік на землю — підуть усі; Shift — половина, Ctrl — чверть.", 13, Ui.ACCENT))
 		H.add_child(Ui.btn("Скасувати", "sm", "", func(): _select(-1)))
 	elif placing:
 		H.add_child(Ui.label("Клікніть на своїй землі — там виросте кристал. Esc — скасувати.", 13, Ui.ACCENT))
@@ -469,7 +462,7 @@ func _on_click(mp: Vector2) -> void:
 		return
 	if sel_g >= 0:   # the picked army turned there
 		var w0: Variant = map.camera.pick_plane(mp)
-		var r0 := fr.act_move(fr.me, sel_g, Vector2(w0.x, w0.z))
+		var r0 := fr.act_move(fr.me, sel_g, Vector2(w0.x, w0.z), _mod_frac())
 		if not r0.get("ok", false):
 			_act(r0)
 			return
@@ -480,11 +473,20 @@ func _on_click(mp: Vector2) -> void:
 		_select(-1 if x == sel or not mine else x)
 		return
 	var w: Variant = map.camera.pick_plane(mp)
-	var r := fr.act_send(fr.me, sel, Vector2(w.x, w.z), frac)
+	var r := fr.act_send(fr.me, sel, Vector2(w.x, w.z), _mod_frac())
 	if not r.get("ok", false):
 		_act(r)
 		return
 	_select(-1)
+
+
+## how many of the picked units go: a plain click — all, with Shift — half, with Ctrl — a quarter
+func _mod_frac() -> float:
+	if Input.is_key_pressed(KEY_CTRL) or Input.is_key_pressed(KEY_META):
+		return .25
+	if Input.is_key_pressed(KEY_SHIFT):
+		return .5
+	return 1.0
 
 
 func _unhandled_key_input(e: InputEvent) -> void:
@@ -495,10 +497,6 @@ func _unhandled_key_input(e: InputEvent) -> void:
 		walling = false
 		map.front.ghost = -1
 		_select(-1)
-		get_viewport().set_input_as_handled()
-	elif e.keycode >= KEY_1 and e.keycode <= KEY_4:   # 1–4: a quarter … all of the picked cell's units
-		frac = (e.keycode - KEY_1 + 1) * .25
-		_key = ""
 		get_viewport().set_input_as_handled()
 
 
