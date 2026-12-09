@@ -440,9 +440,14 @@ static func seg(options: Array, selected: Variant, cb: Callable, fill := false) 
 	var h := hbox(0)
 	p.add_child(h)
 	var btns := []
-	for o in options:   # [value, text]
+	for o in options:   # [value, text(, icon: drawn before the text)]
 		var b := Button.new()
 		b.text = o[1]
+		if o.size() > 2 and o[2] is String and Icons.has(o[2]):
+			b.icon = Icons.tex(o[2], Color.WHITE, 14)
+			b.expand_icon = false
+			b.add_theme_constant_override("icon_max_width", 14)
+			b.add_theme_constant_override("h_separation", 6)
 		b.focus_mode = Control.FOCUS_NONE
 		b.custom_minimum_size.y = 30
 		b.add_theme_font_size_override("font_size", 12)
@@ -460,6 +465,8 @@ static func seg(options: Array, selected: Variant, cb: Callable, fill := false) 
 			for k in ["normal", "hover", "pressed"]:
 				btns[i].add_theme_stylebox_override(k, st if on or k == "normal" else box(ACCENT_SOFT, Color.TRANSPARENT, 0, Vector4(10, 0, 10, 0)))
 			for k in ["font_color", "font_hover_color", "font_pressed_color"]:
+				btns[i].add_theme_color_override(k, ACCENT_INK if on else FG2)
+			for k in ["icon_normal_color", "icon_hover_color", "icon_pressed_color"]:
 				btns[i].add_theme_color_override(k, ACCENT_INK if on else FG2)
 	paint.call(selected)
 	for i in btns.size():
