@@ -540,13 +540,12 @@ func _new_game_dialog() -> void:
 		_ng.seed = randi() % 1000000000
 	if not _ng.mode in NG_MODES.map(func(m): return m[0]):   # the modes left out of the menu (Класичний, Мультимодальний, Аркада): tests only
 		_ng.mode = "alt"
-	var c := Ui.vbox(16)
-	var field := func(name: String, ctl: Control) -> Control:   # the name over its buttons, both in the middle
+	var c := Ui.vbox(12)
+	var field := func(name: String, ctl: Control) -> Control:   # the name on the left, its buttons after it
 		var l := Ui.lbl(name)
-		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		ctl.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		return Ui.vbox(8, [l, ctl])
+		l.custom_minimum_size.x = 130
+		l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		return Ui.hbox(12, [l, ctl])
 	var size_row: Control = field.call("Розмір мапи", Ui.seg(SIZE_N, _ng.size, func(v): _ng.size = v))
 	var base_row: Control = field.call("Основа", Ui.seg([["gen", "Згенерований світ"], ["blank", "Порожній океан"]], _ng.base, func(v): _ng.base = v))
 	var map_vis := func() -> void:
@@ -559,8 +558,8 @@ func _new_game_dialog() -> void:
 	c.add_child(size_row)
 	map_vis.call()
 	c.add_child(field.call("Складність", Ui.seg(DIFF_N, _ng.diff, func(v): _ng.diff = v)))
-	var nat_box := Ui.vbox(16)
-	var front_box := Ui.vbox(16)
+	var nat_box := Ui.vbox(10)
+	var front_box := Ui.vbox(10)
 	c.add_child(field.call("Режим", Ui.seg(NG_MODES, _ng.mode, func(v):
 		_ng.mode = v
 		nat_box.visible = v == "nat"
