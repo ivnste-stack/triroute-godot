@@ -279,6 +279,7 @@ func _generate_in_thread() -> void:
 		MapView.earth_apply(w, _mw, _mh)
 	w["textures"] = _gen.build_textures()
 	w["lines"] = _gen.lines()
+	SimCore.prune_roads(w.board)   # here, not in _show: it held up the frame the world first shows
 	_result = w
 
 
@@ -408,6 +409,21 @@ func _show(w: Dictionary, keep_cam: bool = false) -> void:
 ## the ball for a world of this size: the board's mesh fine enough to bend smoothly, the sea and the air
 func _globe_build(size: Vector2) -> void:
 	Globe.setup(size)
+	_mat.set_shader_parameter("g_k", Vector3(Globe.ax, Globe.az, Globe.R))
+	_globe_size = size
+	_globe_meshes = false
+	set_globe(Globe.on)
+
+
+## the ball's meshes (a fine board, the sea, the air): made the first time the map turns into the ball — a flat
+## map never needs them, and making them held up the frame the world first shows
+var _globe_size := Vector2.ZERO
+var _globe_meshes := false
+
+
+func _globe_mesh() -> void:
+	_globe_meshes = true
+	var size := _globe_size
 	var pm := PlaneMesh.new()
 	pm.size = size
 	pm.subdivide_width = 288
@@ -424,12 +440,12 @@ func _globe_build(size: Vector2) -> void:
 	am.height = Globe.R * 1.1 * 2
 	_gair.mesh = am
 	_gair.material_override.set_shader_parameter("R", Globe.R)
-	_mat.set_shader_parameter("g_k", Vector3(Globe.ax, Globe.az, Globe.R))
-	set_globe(Globe.on)
 
 
 ## the map as a ball, or flat
 func set_globe(on: bool) -> void:
+	if on and _shown and not _globe_meshes:
+		_globe_mesh()
 	camera.set_globe(on)
 	_mat.set_shader_parameter("globe", on)
 	_plane.visible = _shown and not on
@@ -455,6 +471,7 @@ func set_textures(tx: Dictionary) -> void:
 ## the vector layers, the coastal walls and the settlements of a world (or of the editor's world as it is now)
 func show_layers(lines: Array, board: Dictionary, states: Array, countries: Array, own: PackedByteArray, mwh: Vector2i) -> void:
 	var size := Vector2(mwh.x / 80.0, mwh.y / 80.0)
+	prewarm_wait()
 	_ovr_args = [lines, board, size, own, mwh]
 	focus_cids = {}
 	TownLayer.only_cids = {}
@@ -574,9 +591,14 @@ func front_off() -> void:
 	_fr_img = null
 
 
+## the sim whose toll motorways and bans the overlay shows (Main._play sets them only when focus_set did not)
+var marks_sim: Variant = null
+
+
 func focus_set(cids: Dictionary, edge_cps: bool = true) -> void:
 	if cids.keys() == focus_cids.keys() and edge_cps == TownLayer.edge_cps and _ovr_args.size():
 		return
+	prewarm_wait()
 	TownLayer.edge_cps = edge_cps
 	focus_cids = cids.duplicate()
 	TownLayer.only_cids = focus_cids
@@ -593,13 +615,17 @@ func focus_set(cids: Dictionary, edge_cps: bool = true) -> void:
 		if focus_cids.size():
 			b = b.duplicate()
 			var roads := []
-			for h in b.get("roads", []):
-				for part in _clip(h.p, focus_cids):
-					roads.append({"lv": h.lv, "p": part})
+			var hs: Array = b.get("roads", [])
+			if not is_same(_st_of, _ovr_args[1]) or _st_roads.size() != hs.size() or _st_rails.size() != b.get("railways", []).size():
+				_road_states(_ovr_args[1])
+			for i in hs.size():
+				for part in _clip(hs[i].p, focus_cids, _st_roads[i]):
+					roads.append({"lv": hs[i].lv, "p": part})
 			b.roads = roads
 			var rails := []
-			for l in b.get("railways", []):
-				rails.append_array(_clip(l, focus_cids))
+			var ls: Array = b.get("railways", [])
+			for i in ls.size():
+				rails.append_array(_clip(ls[i], focus_cids, _st_rails[i]))
 			b.railways = rails
 		overlay.build(_ovr_args[0], b, _ovr_args[2], _ovr_args[3], _ovr_args[4])
 		if _session != null and _session.sim != null and _session.sim.road_rules and _session.arc == null:
@@ -607,22 +633,82 @@ func focus_set(cids: Dictionary, edge_cps: bool = true) -> void:
 			if focus_cids.size():
 				segs = segs.filter(func(q): return focus_cids.has(state_at(Vector3((q[0] + q[2]) / 2, 0, (q[1] + q[3]) / 2))))
 			overlay.set_marks(segs)
+			marks_sim = _session.sim
 	apply_vis()
 
 
-## the runs of a polyline (flat x, z pairs) inside a state
-func _clip(p: Variant, cids: Dictionary) -> Array:
+## the state under every point of the board's roads and railways (the same arrays as theirs): worked out once a
+## world, so the part in play is cut out of them without a lookup per point (focus_set)
+var _st_of: Variant = null
+var _st_roads: Array = []
+var _st_rails: Array = []
+var _pw_task := -1
+
+
+func _road_states(b: Dictionary) -> void:
+	var R := []
+	for h in b.get("roads", []):
+		R.append(_vstates(h.p))
+	var L := []
+	for l in b.get("railways", []):
+		L.append(_vstates(l))
+	_st_roads = R
+	_st_rails = L
+	_st_of = b
+
+
+func _vstates(p: Variant) -> PackedInt32Array:
+	var o := PackedInt32Array()
+	if p is PackedVector2Array:
+		for q in p:
+			o.append(state_at(Vector3(q.x, 0, q.y)))
+	else:
+		for i in range(0, p.size() - 1, 2):
+			o.append(state_at(Vector3(p[i], 0, p[i + 1])))
+	return o
+
+
+## what the first moments of a game need of the world alone, worked out in a worker while the player picks
+## where to start: the states under the roads (focus_set) and the toll motorways and bans (Sim.road_marks) —
+## a click on the country then starts the game without a stall
+func prewarm(sim: Variant) -> void:
+	prewarm_wait()
+	if _ovr_args.is_empty():
+		return
+	var b: Dictionary = _ovr_args[1]
+	var need := not is_same(_st_of, b)
+	_pw_task = WorkerThreadPool.add_task(func():
+		if need:
+			_road_states(b)
+		if sim != null and sim.road_rules:
+			sim.road_marks(), true, "map prewarm")
+
+
+func prewarm_wait() -> void:
+	if _pw_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_pw_task)
+		_pw_task = -1
+
+
+func _exit_tree() -> void:
+	prewarm_wait()
+
+
+## the runs of a polyline (flat x, z pairs) inside a state (st: the state under each of its points)
+func _clip(p: Variant, cids: Dictionary, st: PackedInt32Array) -> Array:
 	var pts := PackedVector2Array()
 	if p is PackedVector2Array:
 		pts = p
 	else:
 		for i in range(0, p.size() - 1, 2):
 			pts.append(Vector2(p[i], p[i + 1]))
+	if st.size() != pts.size():   # a line changed since the states were worked out (the editor)
+		st = _vstates(p)
 	var out := []
 	var cur := PackedFloat32Array()
 	for i in pts.size():
-		var inside := cids.has(state_at(Vector3(pts[i].x, 0, pts[i].y)))
-		if i > 0 and inside != cids.has(state_at(Vector3(pts[i - 1].x, 0, pts[i - 1].y))):
+		var inside := cids.has(st[i])
+		if i > 0 and inside != cids.has(st[i - 1]):
 			var m := _edge(pts[i - 1], pts[i], cids)   # a step over the border: up to the border itself
 			cur.append_array([m.x, m.y])
 		if inside:

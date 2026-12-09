@@ -757,6 +757,7 @@ func _create_world() -> void:
 	map.detach_session()
 	if menu != null:
 		menu.visible = false
+	_load_tok += 1
 	_loading.visible = true
 	_load_t = 0.0
 	# a new world is generated; a saved game's world is loaded (made again from its seed and edit)
@@ -887,9 +888,24 @@ func _nat_tick(sim: Sim) -> void:
 		sim.modals.append({"kind": "", "title": String(G.over.t), "body": String(G.over.d), "choices": [{"t": "Грати далі", "f": func(): pass}]})
 
 
+## the loading screen goes a couple of frames after the world is made: the first frames of a new world (its
+## layers, the game's first moment) are heavy, and they pass under the loading screen instead of as a stall
+## on the map just shown
+var _load_tok := 0
+
+
+func _loading_off() -> void:
+	_load_tok += 1
+	var tok := _load_tok
+	for i in 2:
+		await get_tree().process_frame
+	if tok == _load_tok:
+		_loading.visible = false
+
+
 # ---------- the world is ready: the headquarters ----------
 func _on_world(w: Dictionary) -> void:
-	_loading.visible = false
+	_loading_off()
 	if editor == null and _ng.map == "edit" and not w.has("edit") and _pending == null:
 		_open_editor(w)
 		return
@@ -2092,12 +2108,26 @@ var _pick_cid := -2
 var _demand := {}
 
 
+## the start's world-only parts, worked out a few frames into the choice of the country instead of on the click
+## that starts the game: the world's plants («Альтернатива»), the flags of the states
+func _pick_prewarm(sim: Sim) -> void:
+	for i in 3:
+		await get_tree().process_frame
+	if session == null or session.sim != sim or not _picking:
+		return
+	if session.alt and not session.inf and not session.pol and not sim.has_meta("ind_world"):
+		sim.set_meta("ind_world", NetInd.world(sim))
+	_warm_flags(sim)
+
+
 func _pick_hq() -> void:
 	var sim := session.sim
 	if session.inf and (not session.nat or session.nat_scen != "free" or _args.has("company")):   # «Інфраструктура»: no country to choose — the corporation works with the whole world at once («Країна»: the scenario picks it)
 		_pick_done(int(sim.start_choices()[0].id))
 		return
 	_picking = true
+	map.prewarm(sim)   # what the start needs of the world alone, in a worker while the player looks for a country
+	_pick_prewarm(sim)
 	_demand = {}
 	if not map.camera.clicked.is_connected(_pick_click):
 		map.camera.clicked.connect(_pick_click)
@@ -2451,7 +2481,15 @@ func _pick_done(pid: int) -> void:
 		_play_arcade(pid)
 		return
 	_tut_hold = true   # the tutorial starts once the company has its name
-	_play(pid, false)
+	if not session.inf and not session.pol:   # the company's start in this frame, the map and the panels in the next: two short frames, not one long stall
+		var ss := session
+		ss.choose_hq(pid, false)
+		await get_tree().process_frame
+		if session != ss:
+			return
+		_play(pid, false, false, true)
+	else:
+		_play(pid, false)
 	_tut_hold = false
 	if session.inf:   # «Інфраструктура»: the corporation's name, no tutorial of the logistics
 		session.sim.CO.tut = -1
@@ -2478,15 +2516,20 @@ func _pick_done(pid: int) -> void:
 	map.camera.look_at_point(Vector2(hp.x, hp.z + .3), 6.0)
 
 
-func _play(hq: int, auto_decisions: bool, loaded: bool = false) -> void:
-	if not loaded:
+## started: choose_hq is done already (_pick_done, a frame before)
+func _play(hq: int, auto_decisions: bool, loaded: bool = false, started: bool = false) -> void:
+	if started:
+		pass
+	elif not loaded:
 		session.choose_hq(hq, auto_decisions)
 	else:   # the hour the game was saved at
 		session.paused_fr = clampf(float(session.sim.CO.get("lastFr", 0.0)), 0, .999)
 	session.set_speed(1 if session.inf and not loaded else 0)   # «Інфраструктура»: a new world runs at once
 	map.attach_session(session)
-	map.overlay.set_marks(session.sim.road_mark_segs() if session.sim.road_rules else [])   # toll motorways, bans
-	_licence_view()
+	_licence_view()   # the countries in play: a changed set builds the roads and the marks of the part in play anew
+	if map.marks_sim != session.sim:   # the set did not change: the toll motorways and bans of the whole world
+		map.overlay.set_marks(session.sim.road_mark_segs() if session.sim.road_rules else [])
+		map.marks_sim = session.sim
 	session.day_passed.connect(func(_d): _licence_view())   # a licence bought, a test that changed it
 	map.apply_vis()
 	wins = Windows.new(session.sim)
@@ -3059,6 +3102,7 @@ func _close_editor() -> void:
 ## «Почати гру»: the edited world is made (states, board, textures) and the game starts on it
 func _editor_done(e: Dictionary) -> void:
 	_close_editor()
+	_load_tok += 1
 	_loading.visible = true
 	_load_t = 0.0
 	map.build_edit(e)

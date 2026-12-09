@@ -78,50 +78,18 @@ static func cg_of(p: String) -> String:
 
 
 # ====================================================================== the start
-static func init(sim: Variant) -> void:
-	var CO: Dictionary = sim.CO
-	CO.tier = 1   # licences step by step: the roads of the home country, then abroad, then rail, sea and air
-	sim.fuel_off()   # no filling stations: a trip's fuel is counted and paid as it goes
-	CO.board = []
-	var I := {"corp": [], "pl": [], "ln": [], "off": [], "ctr": [], "uid": 1, "d0": sim.day}
-	CO.ind = I
+## the world's concerns and their plants: all of it but the first contracts round the headquarters, so it is
+## worked out while the player picks the country (Main._pick_hq → prewarm), not on the click that starts the game.
+## The same random stream goes on in init: the world comes out the same whenever it was made
+static func world(sim: Variant) -> Dictionary:
 	var r := Mulberry.new((int(sim.seed_value) * 7717 + 4242) & 0xFFFFFFFF)
+	var W := {"key": _world_key(sim), "r": r, "used": {}, "I": {"corp": [], "pl": [], "ln": [], "off": [], "ctr": [], "uid": 1, "d0": sim.day}}
+	var I: Dictionary = W.I
 	var PL: Array = sim.PL
 	var lands := {}
 	for p in PL:
 		lands[p.land] = int(lands.get(p.land, 0)) + 1
 	var big_lands: Array = lands.keys().filter(func(l): return int(lands[l]) >= 8)
-	var used := {}   # town → plants in it
-	var place := func(k: String, home: int, near: Variant) -> int:
-		var at: String = KIND[k].at
-		var best := -1
-		var bw := -1.0
-		for p in PL:
-			if sim.in_conf(p.cid):
-				continue
-			var w: float = r.next() * (sqrt(maxf(.05, p.pop)) + .3)
-			if at == "big":
-				w *= 3.0 if p.type in ["cap", "big", "city"] else .25
-			elif at == "small":
-				w *= 2.0 if p.type == "town" else .6
-			elif at == "port":
-				w *= 3.0 if p.port != null else .5
-			w *= 2.5 if p.land == home else .35
-			if near != null:   # near the headquarters (the first contracts): in its country, which the first licence covers
-				var d: float = JS.hypot(p.x - near.x, p.z - near.z)
-				w = (w + .1) * (8.0 if p.cid == near.cid and p.id != near.id else (.1 if p.land == near.land and d < 2.4 and d > .2 else .01))
-			w /= 1.0 + float(used.get(p.id, 0)) * 1.5
-			if w > bw:
-				bw = w
-				best = p.id
-		used[best] = int(used.get(best, 0)) + 1
-		return best
-	var add_pl := func(k: String, corp: int, pid: int, small := false) -> void:
-		var P: Dictionary = PL[pid]
-		var sz := clampf(.5 + sqrt(maxf(.05, P.pop)) * .45 + r.next() * .3, .5, 1.8)
-		if small:   # the first contracts' plants: small flows for the first light trucks
-			sz = .5 + r.next() * .2
-		I.pl.append({"id": I.pl.size(), "k": k, "corp": corp, "pid": pid, "sz": snappedf(sz, .01), "e": .9 + r.next() * .1, "good": 0})
 	var ci := 0
 	for C in CORP:
 		for n in int(C[1]):
@@ -129,21 +97,83 @@ static func init(sim: Variant) -> void:
 			var nm: String = sim._firm_name(String(C[0]), r)
 			I.corp.append({"id": ci, "n": nm, "ind": C[0], "col": COLS[ci % COLS.size()], "home": home})
 			for k in C[2]:
-				add_pl.call(k, ci, place.call(k, home, null))
+				_add_pl(sim, W, k, ci, _place(sim, W, k, home, null))
 			if r.next() < .5:   # a second plant of one kind, on another land
 				var k2: String = C[2][int(r.next() * C[2].size())]
-				add_pl.call(k2, ci, place.call(k2, lands.keys()[int(r.next() * lands.size())], null))
+				_add_pl(sim, W, k2, ci, _place(sim, W, k2, lands.keys()[int(r.next() * lands.size())], null))
 			ci += 1
+	return W
+
+
+## what the world of plants depends on besides the seed: the day and the conflicts (no plant in a war)
+static func _world_key(sim: Variant) -> int:
+	return hash([sim.day, sim.CO.get("conf", [])])
+
+
+## the town for a plant of kind k: weighted by size and kind, on its concern's home land, near (the
+## headquarters, for the first contracts) when given; the fewer plants a town has the likelier
+static func _place(sim: Variant, W: Dictionary, k: String, home: int, near: Variant) -> int:
+	var r: Mulberry = W.r
+	var used: Dictionary = W.used
+	var at: String = KIND[k].at
+	var best := -1
+	var bw := -1.0
+	for p in sim.PL:
+		if sim.in_conf(p.cid):
+			continue
+		var w: float = r.next() * (sqrt(maxf(.05, p.pop)) + .3)
+		if at == "big":
+			w *= 3.0 if p.type in ["cap", "big", "city"] else .25
+		elif at == "small":
+			w *= 2.0 if p.type == "town" else .6
+		elif at == "port":
+			w *= 3.0 if p.port != null else .5
+		w *= 2.5 if p.land == home else .35
+		if near != null:   # near the headquarters (the first contracts): in its country, which the first licence covers
+			var d: float = JS.hypot(p.x - near.x, p.z - near.z)
+			w = (w + .1) * (8.0 if p.cid == near.cid and p.id != near.id else (.1 if p.land == near.land and d < 2.4 and d > .2 else .01))
+		w /= 1.0 + float(used.get(p.id, 0)) * 1.5
+		if w > bw:
+			bw = w
+			best = p.id
+	used[best] = int(used.get(best, 0)) + 1
+	return best
+
+
+static func _add_pl(sim: Variant, W: Dictionary, k: String, corp: int, pid: int, small := false) -> void:
+	var r: Mulberry = W.r
+	var I: Dictionary = W.I
+	var P: Dictionary = sim.PL[pid]
+	var sz := clampf(.5 + sqrt(maxf(.05, P.pop)) * .45 + r.next() * .3, .5, 1.8)
+	if small:   # the first contracts' plants: small flows for the first light trucks
+		sz = .5 + r.next() * .2
+	I.pl.append({"id": I.pl.size(), "k": k, "corp": corp, "pid": pid, "sz": snappedf(sz, .01), "e": .9 + r.next() * .1, "good": 0})
+
+
+static func init(sim: Variant) -> void:
+	var CO: Dictionary = sim.CO
+	CO.tier = 1   # licences step by step: the roads of the home country, then abroad, then rail, sea and air
+	sim.fuel_off()   # no filling stations: a trip's fuel is counted and paid as it goes
+	CO.board = []
+	var W: Variant = sim.get_meta("ind_world") if sim.has_meta("ind_world") else null
+	if W != null:
+		sim.remove_meta("ind_world")
+	if W == null or W.key != _world_key(sim):
+		W = world(sim)
+	var I: Dictionary = W.I
+	CO.ind = I
+	var r: Mulberry = W.r
+	var PL: Array = sim.PL
 	# the first contracts: a retail centre in the headquarters' town and small plants round it in its country
 	# (the first licence covers it): furniture, medicines, electronics, explosives, a second retail centre,
 	# components and a refinery's chemicals for them — light flows between them for the first trucks
 	var H: Dictionary = PL[CO.hq]
 	var ret: Array = I.corp.filter(func(c): return c.ind == "retail")
 	if not I.pl.any(func(P): return P.k == "dc" and int(P.pid) == int(CO.hq)):
-		add_pl.call("dc", int(ret[0].id), CO.hq, true)
+		_add_pl(sim, W, "dc", int(ret[0].id), CO.hq, true)
 	for k in ["furn", "pharma", "elec", "explp", "dc", "parts", "refin"]:
 		var cs: Array = I.corp.filter(func(c): return k in _kinds(String(c.ind)))
-		add_pl.call(k, int(cs[int(r.next() * cs.size())].id), place.call(k, H.land, H), true)
+		_add_pl(sim, W, k, int(cs[int(r.next() * cs.size())].id), _place(sim, W, k, H.land, H), true)
 	_links(sim, I, r)
 	for i in 6:
 		day(sim)
@@ -285,6 +315,12 @@ static func terms(sim: Variant, L: Dictionary) -> Variant:
 ## the exchange each day: old offers go, new ones come (from the links nobody carries for the player), more of
 ## them near the player's hubs; the first days near the headquarters and small enough for the first trucks
 static func _fill(sim: Variant) -> void:
+	sim.nt_memo = {}   # the nearest terminals, worked out once a fill: the towns and the conflicts stand still in it
+	_fill_run(sim)
+	sim.nt_memo = null
+
+
+static func _fill_run(sim: Variant) -> void:
 	var I := of(sim)
 	var CO: Dictionary = sim.CO
 	for O in I.off.duplicate():
@@ -306,6 +342,31 @@ static func _fill(sim: Variant) -> void:
 	for O in I.off:
 		if why(sim, O) != "":
 			shut += 1
+	# every lane's weight once a fill (nothing in it changes between the tries but which lanes are taken and
+	# whether the closed share is full): the tries below only pick from it — the same lanes, weights and draws
+	# as weighing every lane again on every try, which cost a stall at the start of a game
+	var base := []   # [lane, weight, closed]
+	for L in I.ln:
+		if int(L.ctr) >= 0:
+			continue
+		var Pa: Dictionary = sim.PL[I.pl[L.a].pid]
+		var Pb: Dictionary = sim.PL[I.pl[L.b].pid]
+		if sim.in_conf(Pa.cid) or sim.in_conf(Pb.cid):
+			continue
+		var d := 1e9
+		for q in hubs:
+			for P in [Pa, Pb]:
+				if P.land == q.land:
+					d = minf(d, JS.hypot(P.x - q.x, P.z - q.z))
+		var t: float = tpm(sim, L)
+		var w: float = .25 + 3.0 * exp(-d * d / 8.0)
+		var closed := not (cty_ok(sim, Pa.cid) and cty_ok(sim, Pb.cid))   # a closed country: only while the closed share is short
+		if closed:
+			w *= .5
+		if early > 0:   # the first offers: small and round the headquarters
+			var dh: float = JS.hypot(Pa.x - H.x, Pa.z - H.z) + JS.hypot(Pb.x - H.x, Pb.z - H.z) if Pa.land == H.land and Pb.land == H.land else 1e9
+			w *= 1.0 + early * 40.0 * exp(-dh * dh / 10.0) * (1.0 if t <= 40 else .03)
+		base.append([L, w, closed])
 	var tries := 0
 	var skips := 0
 	while I.off.size() < nmax and tries < 6 and skips < 40:
@@ -314,30 +375,12 @@ static func _fill(sim: Variant) -> void:
 		var tw := 0.0
 		var ws := []
 		var cand := []
-		for L in I.ln:
-			if int(L.ctr) >= 0 or int(L.off) >= 0:
+		for e in base:
+			if int(e[0].off) >= 0 or (e[2] and shut_full):
 				continue
-			var Pa: Dictionary = sim.PL[I.pl[L.a].pid]
-			var Pb: Dictionary = sim.PL[I.pl[L.b].pid]
-			if sim.in_conf(Pa.cid) or sim.in_conf(Pb.cid):
-				continue
-			var d := 1e9
-			for q in hubs:
-				for P in [Pa, Pb]:
-					if P.land == q.land:
-						d = minf(d, JS.hypot(P.x - q.x, P.z - q.z))
-			var t: float = tpm(sim, L)
-			var w: float = .25 + 3.0 * exp(-d * d / 8.0)
-			if not (cty_ok(sim, Pa.cid) and cty_ok(sim, Pb.cid)):   # a closed country: only while the closed share is short
-				if shut_full:
-					continue
-				w *= .5
-			if early > 0:   # the first offers: small and round the headquarters
-				var dh: float = JS.hypot(Pa.x - H.x, Pa.z - H.z) + JS.hypot(Pb.x - H.x, Pb.z - H.z) if Pa.land == H.land and Pb.land == H.land else 1e9
-				w *= 1.0 + early * 40.0 * exp(-dh * dh / 10.0) * (1.0 if t <= 40 else .03)
-			cand.append(L)
-			ws.append(w)
-			tw += w
+			cand.append(e[0])
+			ws.append(e[1])
+			tw += e[1]
 		if cand.is_empty():
 			return
 		var x: float = sim.RX.next() * tw
@@ -373,6 +416,13 @@ static func _fill(sim: Variant) -> void:
 	# keep OPEN_SHARE of the exchange open (up to SPOT_LN on a lane besides its contract)
 	var nopen: int = I.off.size() - shut
 	var spots := 0
+	var open_ln := []   # the lanes the company may serve now (the same for every spot below)
+	if I.off.size() < nmax and nopen < int(round(nmax * OPEN_SHARE)):
+		for L in I.ln:
+			var Pa: Dictionary = sim.PL[I.pl[L.a].pid]
+			var Pb: Dictionary = sim.PL[I.pl[L.b].pid]
+			if cty_ok(sim, Pa.cid) and cty_ok(sim, Pb.cid) and not sim.in_conf(Pa.cid) and not sim.in_conf(Pb.cid):
+				open_ln.append(L)
 	while I.off.size() < nmax and nopen < int(round(nmax * OPEN_SHARE)) and spots < 12:
 		spots += 1
 		var cnt := {}
@@ -380,12 +430,8 @@ static func _fill(sim: Variant) -> void:
 			if O.get("spot"):
 				cnt[int(O.ln)] = int(cnt.get(int(O.ln), 0)) + 1
 		var cand := []
-		for L in I.ln:
-			if int(cnt.get(int(L.id), 0)) >= SPOT_LN:
-				continue
-			var Pa: Dictionary = sim.PL[I.pl[L.a].pid]
-			var Pb: Dictionary = sim.PL[I.pl[L.b].pid]
-			if cty_ok(sim, Pa.cid) and cty_ok(sim, Pb.cid) and not sim.in_conf(Pa.cid) and not sim.in_conf(Pb.cid):
+		for L in open_ln:
+			if int(cnt.get(int(L.id), 0)) < SPOT_LN:
 				cand.append(L)
 		if cand.is_empty():
 			break

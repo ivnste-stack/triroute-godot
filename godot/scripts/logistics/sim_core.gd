@@ -307,11 +307,21 @@ static func _ekey(a: int, b: int) -> int:
 
 ## which stretches are toll motorways and which are closed to heavy vehicles: drawn once from the board with
 ## a random stream of their own (the game's RNG stays untouched), so the same world has the same rules
+## (Thread-safe: the map works them out in a worker while the player picks the country — MapView.prewarm)
 func road_marks() -> void:
 	if _rm_done:
 		return
-	_rm_done = true
-	_rm = {}
+	_rm_mx.lock()
+	if not _rm_done:
+		_road_marks_make()
+	_rm_mx.unlock()
+
+
+var _rm_mx := Mutex.new()
+
+
+func _road_marks_make() -> void:
+	var rm := {}   # filled here, set on the sim once whole (another thread reads _rm_done first)
 	var rng := Mulberry.new((seed_value * 7919 + 4242) & 0xFFFFFFFF)
 	var mway := {}   # motorway edges: never banned (an ordinary road that shares one is the motorway there)
 	for h in board.get("roads", []):
@@ -332,22 +342,24 @@ func road_marks() -> void:
 			if rng.next() < .3:
 				for i in range(1, nodes.size()):
 					var k := _ekey(nodes[i - 1], nodes[i])
-					_rm[k] = _rm.get(k, 0) | 1
+					rm[k] = rm.get(k, 0) | 1
 		elif nodes.size() >= 4 and rng.next() < (.03 if h.lv >= 2 else .09):   # a stretch of an ordinary road: a weak bridge, a town centre…
 			var ln := mini(nodes.size() - 1, 2 + int(rng.next() * 4))
 			var s0 := int(rng.next() * (nodes.size() - ln))
 			for i in range(s0 + 1, s0 + ln + 1):
 				var k := _ekey(nodes[i - 1], nodes[i])
 				if not mway.has(k):
-					_rm[k] = _rm.get(k, 0) | 2
+					rm[k] = rm.get(k, 0) | 2
 	var te := PackedInt32Array()
 	var be := PackedInt32Array()
-	for k in _rm:
-		if _rm[k] & 1:
+	for k in rm:
+		if rm[k] & 1:
 			te.append_array([k / _EK, k % _EK])
-		if _rm[k] & 2:
+		if rm[k] & 2:
 			be.append_array([k / _EK, k % _EK])
+	_rm = rm
 	_rm_edges = {"toll": te, "ban": be}
+	_rm_done = true
 
 
 ## the marked stretches for the map: Array of [x1, z1, x2, z2, flags]

@@ -41,7 +41,8 @@ const NET_LATE_MAX := 10.0     # days late after which the shipper takes the car
 
 
 # ====================================================================== the start
-func net_init() -> void:
+## board: false when the world's industry (NetInd.init) fills the board itself — it starts it anew
+func net_init(board := true) -> void:
 	CO.alt = true
 	CO.board = []
 	CO.net = {"uid": 1, "cs": [], "term": {}, "runs": [], "lines": [], "flow": {}, "stat": {"done": 0, "fail": 0, "part_t": 0.0, "part_rev": 0.0}, "d0": day}
@@ -53,7 +54,7 @@ func net_init() -> void:
 	CO.staff.driver += 1
 	# a fuller board from the first day: consolidation needs freight
 	var i := 0
-	while i < 90 and CO.board.size() < co_board_max():
+	while board and i < 90 and CO.board.size() < co_board_max():
 		var k: Variant = co_gen()
 		if k != null:
 			CO.board.append(k)
@@ -492,6 +493,9 @@ func net_ref(A: Dictionary, B: Dictionary, tons: float) -> Variant:
 func _near_t(p: Dictionary, m: String) -> Variant:
 	if node_ok(m, p):
 		return p
+	var key := str(p.id) + m
+	if nt_memo != null and nt_memo.has(key):
+		return nt_memo[key]
 	var best: Variant = null
 	var bd := 1e9
 	for q in PL:
@@ -500,7 +504,13 @@ func _near_t(p: Dictionary, m: String) -> Variant:
 			if d < bd:
 				bd = d
 				best = q
+	if nt_memo != null:
+		nt_memo[key] = best
 	return best
+
+
+## NetInd._fill: the nearest terminals while the exchange is filled ({} then, null otherwise)
+var nt_memo: Variant = null
 
 
 func _hub_d(p: Dictionary) -> float:
