@@ -8,6 +8,7 @@ extends Control
 ## (the network of terminals) have their own steps where they differ.
 
 const NAME := "Аліна Корса"
+const BONUS := 100000.0   # «Логістичний»: the money given once the tutorial is through
 const ROLE := "операційний менеджер"
 const AVATAR := """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" fill="none" stroke="#5cc8f2" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
 <circle cx="48" cy="48" r="45" stroke-opacity=".45"/>
@@ -32,6 +33,7 @@ var _dots: HBoxContainer
 var _next: Button
 var _t := 0.0
 var _rect: Variant = null      # the lit block (screen rect) or null
+var _seen := -1                # the step whose button the window was scrolled to
 
 
 func _ready() -> void:
@@ -84,6 +86,9 @@ func _build() -> void:
 	var sim := _sim()
 	var hq: String = sim.PL[sim.CO.hq].name
 	var alt: bool = sim.alt()
+	if sim.CO.has("ind"):   # «Логістичний»: the contracts of the industry — a guide of its own
+		_build_ind()
+		return
 	steps = [
 		{"t": "Вітаємо з відкриттям першого хабу в місті %s!" % hq,
 			"b": "Я — %s, ваш операційний менеджер. Хаб — це база компанії: звідси виїжджає техніка й сюди повертається. Покажу, як виконати перше замовлення від початку до кінця — це кілька хвилин." % NAME,
@@ -131,6 +136,70 @@ func _build() -> void:
 			"to": func(): return null, "next": true, "last": true}])
 
 
+## «Логістичний»: a contract from the exchange, its route, what to watch, the fleet, the staff, the money; the
+## last step gives BONUS for the company's growth
+func _build_ind() -> void:
+	var sim := _sim()
+	var CO: Dictionary = sim.CO
+	var hq: String = sim.PL[CO.hq].name
+	var I: Dictionary = CO.ind
+	var veh0: int = CO.veh.size()
+	var crew0: int = int(CO.staff.get("driver", 0))
+	steps = [
+		{"t": "Вітаємо в місті %s!" % hq,
+			"b": "Я — %s, ваш операційний менеджер. Тут штаб і перший хаб: звідси виїжджає техніка. За кілька хвилин покажу все головне: як брати замовлення, прокладати маршрути, на що зважати, як купувати техніку, наймати людей і рахувати гроші. Наприкінці — [b]%s на розвиток[/b]." % [NAME, Ui.usd(BONUS)],
+			"to": _hq_rect, "next": true},
+		{"t": "Компанія з одного погляду",
+			"b": "Угорі — [b]гроші[/b], [b]прибуток[/b] за місяць, [b]рейтинг[/b] (з ним дорожчі контракти й ліцензії), доставки, [b]техніка[/b] й [b]персонал[/b]. Головне правило: гроші не мають піти в мінус — після кількох місяців у боргах компанія банкрутує.",
+			"to": func(): return _ctl_rect(main.hud._kpis), "next": true},
+		{"t": "Відкрийте «Біржу контрактів»",
+			"b": "Концерни шукають перевізників для своїх потоків: стільки тонн щомісяця з міста в місто на місяці чи роки. Натисніть підсвічену кнопку зліва.",
+			"to": func(): return _rail("coJobs"), "done": func(): return main.hud.open_window == "coJobs"},
+		{"t": "На що дивитися в замовленні",
+			"b": "[b]Ставка за тонну[/b] й сума на місяць — праворуч. [b]Регулярні поставки[/b]: скільки тонн за раз і як часто; одна партія має влізти у вашу машину (легка вантажівка — 5 т). [b]Термін доставки[/b] — скільки днів на кожну партію. Червоний замок — потрібна ліцензія чи дозвіл. [b]«На мапі»[/b] покаже звідки й куди. Для старту беріть близькі до штабу, без замка.",
+			"to": func(): return _btn_in(main.win, "Укласти контракт"), "next": true},
+		{"t": "Укладіть перший контракт",
+			"b": "Оберіть замовлення поруч зі штабом і натисніть [b]«Укласти контракт»[/b]. Після цього є кілька днів, щоб прокласти під нього маршрут, інакше концерн віддасть контракт іншим.",
+			"to": func(): return _btn_in(main.win, "Укласти контракт"), "done": func(): return I.ctr.size() > 0},
+		{"t": "Відкрийте «Контракти й вантажі»",
+			"b": "Тут ваші контракти: що вже їде, скільки доставлено вчасно, виручка й штрафи.",
+			"to": func(): return _rail("coCargo"), "done": func(): return main.hud.open_window == "coCargo"},
+		{"t": "Прокладіть маршрут",
+			"b": "Натисніть [b]«Прокласти маршрут»[/b] — відкриється планувальник на мапі.",
+			"to": func(): return _btn_in(main.win, "Прокласти маршрут"), "done": func(): return main.netp.on or I.ctr.any(func(C): return NetInd.live(C))},
+		{"t": "Машина й міста",
+			"b": "Ліворуч оберіть [b]машину[/b]. На мапі клікніть місто [b]відправника[/b] (блакитна хвиля), потім [b]одержувача[/b] (жовта) і наостанок хаб, куди повернутися. Зважайте на [b]час рейсу проти терміну доставки[/b], [b]заповнення машини[/b] й [b]витрати[/b]: що повніша машина й коротший порожній пробіг, то більший прибуток. Готово — [b]«Зберегти маршрут»[/b].",
+			"to": func(): return _ctr_route_rect(I),
+			"done": func(): return I.ctr.any(func(C): return NetInd.live(C)) and not main.netp.on},
+		{"t": "Запустіть час",
+			"b": "Поки гра на паузі, нічого не їде. Увімкніть швидкість унизу: ▶ — звичайна, ▶▶ і ▶▶▶ — швидше. Пробіл ставить на паузу.",
+			"to": _speed_rect, "done": func(): return main.session.speed > 0},
+		{"t": "Перша поставка в дорозі",
+			"b": "Партії з'являються у відправника за графіком, і машина возить їх вашим маршрутом. Усі рейси — у [b]«Рейсах у дорозі»[/b]. Якщо за місяць вчасно доставлено менше %d%%, буде штраф, а три такі місяці — і контракт розірвуть. Чекаємо першої доставки…" % roundi(NetInd.OK_SHARE * 100),
+			"to": func(): return _rail("coTrips"), "done": func(): return I.ctr.any(func(C): return float(C.tot.rev) > 0) or int(CO.get("cdel", 0)) > 0},
+		{"t": "Автопарк: купівля техніки",
+			"b": "Одна машина — один маршрут. Щоб брати більше контрактів, потрібна техніка. Відкрийте [b]«Автопарк»[/b].",
+			"to": func(): return _rail("coFleet"), "done": func(): return main.hud.open_window == "coFleet"},
+		{"t": "Що купувати",
+			"b": "У розділі [b]«Купити»[/b] — ціна, вантажопідйомність і утримання на місяць. Нова машина не безкоштовна й після купівлі: пальне, ремонт, страховка. Купуйте під конкретні контракти, а не про запас. Не вистачає грошей — не біда: після навчання буде %s, тоді й купите. Натисніть «Далі»." % Ui.usd(BONUS),
+			"to": func(): return _btn_in(main.win, "Купити", false, true), "next": true, "done": func(): return CO.veh.size() > veh0},
+		{"t": "Персонал: наймання",
+			"b": "Кожній машині потрібен водій, інакше вона стоїть. Відкрийте [b]«Персонал і менеджмент»[/b].",
+			"to": func(): return _rail("coStaff"), "done": func(): return main.hud.open_window == "coStaff"},
+		{"t": "Кого наймати",
+			"b": "Біля кожної посади видно [b]є[/b] і [b]потрібно[/b]. Кандидати різні: досвід (зірки) — менше аварій і запізнень, риси характеру впливають на роботу. Плата за наймання разова, далі — зарплата щомісяця. Низькі зарплати б'ють по моральному духу, а з ним — по якості роботи.",
+			"to": func(): return _btn_in(main.win, "Найняти", true), "next": true, "done": func(): return int(CO.staff.get("driver", 0)) > crew0},
+		{"t": "Економіка компанії",
+			"b": "Відкрийте [b]«Фінанси»[/b] — тут видно, звідки гроші й куди вони йдуть.",
+			"to": func(): return _rail("coFin"), "done": func(): return main.hud.open_window == "coFin"},
+		{"t": "Звідки прибуток",
+			"b": "[b]Дохід[/b] — оплата за доставлені партії контрактів і разові вантажі. [b]Витрати[/b] — зарплати, утримання й ремонт техніки, пальне, офіс і хаби, штрафи. Прибуток росте, коли машини їздять повними й без порожніх пробігів, а поставки встигають вчасно. Зарплати, офіс і оренда списуються одним платежем в останній день місяця — тримайте на них запас. Кредит допоможе купити техніку під вигідний контракт, але відсотки — теж витрати.",
+			"to": func(): return _ctl_rect(main.win), "next": true},
+		{"t": "Навчання завершено!",
+			"b": "Далі самі: беріть контракти поруч, заповнюйте машини попутними вантажами, купуйте техніку й наймайте людей під нові маршрути. Рейтинг і досвід відкривають ліцензії: вантажівки, міжнародні рейси, потяги, судна й літаки. На розвиток компанії — [b]%s[/b]. Успіхів!" % Ui.usd(BONUS),
+			"to": func(): return null, "next": true, "last": true}]
+
+
 ## the game started (or was loaded) with the tutorial on: from this step
 func start(from: int = 0) -> void:
 	_build()
@@ -140,10 +209,16 @@ func start(from: int = 0) -> void:
 
 
 func finish(skipped: bool = false) -> void:
+	var done: bool = not skipped and i >= 0 and i < steps.size() and steps[i].get("last", false)
 	visible = false
 	i = -1
 	if main.session != null and main.session.sim != null:
-		_sim().CO.tut = -1
+		var CO: Dictionary = _sim().CO
+		CO.tut = -1
+		if done and CO.has("ind") and not CO.get("tut_bonus", false):   # «Логістичний»: the money for the growth, once
+			CO.tut_bonus = true
+			CO.cash += BONUS
+			main.toasts.push("good", "Навчання завершено", "+%s на розвиток компанії" % Ui.usd(BONUS))
 	if skipped:
 		main.toasts.push("", "Навчання закрито", "Підказки на кнопках і у вікнах лишаються — наведіть курсор, щоб прочитати.")
 
@@ -209,18 +284,22 @@ func _rail(id: String) -> Variant:
 
 
 ## the first visible, enabled button with this text inside a part of the interface
-func _btn_in(root: Variant, text: String) -> Variant:
+## pre: the text only begins so («Найняти · $900»); the window scrolls to it once a step
+func _btn_in(root: Variant, text: String, pre := false, dis := false) -> Variant:
 	if root == null or not is_instance_valid(root) or not (root as Control).is_visible_in_tree():
 		return null
-	var b: Variant = _find(root, text)
+	var b: Variant = _find(root, text, pre, dis)
+	if b != null and _seen != i and root == main.win and main.win.scroll != null:
+		_seen = i
+		main.win.scroll.ensure_control_visible(b)
 	return _ctl_rect(b)
 
 
-func _find(n: Node, text: String) -> Variant:
+func _find(n: Node, text: String, pre := false, dis := false) -> Variant:
 	for c in n.get_children():
-		if c is Button and c.text == text and not c.disabled and c.is_visible_in_tree():
+		if c is Button and (c.text.begins_with(text) if pre else c.text == text) and (dis or not c.disabled) and c.is_visible_in_tree():
 			return c
-		var r: Variant = _find(c, text)
+		var r: Variant = _find(c, text, pre, dis)
 		if r != null:
 			return r
 	return null
@@ -245,6 +324,26 @@ func _dest_rect() -> Variant:
 		return null
 	var p: Dictionary = _sim().PL[main.planner.LP.k.to]
 	return _map_rect(p.x, p.z, 30)
+
+
+## the contract's route being laid: the sender's town to click, then the consignee's, then «Зберегти маршрут»
+func _ctr_route_rect(I: Dictionary) -> Variant:
+	if not main.netp.on:
+		return null
+	var r: Variant = _btn_in(main.netp, "Зберегти маршрут")
+	if r != null:
+		return r
+	var cid: int = int(main.netp.st.get("ctr", -1))
+	var C: Dictionary = {}
+	for x in I.ctr:
+		if int(x.id) == cid:
+			C = x
+	var w: Array = main.netp.st.get("way", [])
+	for k in ["from", "to"]:
+		if not C.is_empty() and not w.has(int(C[k])):
+			var p: Dictionary = _sim().PL[int(C[k])]
+			return _map_rect(p.x, p.z, 30)
+	return _ctl_rect(main.netp._panel)
 
 
 func _speed_rect() -> Variant:
