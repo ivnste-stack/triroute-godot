@@ -947,6 +947,20 @@ func _on_world(w: Dictionary) -> void:
 			front_ui._select(int(fr.F[fr.me].cap))
 			var v: PackedStringArray = String(_args.frsel).split(",")
 			front_ui.force_hover = Vector2(float(v[0]), float(v[1]))
+		if _args.has("frarmy"):   # --frarmy: the player's first army on its way picked (none: one sent)
+			if not fr.groups.any(func(G): return int(G.f) == fr.me):
+				var cp := int(fr.F[fr.me].cap)
+				var tg := fr._bot_target(fr.me, cp)
+				if tg >= 0:
+					fr._addu(cp, 60.0)
+					fr.act_send(fr.me, cp, fr.cen[tg], .5)
+					for k in 30:
+						fr.step(Front.TICK)
+			for G in fr.groups:
+				if int(G.f) == fr.me:
+					front_ui._select_g(int(G.id))
+					session.set_speed(0)   # it stays on its way for the shot
+					break
 		if _args.has("frdist"):   # --frdist=D: the camera this far over the great crystal
 			var c: Vector2 = fr.cen[int(fr.F[fr.me].cap)]
 			map.camera.look_at_point(Vector2(c.x, c.y + .1), float(_args.frdist))

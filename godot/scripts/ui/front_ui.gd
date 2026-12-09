@@ -22,6 +22,7 @@ var walling := false            # walls being raised (the left button: main lock
 var _wall_down := false
 var _wall_last: Variant = null
 var sel := -1                   # the picked cell (FrontLayer.sel)
+var sel_g := -1                 # the picked army on its way (its id; FrontLayer.sel_g)
 var _top: PanelContainer
 var _kpi := {}
 var _speed_btns: Array = []
@@ -76,6 +77,7 @@ func start(s: GameSession, f: Front, m: MapView) -> void:
 	placing = false
 	walling = false
 	sel = -1
+	sel_g = -1
 	_over_said = false
 	_key = ""
 	_occ_ver = -1
@@ -95,6 +97,7 @@ func stop() -> void:
 		map.front.ghost = -1
 		map.front.wall_e = -1
 		map.front.sel = -1
+		map.front.sel_g = -1
 		map.front.aim = null
 		map.front_off()
 		if map.camera.clicked.is_connected(_on_click):
@@ -196,6 +199,8 @@ func _process(delta: float) -> void:
 	_place()
 	if sel >= 0 and (fr.own[sel] != fr.me or (fr.u[sel] < 1 and fr.city_at(sel) == null)):   # lost, or empty
 		_select(-1)
+	if sel_g >= 0 and fr.group(sel_g) == null:   # there, or spent
+		_select(-1)
 	_hover()
 
 
@@ -205,7 +210,7 @@ func _state_key() -> String:
 	for f in fr.F:
 		if f.act:
 			alive.append(int(f.alive))
-	var parts := [placing, walling, frac, int(A.xp), str(sel), _sel_n()]
+	var parts := [placing, walling, frac, int(A.xp), str(sel), _sel_n(), sel_g]
 	for f in fr.F:
 		if f.act:
 			parts.append([int(f.n) / 5, int(fr.army(f)) / 10, f.cities.size()])
@@ -282,7 +287,12 @@ func _build_hint(A: Dictionary) -> void:
 		_hint_body.remove_child(c)
 		c.queue_free()
 	var H := _hint_body
-	if sel >= 0:
+	if sel_g >= 0:
+		H.add_child(Ui.label("Армія", 14, Ui.FG, Ui.font("display", 700)))
+		H.add_child(Ui.num("%d" % _sel_n(), 13, Ui.FG2))
+		H.add_child(Ui.label("Клікніть на землю — армія змінить маршрут.", 13, Ui.ACCENT))
+		H.add_child(Ui.btn("Скасувати", "sm", "", func(): _select(-1)))
+	elif sel >= 0:
 		var c: Variant = fr.city_at(sel)
 		var t: String = ("Великий кристал" if c.cap else "Кристал") if c != null else "Клітинка"
 		H.add_child(Ui.label(t, 14, Ui.FG, Ui.font("display", 700)))
@@ -300,7 +310,7 @@ func _build_hint(A: Dictionary) -> void:
 	elif walling:
 		H.add_child(Ui.label("Затисніть ліву кнопку й ведіть уздовж граней клітинок. Мапу рухайте правою кнопкою.", 13, Ui.ACCENT))
 	else:
-		H.add_child(Ui.label("Клікніть на свій кристал або клітинку з юнітами, потім — на землю, куди бігти.", 13, Ui.FG2))
+		H.add_child(Ui.label("Клікніть на свій кристал або армію, потім — на землю, куди йти.", 13, Ui.FG2))
 	_hint.size = Vector2.ZERO
 
 
@@ -335,14 +345,48 @@ func _cheapest_up(A: Dictionary) -> int:
 	return m if m < 1 << 30 else 0
 
 
-## the picked cell's count (the panel follows it)
+## the picked cell's or army's count (the strip follows it)
 func _sel_n() -> int:
+	if sel_g >= 0:
+		var G: Variant = fr.group(sel_g)
+		return int(round(float(G.n))) if G != null else -1
 	return int(fr.u[sel]) if sel >= 0 else -1
+
+
+## an army on its way picked: the next click on the land turns it there
+func _select_g(id: int) -> void:
+	_select(-1)
+	sel_g = id
+	map.front.sel_g = id
+	placing = false
+	walling = false
+	map.front.ghost = -1
+	_key = ""
+
+
+## the player's army on its way under the pointer (its id), -1 none
+func _army_at(mp: Vector2) -> int:
+	var best := -1
+	var bd := 16.0 * map.front.dpr
+	for G in fr.groups:
+		if int(G.f) != fr.me:
+			continue
+		var w: Vector2 = fr.head(G, fr.alpha())
+		var v := Vector3(w.x, 0, w.y)
+		if map.camera.behind(v):
+			continue
+		var d := map.camera.proj(v).distance_to(mp)
+		if d < bd:
+			bd = d
+			best = int(G.id)
+	return best
 
 
 func _select(k: int) -> void:
 	sel = k
 	map.front.sel = k
+	sel_g = -1
+	map.front.sel_g = -1
 	if k >= 0:
 		placing = false
 		walling = false
@@ -463,7 +507,22 @@ func _on_click(mp: Vector2) -> void:
 			placing = false
 			map.front.ghost = -1
 		return
+	var g := _army_at(mp)
+	if g >= 0:   # an army on its way: picked (again: let go)
+		if g == sel_g:
+			_select(-1)
+		else:
+			_select_g(g)
+		return
 	if x < 0:
+		return
+	if sel_g >= 0:   # the picked army turned there
+		var w0: Variant = map.camera.pick_plane(mp)
+		var r0 := fr.act_move(fr.me, sel_g, Vector2(w0.x, w0.z))
+		if not r0.get("ok", false):
+			_act(r0)
+			return
+		_select(-1)
 		return
 	var mine: bool = fr.own[x] == fr.me and (fr.u[x] >= 1 or fr.city_at(x) != null)
 	if sel < 0 or x == sel or (mine and fr.city_at(x) != null):   # an own cell with units, a crystal: picked
@@ -480,7 +539,7 @@ func _on_click(mp: Vector2) -> void:
 func _unhandled_key_input(e: InputEvent) -> void:
 	if not visible or fr == null or not (e is InputEventKey) or not e.pressed:
 		return
-	if e.keycode == KEY_ESCAPE and (placing or walling or sel >= 0):
+	if e.keycode == KEY_ESCAPE and (placing or walling or sel >= 0 or sel_g >= 0):
 		placing = false
 		walling = false
 		map.front.ghost = -1
@@ -503,8 +562,9 @@ func _hover() -> void:
 	if x >= 0 and fr.own[x] < 0:
 		x = -1
 	map.front.ghost = x if placing else -1
-	map.front.aim = fr.cen[x] if x >= 0 and sel >= 0 else null
-	if x >= 0 and sel >= 0:
+	var picked := sel >= 0 or sel_g >= 0
+	map.front.aim = fr.cen[x] if x >= 0 and picked else null
+	if x >= 0 and picked:
 		var w: Variant = map.camera.pick_plane(mp)
 		map.front.aim = Vector2(w.x, w.z) if w != null else fr.cen[x]
 	map.front.aim_ok = x >= 0
@@ -543,10 +603,12 @@ func _hover() -> void:
 		elif walling:
 			var why := fr.wall_why(fr.me, map.front.wall_e)
 			lines.append(Ui.label("Тут можна звести стіну" if why == "" else why, 12, Ui.GOOD if why == "" else Ui.BAD))
+		elif sel_g >= 0:
+			lines.append(Ui.label("Клік — армія піде сюди", 12, Ui.ACCENT))
 		elif sel >= 0 and x != sel:
-			lines.append(Ui.label("Клік — юніти побіжать сюди", 12, Ui.ACCENT))
+			lines.append(Ui.label("Клік — армія піде сюди", 12, Ui.ACCENT))
 		elif sel < 0 and fr.own[x] == fr.me and fr.u[x] >= 1:
-			lines.append(Ui.label("Клік — вибрати цих юнітів", 12, Ui.ACCENT))
+			lines.append(Ui.label("Клік — вибрати цю армію", 12, Ui.ACCENT))
 		_card.add_child(Ui.vbox(3, lines))
 	_card.visible = true
 	var vs := get_viewport_rect().size

@@ -5,12 +5,12 @@ extends RefCounted
 ## owner (a state), the units that stand in it, its own resistance and — while someone is taking it — the
 ## taker and how far it has got. The great crystal (the capital) and the small crystals make units into their
 ## cells every second, and the state its antimatter. A cell with units (a crystal's too) is picked with a
-## click, and the next click sends a share of them: every unit runs on its own — out of its cell at a time of
-## its own, at a speed of its own, off to a side of the way and swaying — fanning out of the cell it leaves and
-## gathering again at the cell clicked; the way runs in straight lines over the land. Over own land they run freely; at a cell of
-## another a unit strikes it — first its units, then its resistance — and is spent; the strike that breaks it
-## takes the cell, and the next units run on into it. At the goal they stand. More units in a cell: the cell
-## darker; over 100: it glows. Antimatter grows small crystals (where the player clicks), buys upgrades and
+## click, and the next click sends a share of them as one army: it runs in straight lines over the land, round
+## the cells behind walls (no way: it waits, then stands where it is); a click on it and on the land again
+## turns it elsewhere. Over own land it runs freely; at a cell of another it stops and strikes it — first its
+## units, then its resistance — spending its own (the more of them, the faster); the strike that breaks it
+## takes the cell, and the army runs on into it. At the goal it stands in the cell. More units in a cell: the
+## cell darker; over 100: it glows. Antimatter grows small crystals (where the player clicks), buys upgrades and
 ## raises walls of light on the sides of cells: for a while no cell behind a wall can be taken. The player and
 ## a few nearest states are at war (bots); the other states are neutral land, weakly held.
 ## A fixed clock (TICK): the same orders give the same war (later: the same war on a server).
@@ -30,9 +30,9 @@ const G_NEU := 1.5
 const G_TAKEN := 1.0
 const CITY_WALL := 10.0          # a crystal's cell: so much more resistance
 const SPD := .3                  # world units a second
-const OUT_T := [.01, .07]        # seconds between two units leaving a cell (at random within)
-const SPREAD := .065             # how far off the way a unit runs (world units, at random round it)
-const SWAY := [.008, .035]       # how far it sways from side to side
+const STRIKE := 5.0              # units an army spends a second striking a cell: so many, and a share of it
+const STRIKE_K := .06
+const STUCK_T := 6.0             # seconds an army waits at walls with no way round them before it stands
 const CITY_GAP := .9             # world units between two crystals
 const WALL_COST := 2.0           # antimatter a side of a cell; how long a wall stands (s)
 const WALL_T := 45.0
@@ -62,7 +62,8 @@ var walls := {}                  # a side of a cell (edge id) → {f, end}: no c
 var F: Array = []                # by state: {cid, name, col, act, alive, cap, cities, xp, up, n, u, built, took, lost}
                                  # a crystal: {t (its cell), cap}; u: all its units, in cells and running
 var me := -1
-var groups: Array = []           # the units on their way: {id, f, dst, path, cum, len, s, ps, live, n, k, off, ph}:
+var groups: Array = []           # the armies on their way: {id, f, n, p, pp (where it was a step ago), path (the
+                                 # points still ahead), dst, fight (the cell it strikes, -1), stuck, st0, rt, fx_t}
                                  # each unit its distance along the way, its speed, its place off the way, its sway
 var fx: Array = []               # flashes for the map: {p, t, f, big} (a strike, a cell taken)
 var t := 0.0
@@ -343,7 +344,7 @@ func _tick() -> void:
 		_wip[k] = false
 	for G in groups.duplicate():
 		_group(G)
-		if int(G.n) <= 0:
+		if float(G.n) <= 0:
 			groups.erase(G)
 	# what nobody strikes any more heals
 	for k in _wip.keys():
@@ -372,7 +373,7 @@ func _tick() -> void:
 func act_send(f: int, src: int, to: Vector2, frac: float) -> Dictionary:
 	if src < 0 or own[src] != f:
 		return {"tone": "warn", "t": "Це не ваша клітинка", "d": ""}
-	var n := int(floorf(u[src] * clampf(frac, 0, 1)))
+	var n: float = u[src] if frac >= .999 else floorf(u[src] * clampf(frac, 0, 1))   # all: the bits of units too
 	if n < 1:
 		return {"tone": "warn", "t": "Замало юнітів", "d": "Тут їх ще немає"}
 	var dst := sq_at(to.x, to.y)
@@ -380,39 +381,44 @@ func act_send(f: int, src: int, to: Vector2, frac: float) -> Dictionary:
 		return {"tone": "warn", "t": "Туди не дістатися", "d": "Лише суходолом"}
 	if dst == src:
 		return {"tone": "warn", "t": "Вони вже тут", "d": ""}
-	var path := _path(cen[src], cen[dst])
+	if own[dst] != f and shielded(dst):
+		return {"tone": "warn", "t": "Туди не дістатися", "d": "Клітинка за стіною"}
+	var path := _path(cen[src], cen[dst], f)
 	if path.is_empty():
-		return {"tone": "warn", "t": "Туди не дістатися", "d": "Лише суходолом"}
-	path.insert(0, cen[src])
-	var cum := PackedFloat32Array([0.0])
-	for i in range(1, path.size()):
-		cum.append(cum[i - 1] + path[i - 1].distance_to(path[i]))
+		return {"tone": "warn", "t": "Туди не дістатися", "d": "Шлях закривають стіни або море"}
 	_addu(src, -n)
 	F[f].u = float(F[f].u) + n
 	_gid += 1
-	# each its own: when it leaves (s below 0: still in the cell), how fast, where off the way, how it sways
-	var s := PackedFloat32Array()
-	var k := PackedFloat32Array()
-	var off := PackedFloat32Array()
-	var ph := PackedFloat32Array()
-	var at := 0.0
-	var v := spd(f)
-	for i in n:
-		var ki := _rng.randf_range(.78, 1.3)
-		s.append(-at * v * ki)
-		at += _rng.randf_range(OUT_T[0], OUT_T[1])
-		k.append(ki)
-		off.append(clampf(_rng.randfn(0.0, SPREAD), -SPREAD * 2.2, SPREAD * 2.2))
-		ph.append(_rng.randf() * 1000.0)
-	var live := PackedByteArray()
-	live.resize(n)
-	live.fill(1)
-	var hold := PackedFloat32Array()
-	hold.resize(n)
-	hold.fill(0.0)
-	groups.append({"id": _gid, "f": f, "dst": dst, "path": path, "cum": cum, "len": cum[cum.size() - 1], "s": s, "ps": s.duplicate(), "live": live, "n": n,
-		"k": k, "off": off, "ph": ph, "safe": 0.0, "safe_t": 0.0, "hold": hold})
-	return {"ok": true, "id": _gid, "n": n}
+	groups.append({"id": _gid, "f": f, "n": float(n), "p": cen[src], "pp": cen[src], "path": path, "dst": dst, "fight": -1,
+		"stuck": false, "st0": 0.0, "rt": 0.0, "fx_t": 0.0})
+	return {"ok": true, "id": _gid, "n": int(round(n))}
+
+
+## an army on its way turned to the cell at point to
+func act_move(f: int, gid: int, to: Vector2) -> Dictionary:
+	var G: Variant = group(gid)
+	if G == null or int(G.f) != f:
+		return {"tone": "warn", "t": "Цієї армії вже немає", "d": ""}
+	var dst := sq_at(to.x, to.y)
+	if dst < 0:
+		return {"tone": "warn", "t": "Туди не дістатися", "d": "Лише суходолом"}
+	if own[dst] != f and shielded(dst):
+		return {"tone": "warn", "t": "Туди не дістатися", "d": "Клітинка за стіною"}
+	var path := _path(G.p, cen[dst], f)
+	if path.is_empty():
+		return {"tone": "warn", "t": "Туди не дістатися", "d": "Шлях закривають стіни або море"}
+	G.path = path
+	G.dst = dst
+	G.stuck = false
+	G.fight = -1
+	return {"ok": true}
+
+
+func group(gid: int) -> Variant:
+	for G in groups:
+		if int(G.id) == gid:
+			return G
+	return null
 
 
 ## a small crystal on own land, at least CITY_GAP from the others
@@ -543,13 +549,13 @@ func act_wall(f: int, e: int) -> Dictionary:
 # ================================================================ the way
 ## the way from a to b over the land: the cells in between found, then pulled straight — the units run the
 ## longest straight runs that stay on land (without a, with b)
-func _path(a: Vector2, b: Vector2) -> PackedVector2Array:
+func _path(a: Vector2, b: Vector2, f: int = -1, straight := true) -> PackedVector2Array:
 	var out := PackedVector2Array()
 	var xa := sq_at(a.x, a.y)
 	var xb := sq_at(b.x, b.y)
-	if xa < 0 or xb < 0:
+	if xa < 0 or xb < 0 or _blocked(xb, f):
 		return out
-	if _clear(a, b):
+	if straight and _clear(a, b, f):
 		out.append(b)
 		return out
 	_gen += 1
@@ -566,7 +572,7 @@ func _path(a: Vector2, b: Vector2) -> PackedVector2Array:
 			break
 		for k in 4:
 			var z := nb[y * 4 + k]
-			if z >= 0 and _mark[z] != _gen:
+			if z >= 0 and _mark[z] != _gen and (z == xa or not _blocked(z, f)):
 				_mark[z] = _gen
 				_prev[z] = y
 				q.append(z)
@@ -578,148 +584,126 @@ func _path(a: Vector2, b: Vector2) -> PackedVector2Array:
 		pts.append(cen[y])
 		y = _prev[y]
 	pts.append(b)
+	if not straight:   # from cell to cell (round walls: no corner of a cell behind one cut)
+		out = pts.slice(1)
+		return out
 	# pulled straight: from each point the farthest one still in sight over land
 	var i := 0
 	while i < pts.size() - 1:
 		var j := pts.size() - 1
-		while j > i + 1 and not _clear(pts[i], pts[j]):
+		while j > i + 1 and not _clear(pts[i], pts[j], f):
 			j -= 1
 		out.append(pts[j])
 		i = j
 	return out
 
 
-## a straight run over land only
-func _clear(a: Vector2, b: Vector2) -> bool:
+## a straight run over land only, past no cell behind a wall (of f's foes)
+func _clear(a: Vector2, b: Vector2, f: int = -1) -> bool:
 	var n := int(ceil(a.distance_to(b) / .03))
 	for k in range(1, n):
 		var p := a.lerp(b, float(k) / n)
-		if sq_at(p.x, p.y) < 0:
+		var c := sq_at(p.x, p.y)
+		if c < 0 or _blocked(c, f):
 			return false
 	return true
 
 
-# ================================================================ the units on their way
-## where unit i of a group is at distance s along its way: off to its side of it and swaying, the more the
-## farther from both ends (they fan out of the cell they leave and gather at the goal); where that would be
-## off the land, nearer the way
-func gpos(G: Dictionary, s: float, i: int) -> Vector2:
-	var path: PackedVector2Array = G.path
-	var cum: PackedFloat32Array = G.cum
-	var L: float = G.len
-	s = clampf(s, 0.0, L)
-	var j := 0
-	while j < cum.size() - 2 and cum[j + 1] < s:
-		j += 1
-	var a: Vector2 = path[j]
-	var b: Vector2 = path[j + 1]
-	var sl: float = maxf(1e-5, cum[j + 1] - cum[j])
-	var d := (b - a) / sl
-	var p := a + d * (s - cum[j])
-	var ph: float = G.ph[i]
-	var sw: float = lerpf(SWAY[0], SWAY[1], fmod(ph * .137, 1.0))
-	var off: float = G.off[i] + sw * sin(ph + s * (16.0 + 14.0 * fmod(ph * .371, 1.0)))
-	off *= smoothstep(0.0, .22, s) * smoothstep(0.0, .3, L - s)
-	if absf(off) < 1e-4:
-		return p
-	var n := Vector2(-d.y, d.x)
-	for m in [1.0, .5]:
-		var q: Vector2 = p + n * off * m
-		if sq_at(q.x, q.y) >= 0:
-			return q
-	return p
+## a cell an army of f cannot enter: another's, behind its wall
+func _blocked(c: int, f: int) -> bool:
+	return f >= 0 and own[c] != f and not walls.is_empty() and shielded(c)
 
 
-## how far along a group's way all the land on both sides of it (as far as its units stray) is its own: there
-## the units only run (looked at again twice a second)
-func _safe(G: Dictionary) -> float:
-	var f: int = G.f
-	var path: PackedVector2Array = G.path
-	var cum: PackedFloat32Array = G.cum
-	var L: float = G.len
-	var x := 0.0
-	var j := 0
-	while x < L:
-		while j < cum.size() - 2 and cum[j + 1] < x:
-			j += 1
-		var d: Vector2 = (path[j + 1] - path[j]) / maxf(1e-5, cum[j + 1] - cum[j])
-		var p: Vector2 = path[j] + d * (x - cum[j])
-		var n := Vector2(-d.y, d.x)
-		for o in [-.2, -.1, 0.0, .1, .2]:
-			var c := sq_at(p.x + n.x * o, p.y + n.y * o)
-			if c >= 0 and own[c] != f:
-				return maxf(0.0, x - .09)
-		x += .05
-	return maxf(0.0, L - .06)
-
-
+# ================================================================ the armies on their way
+## a step of an army: on along its way; at a cell of another it stops and strikes it until it is taken (or the
+## army is spent); behind a wall — a way round it, none: it waits, and in the end stands where it is
 func _group(G: Dictionary) -> void:
 	var f: int = G.f
-	if t >= float(G.safe_t):
-		G.safe = _safe(G)
-		G.safe_t = t + .5
-	var safe: float = G.safe
-	var st: float = spd(f) * TICK
-	var s: PackedFloat32Array = G.s
-	var ps: PackedFloat32Array = G.ps
-	var live: PackedByteArray = G.live
-	var kk: PackedFloat32Array = G.k
-	var hold: PackedFloat32Array = G.hold
-	var L: float = G.len
-	for i in s.size():
-		if live[i] == 0:
-			continue
-		var s0 := s[i]
-		ps[i] = s0
-		var ns := minf(s0 + st * kk[i], L)
-		if ns < safe:   # still waiting in the cell it leaves, or running over own land
-			s[i] = ns
-			continue
-		if hold[i] > t:   # it waits at a wall
-			continue
-		var q := gpos(G, ns, i)
-		var c := sq_at(q.x, q.y)
-		if c >= 0 and own[c] != f:   # a cell of another: struck (behind a wall: the unit waits a while)
-			if shielded(c):
-				hold[i] = t + .4
-				continue
-			var took := _hit(c, f)
-			_fx(q, f, took)
-			if not took:
-				live[i] = 0
-				G.n = int(G.n) - 1
-				F[f].u = float(F[f].u) - 1.0
-				continue
-		s[i] = ns
-		if ns >= L:   # there: it stands in the cell
-			live[i] = 0
-			G.n = int(G.n) - 1
-			F[f].u = float(F[f].u) - 1.0
-			if c >= 0 and own[c] == f:
-				_addu(c, 1.0)
-	G.s = s
-	G.ps = ps
-	G.live = live
-	G.hold = hold
+	G.pp = G.p
+	var path: PackedVector2Array = G.path
+	if path.is_empty():
+		_settle(G)
+		return
+	var p: Vector2 = G.p
+	var d: Vector2 = path[0] - p
+	var L := d.length()
+	var st := spd(f) * TICK
+	var np: Vector2 = path[0] if L <= st else p + d / L * st
+	var c := sq_at(np.x, np.y)
+	if c >= 0 and own[c] != f:
+		if shielded(c):   # a wall: a way round it
+			G.fight = -1
+			if t >= float(G.rt):
+				G.rt = t + .5
+				var w := _path(p, cen[int(G.dst)], f, false)
+				if w.is_empty() or (w.size() and sq_at(w[0].x, w[0].y) == c):
+					if not G.stuck:
+						G.stuck = true
+						G.st0 = t
+				else:
+					G.path = w
+					G.stuck = false
+			if G.stuck and t - float(G.st0) > STUCK_T:
+				_settle(G)
+			return
+		G.fight = c
+		var m := minf(float(G.n), (STRIKE + STRIKE_K * float(G.n)) * TICK)
+		var r := _strike(c, f, m)
+		G.n = float(G.n) - float(r.spent)
+		F[f].u = float(F[f].u) - float(r.spent)
+		if t >= float(G.fx_t):
+			G.fx_t = t + .12
+			_fx(np, f, false)
+		if r.took:
+			_fx(cen[c], f, true)
+		if float(G.n) < .5:   # spent
+			F[f].u = float(F[f].u) - float(G.n)
+			G.n = 0.0
+			return
+		if not r.took:
+			return
+	G.fight = -1
+	G.stuck = false
+	G.p = np
+	if L <= st:
+		path.remove_at(0)
+		G.path = path
+	if path.is_empty():
+		_settle(G)
 
 
-## a flash on the map where a unit struck (big: where it took the cell); the old ones go
+## an army there: it stands in the cell it is in (its own), its units the cell's
+func _settle(G: Dictionary) -> void:
+	var f: int = G.f
+	var c := sq_at(G.p.x, G.p.y)
+	if c < 0 or own[c] != f:
+		c = int(G.dst) if own[int(G.dst)] == f else -1
+	var n: float = G.n
+	F[f].u = float(F[f].u) - n
+	G.n = 0.0
+	if c >= 0:
+		_addu(c, n)
+
+
+## a flash on the map where an army strikes (big: where it took the cell); the old ones go
 func _fx(p: Vector2, f: int, big: bool) -> void:
 	fx.append({"p": p, "t": t, "f": f, "big": big})
 	if fx.size() > 400:
 		fx = fx.slice(fx.size() - 300)
 
 
-## a unit of f strikes cell k: its units first, then its resistance; true when the strike takes it
-func _hit(k: int, f: int) -> bool:
+## m units of f strike cell k: its units first, then its resistance; how many were spent (the rest of the strike
+## that breaks it is left), whether it was taken
+func _strike(k: int, f: int, m: float) -> Dictionary:
 	var o := own[k]
-	var h: float = atk(f) / dfn(o)
+	var a: float = atk(f) / dfn(o)
+	var h := m * a
 	if u[k] > 0:
 		var d := minf(u[k], h)
 		_addu(k, -d)
 		h -= d
-		if h <= 0:
-			return false
+		if h <= 1e-6:
+			return {"spent": m, "took": false}
 	if by[k] != f:
 		by[k] = f
 		dmg[k] = 0.0
@@ -727,12 +711,18 @@ func _hit(k: int, f: int) -> bool:
 	_wip[k] = true
 	var b := base(k)
 	if dmg[k] >= b:
+		var left := (dmg[k] - b) / a
 		_capture(k, f)
-		return true
+		return {"spent": maxf(0.0, m - left), "took": true}
 	prog[k] = clampf(dmg[k] / b, 0, 1)
 	_tex(k)
 	ver += 1
-	return false
+	return {"spent": m, "took": false}
+
+
+## a single unit of f strikes cell k; true when the strike takes it
+func _hit(k: int, f: int) -> bool:
+	return _strike(k, f, 1.0).took
 
 
 func _capture(k: int, f: int) -> void:
@@ -825,8 +815,8 @@ func _bot(A: Dictionary) -> void:
 		for G in groups:
 			if G.f == c or not F[G.f].alive:
 				continue
-			var h: Variant = head(G)
-			if h != null and A.cities.any(func(ct): return cen[int(ct.t)].distance_to(h) < 1.0):
+			var h: Vector2 = head(G)
+			if A.cities.any(func(ct): return cen[int(ct.t)].distance_to(h) < 1.0):
 				if _wall_near(c, h, 8) > 0:
 					return
 				break
@@ -926,13 +916,9 @@ func _bot_target(c: int, from: int) -> int:
 
 
 # ================================================================ for the interface
-## the first of a group's units on the way (null: none out yet)
-func head(G: Dictionary) -> Variant:
-	var s: PackedFloat32Array = G.s
-	for i in s.size():
-		if G.live[i] == 1:
-			return gpos(G, maxf(0.0, s[i]), i) if s[i] > 0 else null
-	return null
+## where an army is (al: the share of a step since the last one — drawn gliding between two steps)
+func head(G: Dictionary, al: float = 1.0) -> Vector2:
+	return (G.pp as Vector2).lerp(G.p, al)
 
 
 ## the cell at a world point: only where the point is on a land triangle (the coast stays as it is)

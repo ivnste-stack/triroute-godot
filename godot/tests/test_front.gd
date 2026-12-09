@@ -1,6 +1,6 @@
 extends RefCounted
-## «Фронт» (test mode): the land in cells (the lattice's squares), units running one by one, crystals, walls
-## and upgrades for antimatter, bots.
+## «Фронт» (test mode): the land in cells (the lattice's squares), armies, crystals, walls and upgrades for
+## antimatter, bots.
 
 
 static func _game(seed_value: int) -> Front:
@@ -42,9 +42,9 @@ func test_lattice() -> String:
 	return ""
 
 
-## units out of a crystal: the share asked, each on its own; over own land freely, at a cell of another they
-## strike it one by one and take it (never a crowd at once); they stand at the goal; the strike costs units;
-## the cell's units are its defenders
+## an army out of a crystal: the share asked; over own land freely, at a cell of another it stops and strikes it
+## until it is taken (never a crowd at once); it stands at the goal; the strike costs units; the cell's units
+## are its defenders; an army on its way turned elsewhere
 func test_units() -> String:
 	if not ClassDB.class_exists("TRWorldGen"):
 		return "no native module"
@@ -100,19 +100,17 @@ func test_units() -> String:
 			if fr.by[x] == me and fr.prog[x] > .2 and fr.prog[x] < .8:
 				half += 1
 				break
-		for i in G.s.size():   # no unit of the player's on land not its own
-			if G.live[i] == 1 and G.s[i] > 0:
-				var p: Vector2 = fr.gpos(G, G.s[i], i)
-				var c := fr.sq_at(p.x, p.y)
-				if c >= 0 and fr.own[c] != me:
-					return "a unit on land not taken"
+		if fr.groups.has(G):   # the army never on land not its own
+			var c := fr.sq_at(G.p.x, G.p.y)
+			if c >= 0 and fr.own[c] != me:
+				return "the army on land not taken"
 		if not fr.groups.has(G):
 			break
 	if fr.groups.has(G):
 		return "the units never got there"
 	if fr.own[tg] != me:
 		return "the goal not taken"
-	if int(A.n) <= n0 + 8:
+	if int(A.n) <= n0 + 6:
 		return "too little land taken: %d" % (int(A.n) - n0)
 	if most > 3 or half < 3:
 		return "the land not taken one by one: %d at once, %d steps half" % [most, half]
@@ -125,11 +123,26 @@ func test_units() -> String:
 		return "the units at the goal not sent on"
 	var G2: Dictionary = fr.groups[0]
 	fr.step(Front.TICK * 3.5)
-	var p0 := fr.gpos(G2, lerpf(G2.ps[0], G2.s[0], fr.alpha()), 0)
+	var p0 := fr.head(G2, fr.alpha())
 	fr.step(Front.TICK * .5)
-	var p1 := fr.gpos(G2, lerpf(G2.ps[0], G2.s[0], fr.alpha()), 0)
-	if p0.distance_to(p1) <= 0 or p0.distance_to(p1) > Front.SPD * Front.TICK * 3.0:
-		return "the units do not glide"
+	var p1 := fr.head(G2, fr.alpha())
+	if p0.distance_to(p1) <= 0 or p0.distance_to(p1) > fr.spd(me) * Front.TICK * 1.01:
+		return "the army does not glide"
+	# turned on its way: to a cell of the player's beside the great crystal
+	var side := -1
+	for j in 4:
+		var y: int = fr.nb[cap * 4 + j]
+		if y >= 0 and fr.own[y] == me:
+			side = y
+	if side < 0 or not fr.act_move(me, int(G2.id), fr.cen[side]).get("ok", false) or int(G2.dst) != side:
+		return "the army not turned"
+	var un: float = fr.u[side]
+	for k in 1200:
+		fr.step(Front.TICK)
+		if not fr.groups.has(G2):
+			break
+	if fr.groups.has(G2) or fr.u[side] < un + u0 * .9:
+		return "the turned army not there: %.1f of %.1f" % [fr.u[side] - un, u0]
 	# the defenders of a cell: they are struck first
 	var o: int = fr.F.filter(func(f): return f.act and f.cid != me)[0].cid
 	var x := fr._own_sq(o)
@@ -206,9 +219,15 @@ func test_walls() -> String:
 	# strikes of an enemy: the cell holds while the wall stands
 	var o: int = c[0] if c[1] == k else c[1]
 	var foe: int = fr.own[o]
+	fr._bot_t.clear()   # no bot sends the army on
 	fr._addu(o, 300.0)
+	if fr.act_send(foe, o, fr.cen[k], 1.0).get("ok", false):
+		return "an army sent into a cell behind a wall"
+	# an army on its way when the wall rises: it waits, then stands
+	fr.walls.erase(e)
 	if not fr.act_send(foe, o, fr.cen[k], 1.0).get("ok", false):
-		return "the enemy's units not sent"
+		return "the enemy's army not sent"
+	fr.walls[e] = {"f": me, "end": fr.t + Front.WALL_T}
 	for s in int(10.0 / Front.TICK):
 		for G in fr.groups.duplicate():
 			if G.f == foe:
@@ -220,6 +239,10 @@ func test_walls() -> String:
 	fr._tick()
 	if fr.walls.has(e) or fr.shielded(k):
 		return "the wall stands for ever"
+	if fr.groups.any(func(G): return G.f == foe) or fr.u[o] < 100:
+		return "the army at the wall does not stand"
+	if not fr.act_send(foe, o, fr.cen[k], 1.0).get("ok", false):
+		return "the enemy's army not sent again"
 	for s in int(10.0 / Front.TICK):
 		for G in fr.groups.duplicate():
 			if G.f == foe:
@@ -292,6 +315,8 @@ func test_bots_war() -> String:
 		var dots := 0
 		for G in fr.groups:
 			dots += int(G.n)
+			if fr.F[G.f].alive and float(G.n) < 0:
+				return "an army below nought"
 		print("    %2d min: %s · on the way %d" % [m + 1, " ".join(line), dots])
 		if fr.over != "":
 			break
