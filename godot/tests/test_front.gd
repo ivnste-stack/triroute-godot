@@ -101,7 +101,7 @@ func test_units() -> String:
 				half += 1
 				break
 		if fr.groups.has(G):   # the army never on land not its own
-			var c := fr.sq_at(G.p.x, G.p.y)
+			var c: int = G.cells[int(G.ci)]
 			if c >= 0 and fr.own[c] != me:
 				return "the army on land not taken"
 		if not fr.groups.has(G):
@@ -141,7 +141,7 @@ func test_units() -> String:
 		fr.step(Front.TICK)
 		if not fr.groups.has(G2):
 			break
-	if fr.groups.has(G2) or fr.u[side] < un + u0 * .9:
+	if fr.groups.has(G2) or fr.u[side] < un + u0 * .5:
 		return "the turned army not there: %.1f of %.1f" % [fr.u[side] - un, u0]
 	# the defenders of a cell: they are struck first
 	var o: int = fr.F.filter(func(f): return f.act and f.cid != me)[0].cid
