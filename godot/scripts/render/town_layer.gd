@@ -302,9 +302,10 @@ func _rebuild() -> void:
 		else:
 			_lay.set_instance(pc[0], bb, uv)
 	# hidden from the legend: small towns (and villages), cities, capitals with their chips
+	var one: bool = sim != null and sim.alt()   # «Альтернативний баланс»: one kind of town, one line of the legend
 	for pid in _order:
 		var t: String = towns[pid].type
-		if not MapVis.vis("s_town" if t == "town" or t == "vil" else "s_city"):
+		if not MapVis.vis("s_town" if not one and (t == "town" or t == "vil") else "s_city"):
 			_lay.set_instance(_i_mk[pid], Rect2(), Rect2())
 			_lay.set_instance(_i_lb[pid], Rect2(), Rect2())
 	# the checkpoints: only between two countries in play
@@ -436,9 +437,11 @@ func _town_info(pid: int) -> Dictionary:
 	var lb := {}
 	I.lb = lb
 	var d := dpr
-	# the marker: an orange square for a hub, a diamond for a town without one
+	# the marker: an orange square for a hub, a diamond for a town without one («Альтернативний баланс»: no
+	# small or middle towns — every one a town, the blue diamond)
 	I.mk = p.type != "cap"
-	var s: float = ({"big": 6, "city": 5, "town": 4, "vil": 3}.get(p.type, 4) if hb != null else (4.0 if p.type == "big" or p.type == "city" else (3.0 if p.type == "town" else 2.2))) * d
+	var one: bool = sim != null and sim.alt()
+	var s: float = ({"big": 6, "city": 5, "town": 4, "vil": 3}.get(p.type, 4) if hb != null else (4.0 if one or p.type == "big" or p.type == "city" else (3.0 if p.type == "town" else 2.2))) * d
 	I.s = s
 	if hb != null:
 		var hs: float = {"cap": 7, "big": 6, "city": 5, "town": 4, "vil": 3}.get(p.type, 4) * d
@@ -450,7 +453,7 @@ func _town_info(pid: int) -> Dictionary:
 			n.draw_rect(hr, Color("#06121b"), false, 1.4 * d)
 	else:
 		var dd := s * .86 * sqrt(2.0)
-		var col := Color.WHITE if p.type == "vil" or p.type == "town" else Color("#5cc8f2")
+		var col := Color.WHITE if not one and (p.type == "vil" or p.type == "town") else Color("#5cc8f2")
 		I.mk_b = Rect2(-dd - 2, -dd - 2, dd * 2 + 4, dd * 2 + 4)
 		mk.fn = func(n: Node2D) -> void:
 			var dia := PackedVector2Array([Vector2(0, -dd), Vector2(dd, 0), Vector2(0, dd), Vector2(-dd, 0)])

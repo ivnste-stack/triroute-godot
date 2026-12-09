@@ -138,6 +138,26 @@ static func of_ctr(sim: Variant, cid: int) -> Array:
 	return all(sim).filter(func(R): return int(R.get("ctr", -1)) == cid)
 
 
+## the contracts' own vehicles: contract id → {vehicle id: true} (a contract run by a partner, or by none of
+## the player's vehicles, is not in it)
+static func ctr_keep(sim: Variant) -> Dictionary:
+	var out := {}
+	for R in all(sim):
+		var c := int(R.get("ctr", -1))
+		var vid := int(R.get("vid", -1))
+		if c >= 0 and vid >= 0 and sim._veh(vid) != null:
+			if not out.has(c):
+				out[c] = {}
+			out[c][vid] = true
+	return out
+
+
+## a contract's shipment goes only with a vehicle of that contract (keep: ctr_keep); other cargo with any
+static func ctr_free(c: Dictionary, vid: int, keep: Dictionary) -> bool:
+	var ic := int(c.k.get("ictr", -1))
+	return ic < 0 or not keep.has(ic) or keep[ic].has(vid)
+
+
 ## the routes that go through a terminal
 static func at(sim: Variant, pid: int) -> Array:
 	return all(sim).filter(func(R): return R.stops.has(pid))
@@ -210,12 +230,13 @@ static func spec(sim: Variant, R: Dictionary, i0: int, vid: int, must: Array = [
 		lv.append(0.0)
 	var taken := {}
 	var now: float = sim.co_now()
+	var keep := ctr_keep(sim)
 	for i in n - 1:
 		if not can_load(sub, i):
 			continue
 		var here: int = stops[i]
 		var L: Array = sim.CO.net.cs.filter(func(c): return int(c.at) == here and int(c.run) < 0 and not taken.has(c.id) \
-			and (only < 0 or int(c.k.get("ictr", -1)) == only) \
+			and (only < 0 or int(c.k.get("ictr", -1)) == only) and ctr_free(c, vid, keep) \
 			and (c.st == "ready" or c.st == "wait" or (c.st == "proc" and float(c.rdy) - now < 1)))
 		L.sort_custom(func(a, b): return (must.has(a.id) and not must.has(b.id)) or (must.has(a.id) == must.has(b.id) and float(a.dl) < float(b.dl)))
 		for c in L:

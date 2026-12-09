@@ -213,6 +213,11 @@ static func _icl(ic: String, text: String, col: Color = Ui.FG2, size: int = 13) 
 	return h
 
 
+## the kind of a settlement, lower case («Альтернативний баланс»: a capital or a town)
+func _type_n(p: Dictionary) -> String:
+	return "місто" if sim != null and sim.alt() and p.type != "cap" else String(TYPE_N.get(p.type, ""))
+
+
 static func _note(text: String, col: Color = Ui.FG2, size: int = 13) -> Label:
 	var l := Ui.note(text, col)
 	l.add_theme_font_size_override("font_size", size)
@@ -1543,7 +1548,7 @@ func _net(body: VBoxContainer) -> void:
 			hi.mouse_filter = Control.MOUSE_FILTER_PASS
 			hi.tooltip_text = "Штаб компанії"
 		# the level in a yellow frame, the town, the kinds of transport it takes as blue icons
-		var tn := _note("%s · %s" % [TYPE_N.get(p.type, ""), Ui.people(p.pop)])
+		var tn := _note("%s · %s" % [_type_n(p), Ui.people(p.pop)])
 		tn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		tn.autowrap_mode = TextServer.AUTOWRAP_OFF
 		var sub := Ui.hbox(6, [Ui.pill(sim.hub_lv(lvl), "warn"), tn])
@@ -1645,7 +1650,7 @@ func country_hub_list(cid: int, done: Callable) -> Control:
 			ics.add_child(Ui.icon("train", 14, Ui.FG2))
 		var cost := sim.hub_cost(p)
 		var dep := sim.hub_rent_deposit(p)
-		rows.append([Ui.vbox(2, [nm, _note("%s · %s" % [TYPE_N.get(p.type, "").capitalize(), Ui.people(p.pop)])]), ics,
+		rows.append([Ui.vbox(2, [nm, _note("%s · %s" % [_type_n(p).capitalize(), Ui.people(p.pop)])]), ics,
 			_right([_btn("Купити " + Ui.usd(cost), "pri sm" if CO.cash >= cost else "sm", "plus", func():
 				done.call()
 				_do(sim.act_hub(pid, false)), CO.cash >= cost),

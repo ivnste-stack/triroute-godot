@@ -446,7 +446,7 @@ func ents(body: VBoxContainer) -> void:
 func cities(body: VBoxContainer) -> void:
 	var list: Array = I.cities.duplicate()
 	list.sort_custom(func(a, b): return float(a.pop) > float(b.pop))
-	body.add_child(Ui.hint("Міста й села світу, найбільші першими. Базові потреби — вода, їжа, енергія: їхній довгий дефіцит змушує людей виїжджати. Клік — картка міста.", "home"))
+	body.add_child(Ui.hint("Населені пункти світу, найбільші першими. Базові потреби — вода, їжа, енергія: їхній довгий дефіцит змушує людей виїжджати. Клік — картка міста.", "home"))
 	var rows := []
 	var go := []
 	for ct in list.slice(0, 150):

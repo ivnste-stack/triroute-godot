@@ -884,7 +884,8 @@ func inc_world(T: float, dt: float) -> void:
 		if c.until <= T:
 			_drop(CO.cls, c)
 			ch = true
-			co_news("good", "handshake", "%s знову відкрила кордони" % cnm(c.a) if c.kind == "cty" else ("Кордон %s — %s знову відкрито" % [cnm(c.a), cnm(c.b)] if c.kind == "pair" else "Пункт пропуску %s → %s знову працює" % [cnm(c.a), cnm(c.b)]))
+			if inc_seen_cl(c):
+				co_news("good", "handshake", "%s знову відкрила кордони" % cnm(c.a) if c.kind == "cty" else ("Кордон %s — %s знову відкрито" % [cnm(c.a), cnm(c.b)] if c.kind == "pair" else "Пункт пропуску %s → %s знову працює" % [cnm(c.a), cnm(c.b)]))
 	for w in CO.wx.duplicate():
 		if w.until <= T:
 			_drop(CO.wx, w)
@@ -975,7 +976,7 @@ func inc_world(T: float, dt: float) -> void:
 			w.mine = mine
 			CO.wx.append(w)
 			ch = true
-			if mine:
+			if mine and inc_seen(int(base.cid)):
 				co_news("warn", K.ic, "Прогноз: %s в районі %s" % [K.n.to_lower(), base.name])
 	for w in CO.wx:
 		if not w.get("on") and not (w.t0 > T):
@@ -1035,11 +1036,23 @@ func inc_zones(T: float, dt: float) -> void:
 				zone.until = T + rnd(30, 90)
 				zone.name = c.name
 				CO.band.append(zone)
-				if _near_hub(p, 4):
+				if _near_hub(p, 4) and inc_seen(int(c.id)):
 					co_news("warn", "skull", "Поліція %s попереджає: на дорогах біля %s діє банда" % [c.name, p.name])
 
 
+## the news of what happens in country cid reaches the player (SimNet: not in a country closed to the company)
+func inc_seen(cid: int) -> bool:
+	return true
+
+
+## a closure's news: only of a country the player sees
+func inc_seen_cl(cl: Dictionary) -> bool:
+	return inc_seen(int(cl.a)) or (cl.kind != "cty" and inc_seen(int(cl.b)))
+
+
 func inc_tell(cl: Dictionary) -> void:
+	if not inc_seen_cl(cl):
+		return
 	var t: String
 	if cl.kind == "cty":
 		t = "%s закрила кордони" % cnm(cl.a)

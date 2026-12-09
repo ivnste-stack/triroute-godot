@@ -248,6 +248,8 @@ func _sq(c: Color, b := Color("#071420"), s := Vector2(8, 8), bw := 1.5) -> Dict
 
 ## LG_SET: the two kinds of settlement marks
 func _lg_set() -> Array:
+	if sim != null and sim.alt():   # «Альтернативний баланс»: no small or middle towns
+		return [[{"t": "dia", "c": Ui.ACCENT, "bw": 0}, "Столиці й міста"]]
 	return [[{"t": "dia", "c": Ui.ACCENT, "bw": 0}, "Столиці, великі й середні міста"], [{"t": "dia", "c": Color.WHITE}, "Малі міста"]]
 
 
@@ -291,7 +293,7 @@ func _entries() -> Array:
 		"pol", "net":
 			out.append([{"t": "line", "c": Color("#0b1520"), "h": 2.0, "b": Color(1, 1, 1, .25)}, "Кордони держав"])
 			if InfWorld.on(sim):   # «Інфраструктура»: the settlements, the enterprises out of town by class, the states
-				out.append([{"t": "inf", "c": Color(InfData.STATE.ok[1])}, "Міста й села"])
+				out.append([{"t": "inf", "c": Color(InfData.STATE.ok[1])}, "Населені пункти"])
 				var nk := MapVis.inf_net
 				if nk != "":   # the network of the layer (the player's and the states' alike)
 					var cs := Color(InfRoads.KINDS[nk][3]).lerp(Color(.42, .46, .5), .2) * .92

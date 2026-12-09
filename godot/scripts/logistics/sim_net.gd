@@ -155,6 +155,11 @@ func co_scope(p: Dictionary) -> bool:
 	return true if alt() and CO.tier >= 1 else super.co_scope(p)
 
 
+## the industry: a country the company may not work in yet is dark — no news of its events
+func inc_seen(cid: int) -> bool:
+	return not CO.has("ind") or NetInd.cty_ok(self, cid)
+
+
 ## the industry: the first country on a way (x, z pairs) the company may not work in yet ("" — none): a run
 ## may not cross it, not even in transit
 func ind_path_why(p: PackedFloat32Array) -> String:
@@ -1559,7 +1564,8 @@ func net_auto_round(hub: int, vid: int, skip: Dictionary = {}) -> Dictionary:
 	var area := {}
 	for p in net_area(hub):
 		area[p] = true
-	var dels: Array = CO.net.cs.filter(func(c): return c.at == hub and c.run < 0 and (c.st == "ready" or (c.st == "proc" and c.rdy - co_now() < .5)) and area.has(c.k.to) and not skip.has(c.id))
+	var ckeep := NetRoutes.ctr_keep(self)   # a contract's shipments go with its own vehicles only
+	var dels: Array = CO.net.cs.filter(func(c): return c.at == hub and c.run < 0 and (c.st == "ready" or (c.st == "proc" and c.rdy - co_now() < .5)) and area.has(c.k.to) and not skip.has(c.id) and NetRoutes.ctr_free(c, vid, ckeep))
 	_stable_sort(dels, func(a, b): return a.dl - b.dl)
 	var load := 0.0
 	var vol := 0.0
@@ -1569,7 +1575,7 @@ func net_auto_round(hub: int, vid: int, skip: Dictionary = {}) -> Dictionary:
 			load += c.k.tons
 			vol += _kv(c.k)
 			on0.append(c)
-	var pks: Array = CO.net.cs.filter(func(c): return c.st == "wait" and c.run < 0 and area.has(c.at) and not skip.has(c.id))
+	var pks: Array = CO.net.cs.filter(func(c): return c.st == "wait" and c.run < 0 and area.has(c.at) and not skip.has(c.id) and NetRoutes.ctr_free(c, vid, ckeep))
 	_stable_sort(pks, func(a, b): return a.dl - b.dl)
 	var todo := {}   # town → what to do there
 	for c in on0:
@@ -1674,9 +1680,11 @@ func net_auto_multi(a: int, way: Array, m: String, vid: int, back: bool = false,
 		lt.append(0.0)
 		lv.append(0.0)
 	var taken := {}
+	var keep := NetRoutes.ctr_keep(self)   # a contract's shipments go with its own vehicles only
 	for i in n - 1:
 		var here: int = stops[i]
-		var L: Array = CO.net.cs.filter(func(c): return c.at == here and c.run < 0 and not taken.has(c.id) and not skip.has(c.id) and (c.st == "ready" or c.st == "wait" or (c.st == "proc" and c.rdy - co_now() < 1)))
+		var L: Array = CO.net.cs.filter(func(c): return c.at == here and c.run < 0 and not taken.has(c.id) and not skip.has(c.id) and NetRoutes.ctr_free(c, vid, keep) \
+			and (c.st == "ready" or c.st == "wait" or (c.st == "proc" and c.rdy - co_now() < 1)))
 		_stable_sort(L, func(x, y): return x.dl - y.dl)
 		for c in L:
 			var off := -1

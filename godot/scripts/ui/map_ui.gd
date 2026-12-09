@@ -17,6 +17,13 @@ signal net_dialog(kind: String, args: Dictionary)   # the alternative balance: t
 const D = preload("res://scripts/logistics/game_data.gd")
 const W = preload("res://scripts/ui/windows.gd")
 const TYPE_N := {"cap": "Столиця", "big": "Велике місто", "city": "Середнє місто", "town": "Мале місто", "vil": "Мале місто"}
+
+
+## the kind of a settlement («Альтернативний баланс»: a capital or a town, no small or middle ones)
+static func type_n(sim: Variant, p: Dictionary) -> String:
+	if sim != null and sim.alt() and p.type != "cap":
+		return "Місто"
+	return TYPE_N.get(p.type, "Поселення")
 const RISK_N := [["Низький", "good"], ["Помірний", "warn"], ["Високий", "bad"], ["Дуже високий", "bad"]]
 const LP_N := {"road": "авто", "rail": "залізниця", "sea": "море", "air": "авіа"}
 
@@ -351,7 +358,7 @@ func _place_tip(p: Dictionary) -> Control:
 	var F: Array = sim.firms_of(p.id)
 	var s: Dictionary = sim.node_spec(p)
 	var v := Ui.vbox(2)
-	v.add_child(_row_sp(W._b(p.name, 13), Ui.label("%s · %s" % [TYPE_N.get(p.type, "Поселення"), sim.states[p.cid].name], 12, Ui.FG2)))
+	v.add_child(_row_sp(W._b(p.name, 13), Ui.label("%s · %s" % [type_n(sim, p), sim.states[p.cid].name], 12, Ui.FG2)))
 	var pop := "Населення " + Ui.people(p.pop)
 	if h != null:
 		pop += " · [color=#f1c453]%s%s[/color]" % [sim.hub_lv(h.lvl), " · штаб" if p.id == sim.CO.hq else ""]
@@ -1933,7 +1940,7 @@ func _build_insp(keep: bool = false) -> void:
 	_insp_title.text = String(sp.name if sp != null else c.name).to_upper()
 	_insp_sub.visible = sp != null
 	if sp != null:
-		_insp_sub.text = "%s · %s ›" % [TYPE_N.get(sp.type, ""), c.name]
+		_insp_sub.text = "%s · %s ›" % [type_n(sim, sp), c.name]
 	# the icon of the head: the flag (a swatch of the country colour) or a building
 	for ch in _insp_ic.get_children():
 		ch.queue_free()
@@ -2015,7 +2022,7 @@ func _build_insp(keep: bool = false) -> void:
 				B.add_child(tr)
 	# the settlements: only on the country's card (a town's card has no «nearby» list)
 	if sp == null:
-		B.add_child(W._sect("Міста й села"))
+		B.add_child(W._sect("Населені пункти"))
 		for p in pls:
 			B.add_child(_place_row(p))
 	_clip_labels(B)
@@ -2095,16 +2102,15 @@ static func _clip_labels(n: Node) -> void:
 ## the card on the right: one width always (what is too long wraps or gives way, never widens it)
 func _fit_insp() -> void:
 	var vs := get_viewport_rect().size
-	var inf := sim != null and InfWorld.on(sim)
-	# «Інфраструктура»: the cards of the enterprises keep one width (the content never widens them)
-	_insp_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER if inf else ScrollContainer.SCROLL_MODE_DISABLED
+	# a country, a town, a hub — one width: the content never widens the card
+	_insp_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	_insp.custom_minimum_size = Vector2(_insp_w(), vs.y - 170)
-	_insp.size = Vector2(_insp_w() if inf else maxf(330, _insp.get_combined_minimum_size().x), vs.y - 170)
+	_insp.size = Vector2(_insp_w(), vs.y - 170)
 	_insp.position = Vector2(vs.x - 14 - _insp.size.x, 84)
 
 
 func _insp_w() -> float:
-	return 360.0 if sim != null and InfWorld.on(sim) else 330.0
+	return 370.0
 
 
 ## how much of the right side the card takes (the toasts move left of it)

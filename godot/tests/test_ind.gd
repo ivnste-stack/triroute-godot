@@ -352,7 +352,14 @@ func test_contract_auto_dispatch_keeps_its_vehicle() -> String:
 	if not NetInd.locked(sim).has(int(v.id)) or sim.net_idle_at(int(v.loc)).has(v):
 		return "the contract's vehicle is still free for other runs"
 	var done0: int = int(sim.CO.net.stat.done)
-	_days(sim, 25, false)
+	for d in 25:   # the contract's shipments go with its own vehicle only, never with another
+		_days(sim, 1, false)
+		for r in sim.CO.net.runs:
+			if int(r.vid) == int(v.id):
+				continue
+			for c in sim.CO.net.cs:
+				if int(c.run) == int(r.id) and int(c.k.get("ictr", -1)) == int(C.id):
+					return "a shipment of the contract on a run of another vehicle (#%d)" % int(r.vid)
 	if float(C.tot.sent) <= 0 or float(C.tot.ok) <= 0 or int(sim.CO.net.stat.done) <= done0:
 		return "the vehicle on auto dispatch carried nothing: sent %.1f t, on time %.1f t" % [C.tot.sent, C.tot.ok]
 	NetInd.set_auto(sim, int(C.id), false)

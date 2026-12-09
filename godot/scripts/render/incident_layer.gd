@@ -229,10 +229,10 @@ var _cl_key := ""
 func _closed_lines() -> void:
 	var CO := session.sim.CO
 	var cls: Array = CO.get("cls", []) if MapVis.vis("clb") else []
+	cls = cls.filter(func(cl): return cl.kind != "cp" and (TownLayer.in_play(int(cl.a)) or (cl.kind != "cty" and TownLayer.in_play(int(cl.b)))))
 	var key := ""
 	for cl in cls:
-		if cl.kind != "cp":
-			key += "%s," % cl.id
+		key += "%s," % cl.id
 	key += "|%d" % lines.size()
 	if key != _cl_key:
 		_cl_key = key
@@ -241,8 +241,7 @@ func _closed_lines() -> void:
 			_cl_layer = null
 		var pls := []
 		for cl in cls:
-			if cl.kind != "cp":
-				pls.append_array(_border_pts(cl))
+			pls.append_array(_border_pts(cl))
 		if pls.size():
 			_cl_layer = LineLayer.new(LineLayer.build_geometry(pls), Color("#f0443c"), 1.0)
 			add_child(_cl_layer)
@@ -388,8 +387,8 @@ func _anim_top(n: Node2D) -> void:
 		return
 	var sim := session.sim
 	var off := fmod(Clock.now() * 14 * dpr, 13 * dpr)
-	for l in lines:
-		if not (sim.sky.has(l.a - 1) or sim.sky.has(l.b - 1)):
+	for l in lines:   # only the skies of the countries in play (a closed country's events are not shown)
+		if not ((sim.sky.has(l.a - 1) and TownLayer.in_play(l.a - 1)) or (sim.sky.has(l.b - 1) and TownLayer.in_play(l.b - 1))):
 			continue
 		var pts := PackedVector2Array()
 		for i in range(0, l.p.size(), 2):
