@@ -68,7 +68,7 @@ func _ready() -> void:
 	var im := Image.create(64, 128, false, Image.FORMAT_RGBA8)
 	for y in 128:
 		var v := float(y) / 127.0   # 0 the top, 1 the foot
-		var fade := pow(v, 1.25)
+		var fade := pow(v, 1.25) * smoothstep(1.0, .8, v)   # fading in at the foot too: no edge there
 		for x in 64:
 			var u := (float(x) + .5) / 64.0 - .5
 			var h := exp(-pow(u / .3, 2.0)) * .6 + exp(-pow(u / .09, 2.0)) * .4
@@ -307,10 +307,14 @@ func _pillar(cv: CanvasItem, e: Array, core: bool) -> void:
 	var wt := wb * .18
 	if core:
 		_ray_quad(cv, B, T, wb * .45, wt * .3, Color(1, 1, 1, .55 + .3 * pu), 0.0, 1.0, 1.0, 1.0)
+		var cr := wb * .5
+		cv.draw_texture_rect(_glow, Rect2(B - Vector2(cr, cr * .5), Vector2(cr * 2, cr)), false, Color(1, 1, 1, .35 + .2 * pu))
 		return
 	var pts := _cell_poly(k)
 	if not pts.is_empty():
-		cv.draw_colored_polygon(pts, Color(col, .22 + .18 * pu))
+		cv.draw_colored_polygon(pts, Color(col, .12 + .1 * pu))
+	var gr := wb * 1.05   # a soft spot of light at its foot
+	cv.draw_texture_rect(_glow, Rect2(B - Vector2(gr, gr * .55), Vector2(gr * 2, gr * 1.1)), false, Color(col.lightened(.2), .55 + .25 * pu))
 	_ray_quad(cv, B, T, wb, wt, Color(col.lightened(.15), .75 + .25 * pu), 0.0, 1.0, 1.0, 1.0)
 	# a band of light running up it, soft above and below
 	var h := fmod(_now * .6 + ph, 1.0)

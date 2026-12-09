@@ -1,6 +1,7 @@
 class_name FrontUi
 extends Control
-## «Фронт» (test): its own interface. The states at war at the top left; the dock at the bottom centre (the upgrades on the left, the
+## «Фронт» (test): its own interface. The states at war at the top left, a thin bar of their strength at the
+## top centre (a strip of each state's colour, as wide as its share of their land); the dock at the bottom centre (the upgrades on the left, the
 ## antimatter gem, a new crystal, the walls and the game's menu on the right) and a strip over it (the picked cell: its units
 ## and the share of them sent, or what a click does now); a card over the cell under the pointer. A click on an
 ## own cell with units (a crystal's) picks it, the next click on the land sends them there; or the crystal
@@ -28,6 +29,7 @@ var _dock_body: HBoxContainer
 var _hint: PanelContainer       # over the dock: the picked cell, what a click does now
 var _hint_body: HBoxContainer
 var _gem: Gem
+var _power: PowerBar            # top centre: the strength of every state at war (its share of their land)
 var _card: PanelContainer
 var _card_t := -1
 var _key := ""
@@ -47,6 +49,8 @@ func _ready() -> void:
 	_st_body = Ui.vbox(7)
 	_states.add_child(Ui.margin(_st_body, 14, 12))
 	add_child(_states)
+	_power = PowerBar.new()
+	add_child(_power)
 	_hint = Ui.glass()
 	_hint_body = Ui.hbox(12)
 	_hint.add_child(Ui.margin(_hint_body, 14, 8))
@@ -127,6 +131,7 @@ func _process(delta: float) -> void:
 	if _t >= .2:
 		_t = 0.0
 		_gem_paint()
+		_power_feed()
 		var k := _state_key()
 		if k != _key:
 			if k.get_slice("|", 0) != _key.get_slice("|", 0):
@@ -257,15 +262,35 @@ func _build_hint(A: Dictionary) -> void:
 	_hint.size = Vector2.ZERO
 
 
-## the dock and the hint at the bottom centre
+## the dock and the hint at the bottom centre, the bar of strength at the top
 func _place() -> void:
 	var vs := get_viewport_rect().size
+	var pw := clampf(vs.x * .32, 280.0, 620.0)
+	_power.size = Vector2(pw, 12)
+	_power.position = Vector2(roundf((vs.x - pw) * .5), 16)
 	var ds := _dock.get_combined_minimum_size()
 	_dock.size = ds
 	_dock.position = Vector2(roundf((vs.x - ds.x) * .5), vs.y - ds.y - 14)
 	var hs := _hint.get_combined_minimum_size()
 	_hint.size = hs
 	_hint.position = Vector2(roundf((vs.x - hs.x) * .5), _dock.position.y - hs.y - 8)
+
+
+## the bar of strength: the states at war, the biggest first; their share of the land they hold together
+func _power_feed() -> void:
+	var L: Array = fr.F.filter(func(f): return f.act and f.alive)
+	L.sort_custom(func(a, b): return int(a.n) > int(b.n))
+	var tot := 0.0
+	for f in L:
+		tot += float(f.n)
+	var parts := []
+	var tip := []
+	for f in L:
+		var sh := float(f.n) / maxf(1.0, tot)
+		parts.append([int(f.cid), f.col, sh, int(f.cid) == fr.me])
+		tip.append("%s%s — %.0f%%" % [f.name, "  (ви)" if int(f.cid) == fr.me else "", sh * 100.0])
+	_power.target(parts)
+	_power.tooltip_text = "Сила держав у війні (частка їхньої спільної землі):\n" + "\n".join(tip)
 
 
 func _gem_paint() -> void:
@@ -629,3 +654,61 @@ class Gem extends Control:
 	func _process(_d: float) -> void:
 		if fill > 0.0:
 			queue_redraw()
+
+
+
+## a thin bar: a strip for each state in its colour, as wide as its share; the widths glide to new shares; the
+## player's strip outlined and lit
+class PowerBar extends Control:
+	var parts: Array = []   # [cid, colour, share (shown), mine]
+	var want := {}          # cid → its share now
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_STOP
+
+	func target(p: Array) -> void:
+		var old := {}
+		for e in parts:
+			old[e[0]] = e[2]
+		parts = []
+		want = {}
+		for e in p:
+			want[e[0]] = e[2]
+			parts.append([e[0], e[1], old.get(e[0], e[2]), e[3]])
+
+	func _process(dt: float) -> void:
+		var k := 1.0 - exp(-dt * 4.0)
+		var moved := false
+		for e in parts:
+			var w: float = want.get(e[0], 0.0)
+			if absf(e[2] - w) > .0005:
+				e[2] = lerpf(e[2], w, k)
+				moved = true
+		if moved or Engine.get_process_frames() % 10 == 0:
+			queue_redraw()
+
+	func _draw() -> void:
+		var r := Rect2(Vector2.ZERO, size)
+		draw_rect(r.grow(3), Color(0.02, 0.04, 0.06, .78), true)
+		draw_rect(r.grow(3), Color(1, 1, 1, .12), false, 1.0)
+		var tot := 0.0
+		for e in parts:
+			tot += e[2]
+		var x := 0.0
+		var mine := Rect2()
+		var t := Time.get_ticks_msec() / 1000.0
+		for e in parts:
+			var w: float = size.x * e[2] / maxf(.0001, tot)
+			var seg := Rect2(Vector2(x, 0), Vector2(w, size.y))
+			var col: Color = e[1]
+			draw_rect(seg, col, true)
+			draw_rect(Rect2(seg.position, Vector2(w, size.y * .4)), Color(1, 1, 1, .18), true)   # a sheen on top
+			if x > 0:
+				draw_line(Vector2(x, 0), Vector2(x, size.y), Color(0, 0, 0, .55), 1.0)
+			if e[3]:
+				mine = seg
+			x += w
+		if mine.size.x > 0:
+			var g := .6 + .4 * sin(t * 3.0)
+			draw_rect(mine.grow(1.5), Color(1, 1, 1, .7 + .3 * g), false, 2.0)
+			draw_colored_polygon(PackedVector2Array([Vector2(mine.get_center().x - 5, size.y + 4), Vector2(mine.get_center().x + 5, size.y + 4), Vector2(mine.get_center().x, size.y + 9)]), Color.WHITE)
