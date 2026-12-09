@@ -89,6 +89,8 @@ func _draw_ind(sim: Sim, rect: Rect2) -> void:
 	var I := NetInd.of(sim)
 	var at := {}   # town → its plants
 	for P in I.pl:
+		if P.k == "shop":   # the towns' shops: no mark (every town has them)
+			continue
 		if not at.has(P.pid):
 			at[P.pid] = []
 		at[P.pid].append(P)

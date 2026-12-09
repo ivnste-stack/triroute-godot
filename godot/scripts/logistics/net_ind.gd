@@ -38,7 +38,11 @@ const KIND := {
 	"furn": {"n": "Меблева фабрика", "ic": "sofa", "out": {"furn": 120}, "in": {"parts": 30, "chem": 15}, "at": "any"},
 	"pharma": {"n": "Фармацевтичний завод", "ic": "pill", "out": {"med": 20}, "in": {"chem": 30}, "at": "big"},
 	"explp": {"n": "Завод вибухівки", "ic": "flask", "out": {"expl": 30}, "in": {"chem": 40}, "at": "any"},
-	"dc": {"n": "Розподільчий центр", "ic": "warehouse", "out": {}, "in": {"food": 150, "med": 8, "elec": 15, "cars": 60, "furn": 25, "fuel": 300, "cement": 400}, "at": "big"}}
+	"dc": {"n": "Розподільчий центр", "ic": "warehouse", "out": {}, "in": {"food": 150, "med": 8, "elec": 15, "cars": 60, "furn": 25, "fuel": 300, "cement": 400}, "at": "big"},
+	# the shops of a town: supplied from the distribution centres round it (food and one more kind of goods) —
+	# the flows from a centre to the towns of its country, so the exchange has senders and consignees all over
+	"shop": {"n": "Магазини міста", "ic": "cart", "out": {}, "in": {"food": 45, "furn": 8, "elec": 5, "med": 3}, "at": "any", "shop": 1}}
+const SHOP_GOODS := ["furn", "elec", "med"]   # a town's shops take food and one of these
 
 ## the concerns: industry of their names, how many of them, their kinds of plants
 const CORP := [["metal", 3, ["mine", "mine", "steel", "parts"]], ["auto", 3, ["parts", "motor", "auto", "elec"]], ["energy", 3, ["oil", "oil", "refin", "explp"]],
@@ -174,9 +178,35 @@ static func init(sim: Variant) -> void:
 	for k in ["furn", "pharma", "elec", "explp", "dc", "parts", "refin"]:
 		var cs: Array = I.corp.filter(func(c): return k in _kinds(String(c.ind)))
 		_add_pl(sim, W, k, int(cs[int(r.next() * cs.size())].id), _place(sim, W, k, H.land, H), true)
+	_shops(sim, I)
 	_links(sim, I, r)
 	for i in 6:
 		day(sim)
+
+
+## the shops of every town without a distribution centre (villages aside), of the retail concern whose centre is
+## nearest; a random stream of their own, so the rest of the world stays as it was
+static func _shops(sim: Variant, I: Dictionary) -> void:
+	var dcs: Array = I.pl.filter(func(P): return P.k == "dc")
+	if dcs.is_empty():
+		return
+	var has_dc := {}
+	for P in dcs:
+		has_dc[int(P.pid)] = true
+	var r := Mulberry.new((int(sim.seed_value) * 4099 + 777) & 0xFFFFFFFF)
+	for p in sim.PL:
+		if p.get("type", "") == "vil" or has_dc.has(int(p.id)) or sim.in_conf(p.cid):
+			continue
+		var best: Dictionary = dcs[0]
+		var bd := 1e9
+		for P in dcs:
+			var q: Dictionary = sim.PL[P.pid]
+			var d: float = JS.hypot(q.x - p.x, q.z - p.z) * (1.0 if q.land == p.land else 4.0)
+			if d < bd:
+				bd = d
+				best = P
+		I.pl.append({"id": I.pl.size(), "k": "shop", "corp": int(best.corp), "pid": int(p.id), "sz": snappedf(clampf(.4 + sqrt(maxf(.05, p.pop)) * .3, .4, 1.5), .01),
+			"e": .9 + r.next() * .1, "good": 0, "g2": SHOP_GOODS[int(r.next() * SHOP_GOODS.size())]})
 
 
 static func _kinds(ind: String) -> Array:
@@ -196,14 +226,18 @@ static func _links(sim: Variant, I: Dictionary, r: Mulberry) -> void:
 			if not makers.has(p):
 				makers[p] = []
 			makers[p].append(P)
+	var dcs: Array = I.pl.filter(func(P): return P.k == "dc")
 	for B in I.pl:
 		var Pb: Dictionary = PL[B.pid]
+		var shop: bool = KIND[B.k].has("shop")
 		for p in KIND[B.k].in:
+			if shop and p != "food" and p != String(B.get("g2", "")):
+				continue
 			var need: float = float(KIND[B.k].in[p]) * float(B.sz)
-			var ms: Array = makers.get(p, []).filter(func(A): return A.pid != B.pid)
+			var ms: Array = (dcs if shop else makers.get(p, [])).filter(func(A): return A.pid != B.pid)
 			if ms.is_empty():
 				continue
-			var n := 1 if need < 60 else (2 if need < 1500 else 3)
+			var n := 1 if need < 60 or shop else (2 if need < 1500 else 3)
 			var got := []
 			for i in n:
 				var tw := 0.0
@@ -269,7 +303,9 @@ static func off_max(sim: Variant) -> int:
 
 
 ## the terms of a link as a contract (null: no way to it)
-static func terms(sim: Variant, L: Dictionary) -> Variant:
+## pmax: the shipment no bigger than this (a «попутний» offer: the room left in the vehicle); every_fix: the
+## shipments on this schedule (the anchor's, so both are loaded together)
+static func terms(sim: Variant, L: Dictionary, pmax := 0.0, every_fix := 0) -> Variant:
 	var I := of(sim)
 	var A: Dictionary = I.pl[L.a]
 	var B: Dictionary = I.pl[L.b]
@@ -292,7 +328,11 @@ static func terms(sim: Variant, L: Dictionary) -> Variant:
 			if String(D.VT[v.t].mode) == "road":
 				big = maxf(big, minf(float(D.VT[v.t].cap), float(D.VT[v.t].get("vol", 1e9)) / cv))
 		piece = minf(piece, floorf(big * 10.0) / 10.0)
+	if pmax > 0:
+		piece = minf(piece, floorf(pmax * 10.0) / 10.0)
 	var every := clampi(int(floor(piece * 30.0 / t)), 1, 15)   # a shipment fills the vehicle, no more
+	if every_fix > 0:
+		every = every_fix
 	var batch: float = t * every / 30.0
 	var n := maxi(1, int(ceil(batch / piece)))
 	var one: float = batch / n
@@ -363,10 +403,16 @@ static func _fill_run(sim: Variant) -> void:
 		var closed := not (cty_ok(sim, Pa.cid) and cty_ok(sim, Pb.cid))   # a closed country: only while the closed share is short
 		if closed:
 			w *= .5
-		if early > 0:   # the first offers: small and round the headquarters
+		if early > 0:   # the first offers: small and round the headquarters (not all of them from its nearest plant)
 			var dh: float = JS.hypot(Pa.x - H.x, Pa.z - H.z) + JS.hypot(Pb.x - H.x, Pb.z - H.z) if Pa.land == H.land and Pb.land == H.land else 1e9
-			w *= 1.0 + early * 40.0 * exp(-dh * dh / 10.0) * (1.0 if t <= 40 else .03)
-		base.append([L, w, closed])
+			w *= 1.0 + early * 12.0 * exp(-dh * dh / 10.0) * (1.0 if t <= 40 else .03)
+		base.append([L, w, closed, int(Pa.id), int(Pb.id)])
+	# how many offers each town sends and gets now: a town already on the exchange is picked the less likely,
+	# so the offers come from many towns, not the same plant's flows over and over
+	var cnt := {"a": {}, "b": {}}
+	for O in I.off:
+		_cnt_add(cnt, O)
+	_pairs(sim, I, base, nmax, cnt)
 	var tries := 0
 	var skips := 0
 	while I.off.size() < nmax and tries < 6 and skips < 40:
@@ -378,9 +424,10 @@ static func _fill_run(sim: Variant) -> void:
 		for e in base:
 			if int(e[0].off) >= 0 or (e[2] and shut_full):
 				continue
+			var we: float = e[1] / ((1.0 + 1.5 * float(cnt.a.get(e[3], 0))) * (1.0 + .7 * float(cnt.b.get(e[4], 0))))
 			cand.append(e[0])
-			ws.append(e[1])
-			tw += e[1]
+			ws.append(we)
+			tw += we
 		if cand.is_empty():
 			return
 		var x: float = sim.RX.next() * tw
@@ -412,6 +459,7 @@ static func _fill_run(sim: Variant) -> void:
 			shut += 1
 		L.off = int(T.id)
 		I.off.append(T)
+		_cnt_add(cnt, T)
 	# few lanes the company may serve now (at home, at the start): one-off shipments on them, of other sizes,
 	# keep OPEN_SHARE of the exchange open (up to SPOT_LN on a lane besides its contract)
 	var nopen: int = I.off.size() - shut
@@ -425,17 +473,28 @@ static func _fill_run(sim: Variant) -> void:
 				open_ln.append(L)
 	while I.off.size() < nmax and nopen < int(round(nmax * OPEN_SHARE)) and spots < 12:
 		spots += 1
-		var cnt := {}
+		var nsp := {}   # the spot offers on each lane
 		for O in I.off:
 			if O.get("spot"):
-				cnt[int(O.ln)] = int(cnt.get(int(O.ln), 0)) + 1
+				nsp[int(O.ln)] = int(nsp.get(int(O.ln), 0)) + 1
 		var cand := []
+		var ws := []
+		var tw := 0.0
 		for L in open_ln:
-			if int(cnt.get(int(L.id), 0)) < SPOT_LN:
+			if int(nsp.get(int(L.id), 0)) < SPOT_LN:
+				var we: float = 1.0 / ((1.0 + 1.5 * float(cnt.a.get(int(I.pl[L.a].pid), 0))) * (1.0 + .7 * float(cnt.b.get(int(I.pl[L.b].pid), 0))))
 				cand.append(L)
+				ws.append(we)
+				tw += we
 		if cand.is_empty():
 			break
-		var L0: Dictionary = cand[int(sim.RX.next() * cand.size())]
+		var x: float = sim.RX.next() * tw
+		var L0: Dictionary = cand[0]
+		for j in cand.size():
+			x -= ws[j]
+			if x <= 0:
+				L0 = cand[j]
+				break
 		var T: Variant = terms(sim, L0)
 		if T == null:
 			continue
@@ -453,13 +512,190 @@ static func _fill_run(sim: Variant) -> void:
 		if tnd:
 			L0.off = int(T.id)
 		I.off.append(T)
+		_cnt_add(cnt, T)
 		nopen += 1
 	for L in I.ln:
 		if int(L.off) == -2:
 			L.off = -1
 
 
-const SPOT_LN := 3
+const SPOT_LN := 2
+
+
+static func _cnt_add(cnt: Dictionary, O: Dictionary) -> void:
+	cnt.a[int(O.from)] = int(cnt.a.get(int(O.from), 0)) + 1
+	cnt.b[int(O.to)] = int(cnt.b.get(int(O.to), 0)) + 1
+
+
+# ---------------------------------------------------------------------- «попутні» offers
+## the detour a «попутний» load may cost, of the anchor's own way (straight lines): a truck picks it up in a town
+## near the anchor's sender and drops it near its consignee; a train, a ship or a plane — near their terminals
+const PAIR_DET := {"road": .3, "rail": .45, "sea": .5, "air": .45}
+const PAIR_MIN := .15      # the room left in the vehicle worth an offer: of its capacity
+
+
+## the largest vehicle the company has of each kind of transport (tons)
+static func caps(sim: Variant) -> Dictionary:
+	var c := {}
+	for v in sim.CO.veh:
+		var m: String = D.VT[v.t].mode
+		c[m] = maxf(float(c.get(m, 0.0)), float(D.VT[v.t].cap))
+	return c
+
+
+## the share of the exchange kept for «попутні» offers: none with the first light trucks; with the licence
+## «Вантажні перевезення» and a 20 t truck about 30%, a 40 t road train 35%; each licensed kind of transport the
+## company has vehicles of (rail, sea, air) a little more — never all of it
+static func pair_share(sim: Variant, c: Dictionary) -> float:
+	var tier := int(sim.CO.tier)
+	var s := 0.0
+	if tier >= TENDER_TIER and float(c.get("road", 0.0)) >= 15.0:
+		s += clampf(.1 + .1 * log(float(c.road) / 5.0) / log(2.0), 0.0, .35)
+	for m in LIC_M:
+		if tier >= int(LIC_M[m]) and float(c.get(m, 0.0)) > 0:
+			s += .08
+	return minf(s, .45)
+
+
+## a shipment of a contract or an offer (tons)
+static func _one(O: Dictionary) -> float:
+	if O.get("once"):
+		return float(O.tons)
+	return float(O.tpm) * float(O.every) / 30.0 / maxf(1.0, float(O.n))
+
+
+## «Попутні» offers: worked out, not drawn at random. Anchors are the player's contracts and the offers it may
+## take now; for an anchor whose shipment leaves room in the company's largest vehicle of its transport, a lane
+## from a town near its sender to a town near its consignee (the detour within PAIR_DET of its way, the same
+## direction), sized to the room left and on the anchor's schedule: one vehicle takes both in one run
+static func _pairs(sim: Variant, I: Dictionary, base: Array, nmax: int, cnt: Dictionary) -> void:
+	var c := caps(sim)
+	var share := pair_share(sim, c)
+	if share <= 0:
+		return
+	var want: int = int(round(nmax * share)) - I.off.filter(func(O): return O.has("pair")).size()
+	if want <= 0:
+		return
+	var anchors := []
+	var aw := []
+	var tw := 0.0
+	for C in I.ctr:   # the contracts weigh most: the player runs there anyway
+		var room: float = float(c.get(String(C.mode), 0.0)) - _one(C)
+		if room >= maxf(1.0, PAIR_MIN * float(c.get(String(C.mode), 0.0))):
+			anchors.append(C)
+			aw.append(3.0)
+			tw += 3.0
+	for O in I.off:
+		if O.get("tender") or O.has("pair") or why(sim, O) != "":
+			continue
+		var room: float = float(c.get(String(O.mode), 0.0)) - _one(O)
+		if room >= maxf(1.0, PAIR_MIN * float(c.get(String(O.mode), 0.0))):
+			anchors.append(O)
+			aw.append(1.0)
+			tw += 1.0
+	# the plain open offers by id: in a small country nearly every lane is on the exchange already, so a load on
+	# the anchor's way may also be one of those, offered again sized to the room left (not only a free lane)
+	var plain := {}
+	for O in I.off:
+		if not (O.get("tender") or O.has("pair") or O.has("bid")) and int(O.get("ln", -1)) >= 0:
+			plain[int(O.id)] = O
+	var tries := 0
+	while want > 0 and anchors.size() and tries < 12:
+		tries += 1
+		var x: float = sim.RX.next() * tw
+		var k := 0
+		for j in anchors.size():
+			x -= aw[j]
+			if x <= 0:
+				k = j
+				break
+		var Anc: Dictionary = anchors[k]
+		var m := String(Anc.mode)
+		var room: float = float(c.get(m, 0.0)) - _one(Anc)
+		var A: Dictionary = sim.PL[int(Anc.from)]
+		var B: Dictionary = sim.PL[int(Anc.to)]
+		var ab := JS.hypot(B.x - A.x, B.z - A.z)
+		if ab < .3:
+			continue
+		var kd: float = float(PAIR_DET.get(m, .3))
+		var cand := []
+		var ws := []
+		var cw := 0.0
+		for e in base:
+			var L: Dictionary = e[0]
+			if e[2] or int(L.id) == int(Anc.ln) or int(L.off) == -2 or (int(L.off) >= 0 and not plain.has(int(L.off))):
+				continue
+			var a: Dictionary = sim.PL[e[3]]
+			var b: Dictionary = sim.PL[e[4]]
+			if m == "road" and (a.land != A.land or b.land != B.land):
+				continue
+			if not _perm_ok(sim, L, m):   # a permit for the cargo the company has not: not a load it may add
+				continue
+			var dab := JS.hypot(b.x - a.x, b.z - a.z)
+			if (b.x - a.x) * (B.x - A.x) + (b.z - a.z) * (B.z - A.z) <= .5 * dab * ab:   # the same way: under 60° to it
+				continue
+			# the pickup before the anchor's sender or on the way out of it; the drop on the way in or just past
+			var pick := minf(JS.hypot(A.x - a.x, A.z - a.z), JS.hypot(a.x - A.x, a.z - A.z) + JS.hypot(B.x - a.x, B.z - a.z) - ab)
+			var drop := minf(JS.hypot(B.x - b.x, B.z - b.z), JS.hypot(b.x - A.x, b.z - A.z) + JS.hypot(B.x - b.x, B.z - b.z) - ab)
+			var det := pick + drop
+			if det > kd * ab:
+				continue
+			var fit: float = 1.0 - det / (kd * ab)
+			var we: float = (.15 + fit) * (.5 if e[3] == int(A.id) and e[4] == int(B.id) else 1.0) / (1.0 + float(cnt.a.get(e[3], 0)))
+			if int(L.off) >= 0:   # one on the exchange already: a free lane first
+				we *= .6
+			cand.append(e)
+			ws.append(we)
+			cw += we
+		if cand.is_empty():   # nothing on this one's way: not tried again in this fill
+			tw -= aw[k]
+			anchors.remove_at(k)
+			aw.remove_at(k)
+			continue
+		var y: float = sim.RX.next() * cw
+		var E: Array = cand[0]
+		for j in cand.size():
+			y -= ws[j]
+			if y <= 0:
+				E = cand[j]
+				break
+		var T: Variant = terms(sim, E[0], room, 0 if Anc.get("once") else int(Anc.every))
+		if T == null or String(T.mode) != m:
+			E[0].off = -2
+			continue
+		if Anc.get("once"):   # with a one-off shipment: one-off too, what the room takes
+			_as_once(sim, T, 1.0)
+		if why(sim, T) != "" or _one(T) > room + .05:
+			E[0].off = -2
+			continue
+		if int(E[0].off) >= 0:   # offered again: the plain one goes, the pair takes its place
+			var O0: Dictionary = plain[int(E[0].off)]
+			plain.erase(int(O0.id))
+			I.off.erase(O0)
+			var j0 := anchors.find(O0)
+			if j0 >= 0:
+				tw -= aw[j0]
+				anchors.remove_at(j0)
+				aw.remove_at(j0)
+		T.id = int(I.uid)
+		I.uid = int(I.uid) + 1
+		T.exp = minf(float(Anc.exp), sim.day + OFF_DAYS[1]) if Anc.has("exp") and not Anc.has("st") else sim.day + OFF_DAYS[0] + int(sim.RX.next() * (OFF_DAYS[1] - OFF_DAYS[0]))
+		var a2: Dictionary = sim.PL[E[3]]
+		var b2: Dictionary = sim.PL[E[4]]
+		var det2 := minf(JS.hypot(A.x - a2.x, A.z - a2.z), JS.hypot(a2.x - A.x, a2.z - A.z) + JS.hypot(B.x - a2.x, B.z - a2.z) - ab) \
+			+ minf(JS.hypot(B.x - b2.x, B.z - b2.z), JS.hypot(b2.x - A.x, b2.z - A.z) + JS.hypot(B.x - b2.x, B.z - b2.z) - ab)
+		T.pair = {"ln": int(Anc.ln), "from": int(Anc.from), "to": int(Anc.to), "ctr": Anc.has("st"), "cap": float(c.get(m, 0.0)), "one": _one(Anc), "det": snappedf(det2 / ab, .01)}
+		E[0].off = int(T.id)
+		I.off.append(T)
+		_cnt_add(cnt, T)
+		want -= 1
+
+
+static func _perm_ok(sim: Variant, L: Dictionary, m: String) -> bool:
+	for id in sim.perm_need(sim.cargo_i[cg_of(L.p)], m):
+		if not sim.perm_ok(id):
+			return false
+	return true
 
 
 ## an offer as a tender: a long contract, bids until exp, the lowest rate wins
@@ -705,8 +941,25 @@ static func routed(sim: Variant) -> void:
 		C.d0 = sim.day
 		C.until = sim.day + int(C.months) * 30
 		C.next = sim.day + 1
+		var Anc := pair_ctr(sim, C)
+		if not Anc.is_empty() and live(Anc) and int(Anc.every) == int(C.every):   # «попутний»: shipped the day its anchor's is, one vehicle takes both
+			var nx: float = float(Anc.next)
+			while nx < sim.day + 1:
+				nx += float(Anc.every)
+			C.next = nx
 		sim.co_news("good", "road", "%s: маршрут прокладено, контракт %s → %s у роботі" % [sim.CO.name, sim.PL[C.from].name, sim.PL[C.to].name])
 		sim.toasts.append({"tone": "good", "t": "Контракт у роботі", "d": "%s → %s: перша поставка завтра" % [sim.PL[C.from].name, sim.PL[C.to].name]})
+
+
+## the contract a «попутний» one goes with (its anchor's lane carried by the player), or {}
+static func pair_ctr(sim: Variant, C: Dictionary) -> Dictionary:
+	if not C.has("pair"):
+		return {}
+	var I := of(sim)
+	var ln: int = int(C.pair.ln)
+	if ln < 0 or ln >= I.ln.size() or int(I.ln[ln].ctr) < 0:
+		return {}
+	return ctr(sim, int(I.ln[ln].ctr))
 
 
 static func ctr(sim: Variant, cid: int) -> Dictionary:
@@ -846,7 +1099,10 @@ static func month(sim: Variant) -> void:
 			if float(P.e) < .6:
 				P.sz = snappedf(maxf(.4, float(P.sz) * .98), .01)
 		if e0 >= .6 and float(P.e) < .6 and links_of(sim, P).any(func(L): return int(L.ctr) >= 0):
-			sim.co_news("warn", KIND[P.k].ic, "%s скоротив виробництво до %d%%: бракує сировини" % [pl_name(sim, P), roundi(float(P.e) * 100)])
+			if P.k == "shop":
+				sim.co_news("warn", KIND[P.k].ic, "%s: полиці напівпорожні, продажі %d%% — бракує товарів" % [pl_name(sim, P), roundi(float(P.e) * 100)])
+			else:
+				sim.co_news("warn", KIND[P.k].ic, "%s скоротив виробництво до %d%%: бракує сировини" % [pl_name(sim, P), roundi(float(P.e) * 100)])
 	# the links grow with their plants
 	for L in I.ln:
 		var B: Dictionary = I.pl[L.b]

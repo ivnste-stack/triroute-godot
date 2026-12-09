@@ -8,7 +8,7 @@ const D = preload("res://scripts/logistics/game_data.gd")
 const MODE_IC := {"road": "truck", "rail": "train", "sea": "ship", "air": "plane"}
 const MODE_N := {"road": "Авто", "rail": "Залізниця", "sea": "Море", "air": "Авіа"}
 ## the exchange's tags, each in its own colour
-const TAG := {"tender": "#ffd166", "once": "#ff8fab", "plan": "#5cc8f2", "dl": "#f1c453", "own": "#c08bff", "land": "#4fd1c5", "border": "#ffb347", "cold": "#8fd8ff", "again": "#5fd08a", "days": "#9fb3c8"}
+const TAG := {"tender": "#ffd166", "once": "#ff8fab", "plan": "#5cc8f2", "dl": "#f1c453", "own": "#c08bff", "land": "#4fd1c5", "border": "#ffb347", "cold": "#8fd8ff", "again": "#5fd08a", "days": "#9fb3c8", "pair": "#7ee08a"}
 const FILT := [["all", "Усі"], ["once", "Разові"], ["tender", "Тендери"], ["local", "Локальні"], ["intl", "Міжнародні"], ["multi", "Мультимодальні"], ["dang", "Небезпечні"]]
 
 var w: Windows
@@ -182,6 +182,12 @@ func offer_card(O: Dictionary) -> PanelContainer:
 			if not pseen.has(id):
 				pseen[id] = true
 				pills.add_child(Ui.pill(sim.perm_i[id].n.split(":")[0], "good" if sim.perm_ok(id) else "bad", sim.perm_i[id].ic))
+	if O.has("pair"):   # sized to the room left in the player's vehicle on a run that goes this way anyway
+		var Pr: Dictionary = O.pair
+		var pp := Ui.pill("Попутний вантаж", TAG.pair, "layers")
+		pp.tooltip_text = Windows._tip("Попутний вантаж", "Йде в той самий бік, що й «%s → %s»%s. Поставка %s т поміститься в машину на %s т поруч із %s т того вантажу. Гак ≈ %d%% шляху." % [sim.PL[Pr.from].name, sim.PL[Pr.to].name, " (ваш контракт)" if Pr.ctr else "", Ui.loc(NetInd._one(O), 1), Ui.loc(float(Pr.cap), 0), Ui.loc(float(Pr.one), 1), roundi(float(Pr.det) * 100.0)])
+		pills.add_child(pp)
+		pills.move_child(pp, 0)
 	if O.get("again"):
 		pills.add_child(Ui.pill("Пролонгація контракту", TAG.again, "handshake"))
 	if not O.get("tender"):
@@ -331,7 +337,7 @@ func industry(body: VBoxContainer) -> void:
 	for P in I.pl:
 		ew += float(P.e)
 	body.add_child(Windows._grid(3, [
-		Windows._stat("Концернів", str(I.corp.size()), "заводів %d" % I.pl.size()),
+		Windows._stat("Концернів", str(I.corp.size()), "заводів %d" % I.pl.filter(func(P): return P.k != "shop").size()),
 		Windows._stat("Потоків між заводами", str(I.ln.size()), "ви везете %d" % served),
 		Windows._stat("Завантаження заводів", "%d%%" % roundi(ew / maxf(1, I.pl.size()) * 100), "у середньому по світу", Windows._tip("Завантаження", "Завод працює настільки, наскільки отримує сировину. Потоки, які везуть інші, доходять на 75–100%; ваші — як ви доставляєте. Добре забезпечений завод росте, і його контракти більшають."))]))
 	body.add_child(Ui.hint("Усі виробництва пов'язані: рудники й нафтопромисли → металургія й НПЗ → комплектуючі, двигуни, електроніка → автозаводи, меблі, ліки → розподільчі центри міст. Якщо завод недоотримує сировину, він працює менше, і менше відвантажує далі ланцюгом.", "layers"))
@@ -345,7 +351,8 @@ func industry(body: VBoxContainer) -> void:
 	for C in I.corp:
 		if sel >= 0 and int(C.id) != sel:
 			continue
-		var ps: Array = I.pl.filter(func(P): return int(P.corp) == int(C.id))
+		var ps: Array = I.pl.filter(func(P): return int(P.corp) == int(C.id) and P.k != "shop")
+		var nshop: int = I.pl.filter(func(P): return int(P.corp) == int(C.id) and P.k == "shop").size()
 		var lands := {}
 		var ctys := {}
 		for P in ps:
@@ -355,7 +362,7 @@ func industry(body: VBoxContainer) -> void:
 		sw.color = Color(C.col)
 		sw.custom_minimum_size = Vector2(10, 10)
 		sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		var rows := Ui.vbox(4, [Ui.hbox(8, [sw, Windows._b(C.n, 14), Windows._note("заводів %d · країн %d · материків %d" % [ps.size(), ctys.size(), lands.size()], Ui.MUTED, 12)])])
+		var rows := Ui.vbox(4, [Ui.hbox(8, [sw, Windows._b(C.n, 14), Windows._note("заводів %d · країн %d · материків %d" % [ps.size(), ctys.size(), lands.size()] + (" · постачає магазини %d міст" % nshop if nshop else ""), Ui.MUTED, 12)])])
 		for P in ps:
 			rows.add_child(_plant_row(P))
 		body.add_child(Windows._blk(rows))
