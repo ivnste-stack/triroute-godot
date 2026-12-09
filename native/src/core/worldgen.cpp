@@ -121,14 +121,15 @@ World generate_world(uint32_t seed, const WorldParams &p) {
 	std::vector<Blob> blobs;
 	std::vector<Isl> isl;
 	std::vector<std::pair<double, double>> centers;
-	const int nC = 7 + int(std::floor(rng() * 4));
-	const int nMaj = 2 + (rng() < .5 ? 1 : 0);
+	const int nC0 = 7 + int(std::floor(rng() * 4));
+	const int nMaj = p.one ? 5 + int(std::floor(rng() * 2)) : 2 + (rng() < .5 ? 1 : 0);
+	const int nC = p.one ? nMaj : nC0;
 	for (int t = 0; int(centers.size()) < nMaj && t < 2000; t++) {
-		double x = (.42 + rng() * .96) * iS;
-		double y = (.32 + rng() * .36) * iS;
+		double x = (p.one ? .5 + rng() * .6 : .42 + rng() * .96) * iS;   // one: round the middle (.8, .5)
+		double y = (p.one ? .33 + rng() * .34 : .32 + rng() * .36) * iS;
 		bool ok = true;
 		for (auto &c : centers)
-			if (!(js_hypot(c.first - x, c.second - y) > 1.05 - t * .0004)) { ok = false; break; }
+			if (!(js_hypot(c.first - x, c.second - y) > (p.one ? .34 : 1.05) - t * .0004)) { ok = false; break; }
 		if (ok) centers.push_back({x, y});
 	}
 	for (int t = 0; int(centers.size()) < nC && t < 1600; t++) {
@@ -141,7 +142,7 @@ World generate_world(uint32_t seed, const WorldParams &p) {
 	}
 	for (size_t ci = 0; ci < centers.size(); ci++) {
 		const bool maj = int(ci) < nMaj;
-		double size = maj ? .21 + rng() * .09 : .08 + rng() * .09;
+		double size = maj ? (p.one ? .23 : .21) + rng() * .09 : .08 + rng() * .09;
 		double a = rng() * PI * 2, x = centers[ci].first, y = centers[ci].second;
 		int k = maj ? 7 + int(std::floor(rng() * 5)) : 3 + int(std::floor(rng() * 5));
 		double stp = maj ? .78 : 1;
@@ -159,7 +160,7 @@ World generate_world(uint32_t seed, const WorldParams &p) {
 			y += std::sin(a) * r * stp;
 		}
 	}
-	const int nA = 6 + int(std::floor(rng() * 4));
+	const int nA = p.one ? 0 : 6 + int(std::floor(rng() * 4));
 	for (int t = 0, n = 0; n < nA && t < 800; t++) {
 		double x = (.14 + rng() * 1.32) * iS;
 		double y = (.14 + rng() * .72) * iS;
@@ -187,7 +188,7 @@ World generate_world(uint32_t seed, const WorldParams &p) {
 			put(g1, g2, .004 + rng() * .009, 1.45);
 		}
 	}
-	const int nI = 28 + int(std::floor(rng() * 16));
+	const int nI = p.one ? 0 : 28 + int(std::floor(rng() * 16));
 	for (int t = 0, n = 0; n < nI && t < 900; t++) {
 		double x = (.08 + rng() * 1.44) * iS;
 		double y = (.08 + rng() * .84) * iS;
@@ -433,6 +434,22 @@ World generate_world(uint32_t seed, const WorldParams &p) {
 					if (n >= 0 && n < int(NPX) && w.land[n] && comp[n] < 0) { comp[n] = C.id; st.push_back(n); }
 			}
 			comps.push_back(std::move(C));
+		}
+		if (p.one && comps.size() > 1) {   // one continent: the rest of the land goes under the sea
+			size_t b = 0;
+			for (size_t c = 1; c < comps.size(); c++)
+				if (comps[c].area > comps[b].area) b = c;
+			const float sea = float(w.T - .02);
+			for (size_t i = 0; i < NPX; i++)
+				if (comp[i] >= 0 && size_t(comp[i]) != b) {
+					w.land[i] = 0;
+					w.land_count--;
+					w.H[i] = std::min(w.H[i], sea);
+				}
+			Comp K = std::move(comps[b]);
+			K.id = 0;
+			comps.clear();
+			comps.push_back(std::move(K));
 		}
 	}
 	std::vector<Comp *> elig;

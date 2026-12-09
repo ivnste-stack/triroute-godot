@@ -12,6 +12,7 @@ struct WorldParams {
 	int mw = 1800, mh = 1200;   // texture size (WX*80, WZ*80)
 	int tri_s = 10;             // lattice square in texture pixels
 	int n = 26;                 // number of states to seed on continents
+	bool one = false;           // one continent and no islands («Фронт»): the other land goes under the sea
 	// the Earth (opts.earth in 04-map.js): a label grid ew×eh (state id + 1 on land, | 128 on the sea near a
 	// coast, 0 far out) shapes the land and the states; one seed per state (grid cells) and its name
 	std::vector<uint8_t> earth;

@@ -18,8 +18,10 @@ extends RefCounted
 
 const TICK := .05                # seconds of a step
 const NEU_COL := Color(.17, .2, .23)
-const PAL := ["#4fb3ff", "#e8604c", "#f0a83c", "#59c27a", "#a885f0", "#e070b0", "#d8cc50", "#4cc6c0"]
-const BOTS := 5                  # the states at war besides the player
+const PAL := ["#4fb3ff", "#e8604c", "#f0a83c", "#59c27a", "#a885f0", "#e070b0", "#d8cc50", "#4cc6c0", "#ff8a3d",
+	"#7d8cff", "#b4e05a", "#ff5c8a", "#3ddc97", "#c9a27a", "#e0e6f0"]
+const PLAYERS := 6               # the states at war, the player's among them (2…15)
+const PEACE_T := 30.0            # seconds of the truce at the start: every border a wall, nobody crosses one
 const CAP_UPS := 3.0             # units a second: the great crystal, a small one; the great one's bonus a cell held
 const CITY_UPS := 1.0
 const LAND_UPS := .008
@@ -61,6 +63,8 @@ var tex := PackedByteArray()     # for the map, 4 bytes a cell: owner + 1 (0 sea
 var ver := 0                     # changes with every change of the land
 var ucell := {}                  # the cells with units in them
 var walls := {}                  # a side of a cell (edge id) → {f, end}: no cell of f on it can be taken
+var reg := PackedInt32Array()    # the state a cell belonged to on the map (the borders of the truce)
+var peace_e := PackedInt32Array()   # the sides of cells on the borders (the walls of the truce)
 var F: Array = []                # by state: {cid, name, col, act, alive, cap, cities, xp, up, n, u, built, took, lost}
                                  # a crystal: {t (its cell), cap}; u: all its units, in cells and running
 var me := -1
@@ -91,7 +95,7 @@ var _wall_t := 0.0
 
 # ================================================================ the start
 ## the war on sim's world: the player's state cid with its great crystal on triangle cap_t; diff 0..2
-func start(s: Variant, cid: int, cap_t: int, diff: int = 1) -> void:
+func start(s: Variant, cid: int, cap_t: int, diff: int = 1, players: int = PLAYERS) -> void:
 	sim = s
 	_rng.seed = int(sim.seed_value) ^ 0x7f3a
 	bot_k = [.8, 1.0, 1.25][clampi(diff, 0, 2)]
@@ -103,6 +107,12 @@ func start(s: Variant, cid: int, cap_t: int, diff: int = 1) -> void:
 	for k in nk:
 		if own[k] >= 0:
 			F[own[k]].n += 1
+	reg = own.duplicate()
+	peace_e = PackedInt32Array()
+	for k in nk:
+		for e in [k * 2 if k % sw < sw - 1 else -1, k * 2 + 1 if k / sw < sh - 1 else -1]:
+			if e >= 0 and border(e):
+				peace_e.append(e)
 	me = cid
 	# the bots: the states nearest the player's, big enough to fight
 	var mid := _mid(cid)
@@ -112,7 +122,7 @@ func start(s: Variant, cid: int, cap_t: int, diff: int = 1) -> void:
 			cand.append([mid.distance_to(_mid(int(f.cid))), int(f.cid)])
 	cand.sort_custom(func(a, b): return a[0] < b[0])
 	var act := [cid]
-	for e in cand.slice(0, BOTS):
+	for e in cand.slice(0, clampi(players, 2, PAL.size()) - 1):
 		act.append(e[1])
 	var mk := cap_t >> 1 if cap_t >= 0 else -1
 	for i in act.size():
@@ -145,7 +155,7 @@ func start(s: Variant, cid: int, cap_t: int, diff: int = 1) -> void:
 	for f in F:
 		if f.alive:
 			_addu(int(f.cap), 30.0)
-	_event("", "Війна почалась", "Клікніть на великий кристал, потім — куди бігти юнітам. Так само — на клітинку з вашими юнітами.")
+	_event("", "Перемир'я", "Перші %d секунд кордони закриті стінами: розширюйтеся на своїй землі. Клікніть на кристал, потім — куди йти." % int(PEACE_T))
 
 
 ## the cells: a square of the lattice is land if one of its triangles is; its owner the owner of its land
@@ -349,7 +359,10 @@ func step(dt: float) -> void:
 
 
 func _tick() -> void:
+	var was := t < PEACE_T
 	t += TICK
+	if was and t >= PEACE_T:
+		_event("warn", "Перемир'я скінчилось", "Кордони відкриті — війна почалась")
 	while fx.size() and t - float(fx[0].t) > 1.0:
 		fx.pop_front()
 	for f in F:
@@ -402,8 +415,8 @@ func act_send(f: int, src: int, to: Vector2, frac: float) -> Dictionary:
 		return {"tone": "warn", "t": "Туди не дістатися", "d": "Лише суходолом"}
 	if dst == src:
 		return {"tone": "warn", "t": "Вони вже тут", "d": ""}
-	if own[dst] != f and shielded(dst):
-		return {"tone": "warn", "t": "Туди не дістатися", "d": "Клітинка за стіною"}
+	if own[dst] != f and closed(dst, f):
+		return {"tone": "warn", "t": "Туди не дістатися", "d": ("Перемир'я: кордони закриті ще %d с" % ceili(peace_left())) if peace() and reg[dst] != f else "Клітинка за стіною"}
 	var cells := _cells(src, dst, f)
 	if cells.is_empty():
 		return {"tone": "warn", "t": "Туди не дістатися", "d": "Шлях закривають стіни або море"}
@@ -459,8 +472,8 @@ func act_move(f: int, gid: int, to: Vector2, frac: float = 1.0) -> Dictionary:
 	var dst := sq_at(to.x, to.y)
 	if dst < 0:
 		return {"tone": "warn", "t": "Туди не дістатися", "d": "Лише суходолом"}
-	if own[dst] != f and shielded(dst):
-		return {"tone": "warn", "t": "Туди не дістатися", "d": "Клітинка за стіною"}
+	if own[dst] != f and closed(dst, f):
+		return {"tone": "warn", "t": "Туди не дістатися", "d": ("Перемир'я: кордони закриті ще %d с" % ceili(peace_left())) if peace() and reg[dst] != f else "Клітинка за стіною"}
 	var w := _cells(int(G.cells[int(G.ci)]), dst, f)
 	if w.is_empty():
 		return {"tone": "warn", "t": "Туди не дістатися", "d": "Шлях закривають стіни або море"}
@@ -579,6 +592,27 @@ func _edges(k: int) -> Array:
 	return [((k - sw) * 2 + 1) if j > 0 else -1, k * 2 if i < sw - 1 else -1, k * 2 + 1 if j < sh - 1 else -1, ((k - 1) * 2) if i > 0 else -1]
 
 
+## the truce at the start: every border a wall
+func peace() -> bool:
+	return t < PEACE_T
+
+
+## seconds of the truce left
+func peace_left() -> float:
+	return maxf(PEACE_T - t, 0.0)
+
+
+## a cell f cannot take now: behind a wall of its owner, or over a border in the truce
+func closed(k: int, f: int) -> bool:
+	return (t < PEACE_T and reg[k] != f) or shielded(k)
+
+
+## a side of a cell on a border of the map's states (both on land)
+func border(e: int) -> bool:
+	var c := edge_cells(e)
+	return reg[c[0]] >= 0 and reg[c[1]] >= 0 and reg[c[0]] != reg[c[1]]
+
+
 ## a cell behind a wall of its owner: it cannot be taken
 func shielded(k: int) -> bool:
 	if walls.is_empty():
@@ -662,7 +696,7 @@ func _cells(a: int, b: int, f: int = -1) -> PackedInt32Array:
 
 ## a cell an army of f cannot enter: another's, behind its wall
 func _blocked(c: int, f: int) -> bool:
-	return f >= 0 and own[c] != f and not walls.is_empty() and shielded(c)
+	return f >= 0 and own[c] != f and closed(c, f)
 
 
 # ================================================================ the armies on their way
@@ -692,7 +726,7 @@ func _group(G: Dictionary) -> void:
 				var c := cells[ci + 1]
 				if own[c] != f:
 					ns = minf(ns, bnd - .004)
-					if shielded(c):   # a wall: a way round it
+					if closed(c, f):   # a wall: a way round it
 						G.fight = -1
 						G.s = maxf(s, ns)
 						if t >= float(G.rt):
@@ -983,7 +1017,8 @@ func _bot_target(c: int, from: int) -> int:
 		var y: int = q[qi]
 		qi += 1
 		if own[y] != c:
-			cands.append(y)
+			if not closed(y, c):
+				cands.append(y)
 			continue
 		for k in 4:
 			var z := nb[y * 4 + k]
@@ -997,7 +1032,7 @@ func _bot_target(c: int, from: int) -> int:
 	var o := own[pick]
 	for s in 4 + _rng.randi() % 6:
 		var y := nb[pick * 4 + _rng.randi() % 4]
-		if y >= 0 and own[y] == o:
+		if y >= 0 and own[y] == o and not closed(y, c):
 			pick = y
 	return pick
 

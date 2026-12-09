@@ -14,6 +14,7 @@ extends Control
 
 const F_MONO_B := preload("res://assets/fonts/JetBrainsMono-Bold.ttf")
 const INK := Color(6 / 255.0, 14 / 255.0, 22 / 255.0)
+const PEACE_COL := Color("#9fc4ff")   # the walls of the truce
 const WALL_H := .13          # world units: how high a wall of light rises
 
 var camera: MapCamera
@@ -348,7 +349,11 @@ func _ray_quad(cv: CanvasItem, B: Vector2, T: Vector2, w0: float, w1: float, col
 func _draw_solid(cv: CanvasItem) -> void:
 	if fr == null or camera == null:
 		return
-	# the walls of light
+	# the walls of light: the truce's on every border, fading at its end; the states'
+	if fr.peace():
+		var pk := clampf(fr.peace_left() / 2.0, 0.0, 1.0) * clampf(fr.t * 2.0, .2, 1.0)
+		for e in fr.peace_e:
+			_wall(cv, e, PEACE_COL, pk)
 	for e in fr.walls:
 		var w: Dictionary = fr.walls[e]
 		_wall(cv, e, fr.F[int(w.f)].col, clampf((float(w.end) - fr.t) / 8.0, .35, 1.0))
@@ -444,10 +449,14 @@ func _cell_mark(cv: CanvasItem, k: int, fill: Color, line: Color, w: float) -> v
 func _wall(cv: CanvasItem, e: int, col: Color, k: float) -> void:
 	var ends := fr.edge_ends(e)
 	var a0: Variant = _on(ends[0])
+	if a0 == null:
+		return
 	var b0: Variant = _on(ends[1])
+	if b0 == null:
+		return
 	var a1: Variant = _P(ends[0], WALL_H)
 	var b1: Variant = _P(ends[1], WALL_H)
-	if a0 == null or b0 == null or a1 == null or b1 == null:
+	if a1 == null or b1 == null:
 		return
 	var c := col.lightened(.3)
 	var am: Vector2 = a0.lerp(a1, .4)

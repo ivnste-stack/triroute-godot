@@ -33,7 +33,7 @@ var tutorial: Tutorial
 var course: Course
 var menu: StartMenu
 var _args := {}
-var _ng := {"size": "m", "diff": 1, "seed": 0, "map": "gen", "roads": "fine", "base": "gen", "mode": "classic", "scen": "free", "goal": "econ"}
+var _ng := {"size": "m", "diff": 1, "seed": 0, "map": "gen", "roads": "fine", "base": "gen", "mode": "classic", "scen": "free", "goal": "econ", "players": Front.PLAYERS}
 var editor: MapEditor = null   # the map editor, while it is open
 var _edit := {}                # the map editor's edit of the world in play (saved with the game)
 var _pending_edit := {}
@@ -565,13 +565,15 @@ func _new_game_dialog() -> void:
 			"mm": "Мультимодальний: на біржі немає поділу на авто, потяги, кораблі й літаки — кожне замовлення ви берете й самі будуєте маршрут з ділянок, обираючи для кожної вид транспорту й конкретну техніку.",
 			"nat": "Країна: ви — уряд однієї держави й будівельник її мереж. Податки, армія й стабільність; дипломатія, торговельні угоди й блоки; торгівля йде вашими й чужими лініями — санкції й війни її зупиняють. Усі інші держави — боти з характерами: будують свої мережі, торгують, тиснуть і воюють.",
 			"inf": "Інфраструктура: ви — міжнародна інфраструктурна корпорація. Світ живе власною економікою: шахти, заводи, електростанції, ферми й міста п'яти рівнів пов'язані ланцюжками ресурсів, держави торгують тим, чого їм бракує. Знаходьте дефіцити — їх усуватимуть ваші мережі: дороги й залізниці, ЛЕП, водопроводи, трубопроводи й зв'язок.",
-			"front": "Фронт (тест): лише мапа й держави. Поставте столицю на своїй землі — вона щосекунди набирає військо й досвід. Клік на чужу землю відправляє туди хвилю: вона захоплює кожен трикутник, де військ більше, ніж у гарнізоні, і лишається там гарнізоном. За досвід — нові міста (де клікнете) і покращення. Сусідні держави — боти, решта — нейтральна земля.",
+			"front": "Фронт (тест): один материк і війна за нього. Кожен починає з однієї клітинки — великого кристала, що набирає військо й антиматерію. Перші 30 секунд — перемир'я: усі кордони закриті стінами, кожен розширюється на своїй землі. Далі армії-потоки захоплюють чуже, а за антиматерію — нові кристали, стіни й покращення. Суперники — боти.",
 			"arcade": "Аркада: одна країна, столиця — головний хаб. Замовлення йдуть з міст у хаб і з хабу в місто призначення. Прокладайте маршрути, ставте на них машини й розширюйте хаби, щоб жодне місто не почервоніло від затримок. Міста приєднуються одне за одним, замовлень дедалі більше.",
 			"alt": "Альтернативний баланс — логістика промисловості. Світ відкритий одразу, без ліцензій і дозволів. Концерни мають заводи в різних країнах і на різних материках, і всі виробництва пов'язані: руда йде на комбінат, сталь — на заводи комплектуючих, двигуни — на автозавод, продукти — в розподільні центри. Біржа пропонує не разові замовлення, а контракти на потік: стільки тонн щомісяця на 3 місяці — 3 роки, розрахунок щомісяця, штраф за недовіз, розірвати можна з неустойкою. Суть — налагодити логістику: техніка, закріплена за хабом, сама збирає вантажі по окрузі на склад і везе магістралями до наступного хабу, де їх підхоплює інший транспорт. Ручні рейси й лінії за розкладом лишаються."}.get(_ng.mode, "")
 	var nat_box := Ui.vbox(10)
+	var front_box := Ui.vbox(10)
 	c.add_child(field.call("Режим", Ui.seg([["classic", "Класичний"], ["mm", "Мультимодальний (тест)"], ["alt", "Альтернативний баланс"], ["inf", "Інфраструктура"], ["nat", "Країна"], ["arcade", "Аркада"], ["front", "Фронт (тест)"]], _ng.mode, func(v):
 		_ng.mode = v
 		nat_box.visible = v == "nat"
+		front_box.visible = v == "front"
 		mode_txt.call())))
 	mode_txt.call()
 	c.add_child(mode_note)
@@ -598,6 +600,18 @@ func _new_game_dialog() -> void:
 	nat_box.add_child(goal_note)
 	nat_box.visible = _ng.mode == "nat"
 	c.add_child(nat_box)
+	# «Фронт»: how many states at war (the player's among them)
+	var pl_l := Ui.num(str(_ng.players), 15)
+	pl_l.custom_minimum_size.x = 28
+	pl_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pl_l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	var pl_step := func(d: int) -> void:
+		_ng.players = clampi(int(_ng.players) + d, 2, Front.PAL.size())
+		pl_l.text = str(_ng.players)
+	front_box.add_child(field.call("Гравців", Ui.hbox(8, [Ui.btn("", "sm", "minus", pl_step.bind(-1)), pl_l, Ui.btn("", "sm", "plus", pl_step.bind(1)),
+		Ui.label("ви й боти, від 2 до 15", 12, Ui.MUTED)])))
+	front_box.visible = _ng.mode == "front"
+	c.add_child(front_box)
 	var seed_l := Ui.num(str(_ng.seed), 14, Ui.MUTED)
 	c.add_child(field.call("Зерно світу", Ui.hbox(12, [seed_l, Ui.btn("Інше", "sm", "dice", func():
 		_ng.seed = randi() % 1000000000
@@ -752,7 +766,7 @@ func _create_world() -> void:
 	_size_key = _args.get("size", "earth" if _ng.map == "earth" else _ng.size)
 	if _args.has("roads"):   # test: --roads=fine
 		_ng.roads = String(_args.roads)
-	map.generate(_ng.seed, _size_key, _ng.roads == "fine", _pending_edit)
+	map.generate(_ng.seed, _size_key, _ng.roads == "fine", _pending_edit, _ng.mode == "front" or _args.get("gmode", "") == "front")
 	_pending_edit = {}
 
 
@@ -2393,7 +2407,7 @@ func _play_front(cid: int, t: int) -> void:
 	var sim := session.sim
 	session.set_speed(1)
 	var f := Front.new()
-	f.start(sim, cid, t, _ng.diff)
+	f.start(sim, cid, t, _ng.diff, int(_args.get("frpl", _ng.players)))
 	session.fr = f
 	_front_dark(true)
 	map.focus(-1)

@@ -3,8 +3,10 @@ extends RefCounted
 ## antimatter, bots.
 
 
-static func _game(seed_value: int) -> Front:
+## a war on the world of seed_value (one continent: one), players states at war; the truce over unless peace
+static func _game(seed_value: int, peace := false, one := false, players := Front.PLAYERS) -> Front:
 	var gen: Object = ClassDB.instantiate("TRWorldGen")
+	gen.set_one(one)
 	var world: Dictionary = gen.generate(seed_value)
 	var sim := Sim.new()
 	sim.setup(gen, seed_value, gen.generate_states(), gen.generate_board(), world)
@@ -12,7 +14,9 @@ static func _game(seed_value: int) -> Front:
 	sim.co_init(ch[0].id)
 	var p: Dictionary = sim.PL[ch[0].id]
 	var fr := Front.new()
-	fr.start(sim, int(p.cid), PolProd.tri_at(sim, float(p.x), float(p.z)))
+	fr.start(sim, int(p.cid), PolProd.tri_at(sim, float(p.x), float(p.z)), 1, players)
+	if not peace:
+		fr.t = Front.PEACE_T
 	return fr
 
 
@@ -336,10 +340,89 @@ func test_cities_and_upgrades() -> String:
 
 
 ## the bots at war, the player too (auto_me): the fronts move, states fall, the clock stays cheap
+## one continent: all its land one piece; 2…15 states at war
+func test_one_continent() -> String:
+	if not ClassDB.class_exists("TRWorldGen"):
+		return "no native module"
+	for sd in [777, 4242]:
+		var fr := _game(sd, true, true, 15)
+		var seen := PackedByteArray()
+		seen.resize(fr.nk)
+		var first := -1
+		var land := 0
+		for x in fr.nk:
+			if fr.own[x] >= 0:
+				land += 1
+				if first < 0:
+					first = x
+		var q := [first]
+		seen[first] = 1
+		var n := 0
+		while n < q.size():
+			var y: int = q[n]
+			n += 1
+			for k in 4:
+				var z := fr.nb[y * 4 + k]
+				if z >= 0 and not seen[z]:
+					seen[z] = 1
+					q.append(z)
+		if n < land * .97:
+			return "seed %d: the land in pieces: %d of %d cells reached" % [sd, n, land]
+		var act: int = fr.F.filter(func(e): return e.act).size()
+		if act != 15:
+			return "seed %d: %d states at war, not 15" % [sd, act]
+	var two: int = _game(777, false, true, 2).F.filter(func(e): return e.act).size()
+	if two != 2:
+		return "%d states at war, not 2" % two
+	return ""
+
+
+## the truce: for its seconds nobody crosses a border (the player's orders refused, the bots stay home);
+## then the war
+func test_peace() -> String:
+	if not ClassDB.class_exists("TRWorldGen"):
+		return "no native module"
+	var fr := _game(777, true, true)
+	fr.auto_me = true
+	if not fr.peace() or fr.peace_e.is_empty():
+		return "no truce at the start"
+	var cap: int = fr.F[fr.me].cap
+	var far := -1
+	for x in fr.nk:
+		if fr.reg[x] >= 0 and fr.reg[x] != fr.me and (far < 0 or fr.cen[x].distance_to(fr.cen[cap]) < fr.cen[far].distance_to(fr.cen[cap])):
+			far = x
+	var r := fr.act_send(fr.me, cap, fr.cen[far], 1.0)
+	if r.has("ok"):
+		return "an army sent over a border in the truce"
+	while fr.peace():
+		for i in 10:
+			fr.step(.1)
+		for x in fr.nk:
+			var o := fr.own[x]
+			if o >= 0 and fr.F[o].act and fr.reg[x] != o:
+				return "%s took a cell over a border in the truce (%.1f s)" % [fr.F[o].name, fr.t]
+	var grown := 0
+	for f in fr.F:
+		if f.act:
+			grown += int(f.n) - 1
+	if grown < 20:
+		return "the states hardly grew in the truce: %d cells" % grown
+	for i in 900:
+		fr.step(.1)
+	var over := 0
+	for x in fr.nk:
+		var o := fr.own[x]
+		if o >= 0 and fr.F[o].act and fr.reg[x] != o:
+			over += 1
+	if over == 0:
+		return "no border crossed after the truce"
+	return ""
+
+
 func test_bots_war() -> String:
 	if not ClassDB.class_exists("TRWorldGen"):
 		return "no native module"
-	var fr := _game(777)
+	var fr := _game(777, true)
 	fr.auto_me = true
 	var t0 := Time.get_ticks_usec()
 	var n0 := {}

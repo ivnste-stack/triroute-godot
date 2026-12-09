@@ -62,6 +62,7 @@ public:
 	PackedInt32Array edit_path(int64_t a, int64_t b) const;
 	// the test road net for the next generate_board(): nodes twice as dense, denser roads, more ways
 	void set_fine_roads(bool on) { fine_roads_ = on; }
+	void set_one(bool on) { one_ = on; }
 	// which build of the module is loaded (the performance record names it: an old library left in place shows)
 	String build_id() const { return "2026-12-06 infpath"; }
 
@@ -120,6 +121,7 @@ private:
 	std::shared_ptr<tr::Blocks> blocks_;
 	int64_t seed_ = 0;
 	bool fine_roads_ = false;
+	bool one_ = false;
 	int earth_w_ = 0, earth_h_ = 0;
 	std::vector<uint8_t> earth_;
 	std::vector<int> earth_seeds_;

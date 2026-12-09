@@ -30,6 +30,10 @@ var _hint: PanelContainer       # over the dock: the picked cell, what a click d
 var _hint_body: HBoxContainer
 var _gem: Gem
 var _power: PowerBar            # top centre: the strength of every state at war (its share of their land)
+var _truce: PanelContainer      # top centre under the bar: the seconds of the truce left
+var _truce_n: Label
+var _truce_track: Control
+var _truce_bar: ColorRect
 var _card: PanelContainer
 var _card_t := -1
 var _key := ""
@@ -51,6 +55,21 @@ func _ready() -> void:
 	add_child(_states)
 	_power = PowerBar.new()
 	add_child(_power)
+	_truce = Ui.glass()
+	_truce.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_truce.visible = false
+	var tl := Ui.label("ПЕРЕМИР'Я · КОРДОНИ ЗАКРИТІ", 10, Ui.FG2, Ui.font("mono", 600))
+	tl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_truce_n = Ui.label("30", 26, Color.WHITE, Ui.font("display", 700))
+	_truce_n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_truce_n.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	_truce_track = Control.new()
+	_truce_track.custom_minimum_size = Vector2(0, 3)
+	_truce_bar = ColorRect.new()
+	_truce_bar.color = FrontLayer.PEACE_COL
+	_truce_track.add_child(_truce_bar)
+	_truce.add_child(Ui.margin(Ui.vbox(3, [tl, _truce_n, _truce_track]), 16, 8))
+	add_child(_truce)
 	_hint = Ui.glass()
 	_hint_body = Ui.hbox(12)
 	_hint.add_child(Ui.margin(_hint_body, 14, 8))
@@ -260,6 +279,27 @@ func _build_hint(A: Dictionary) -> void:
 	else:
 		H.add_child(Ui.label("Клікніть на свій кристал або армію, потім — на землю, куди йти.", 13, Ui.FG2))
 	_hint.size = Vector2.ZERO
+	_truce_tick()
+
+
+## the truce's countdown: its seconds, a line shrinking with them, red-hot in its last five
+func _truce_tick() -> void:
+	_truce.visible = fr.peace()
+	if not _truce.visible:
+		return
+	var left := fr.peace_left()
+	var s := str(ceili(left))
+	if _truce_n.text != s:
+		_truce_n.text = s
+	var hot := left < 5.0
+	var pu := .5 + .5 * sin(Time.get_ticks_msec() / 1000.0 * TAU * 1.5)
+	_truce_n.add_theme_color_override("font_color", Color.WHITE.lerp(Color("#ffb070"), pu) if hot else Color.WHITE)
+	_truce_bar.size = Vector2(_truce_track.size.x * left / Front.PEACE_T, 3)
+	_truce_bar.color = Color("#ffb070") if hot else FrontLayer.PEACE_COL
+	var ts := _truce.get_combined_minimum_size()
+	ts.x = maxf(ts.x, 230.0)
+	_truce.size = ts
+	_truce.position = Vector2(roundf((get_viewport_rect().size.x - ts.x) * .5), 40)
 
 
 ## the dock and the hint at the bottom centre, the bar of strength at the top
@@ -569,6 +609,8 @@ func _hover() -> void:
 			Ui.label("Юнітів: %d · опір: %.1f" % [int(fr.u[x]), fr.base(x) * fr.dfn(fr.own[x])], 12, Ui.FG2)]
 		if fr.shielded(x):
 			lines.append(Ui.label("За стіною: не захопити", 12, Ui.ACCENT))
+		elif fr.peace() and fr.reg[x] != fr.me and fr.own[x] != fr.me:
+			lines.append(Ui.label("Перемир'я: кордон закритий", 12, Ui.ACCENT))
 		if fr.by[x] >= 0:
 			lines.append(Ui.label("Захоплює %s: %d%%" % [("ваші юніти" if fr.by[x] == fr.me else String(fr.F[fr.by[x]].name)), int(fr.prog[x] * 100)], 12, Ui.WARN))
 		if placing:

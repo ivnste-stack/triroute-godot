@@ -72,6 +72,7 @@ PackedByteArray half_mips(const std::vector<float> &src, int w, int h, int ch) {
 void TRWorldGen::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("generate", "seed", "states", "mw", "mh"), &TRWorldGen::generate, DEFVAL(26), DEFVAL(1800), DEFVAL(1200));
 	ClassDB::bind_method(D_METHOD("set_fine_roads", "on"), &TRWorldGen::set_fine_roads);
+	ClassDB::bind_method(D_METHOD("set_one", "on"), &TRWorldGen::set_one);
 	ClassDB::bind_method(D_METHOD("build_id"), &TRWorldGen::build_id);
 	ClassDB::bind_method(D_METHOD("set_earth", "w", "h", "labels", "seeds", "names", "pop", "dev"), &TRWorldGen::set_earth);
 	ClassDB::bind_method(D_METHOD("generate_board", "state_pops"), &TRWorldGen::generate_board, DEFVAL(PackedFloat64Array()));
@@ -116,6 +117,7 @@ void TRWorldGen::set_earth(int64_t w, int64_t h, const PackedByteArray &labels, 
 Dictionary TRWorldGen::generate(int64_t seed, int64_t states, int64_t mw, int64_t mh) {
 	tr::WorldParams p;
 	p.n = int(states);
+	p.one = one_ && earth_.empty();
 	p.mw = int(mw);
 	p.mh = int(mh);
 	if (!earth_.empty()) {
@@ -347,6 +349,7 @@ Ref<TRWorldGen> TRWorldGen::clone() const {
 	if (world_) g->world_ = std::make_shared<tr::World>(*world_);
 	g->seed_ = seed_;
 	g->fine_roads_ = fine_roads_;
+	g->one_ = one_;
 	return g;
 }
 

@@ -159,7 +159,8 @@ func _ready() -> void:
 ## Starts generating a world; world_ready fires when the map is on screen.
 ## size: "s" 2×1, "m" 3×2, "l" 4×3, "xl" 6×4 sectors (a sector is 7.5 world units, 600 texture pixels)
 ## fine_roads: the test road net (TRWorldGen.set_fine_roads)
-func generate(seed_value: int, size_key: String = "m", fine_roads: bool = false, edit: Dictionary = {}) -> void:
+## one_land: one continent, no islands («Фронт»)
+func generate(seed_value: int, size_key: String = "m", fine_roads: bool = false, edit: Dictionary = {}, one_land: bool = false) -> void:
 	if _task >= 0:
 		return
 	_seed = seed_value
@@ -177,6 +178,7 @@ func generate(seed_value: int, size_key: String = "m", fine_roads: bool = false,
 		_gen.set_earth(E.w, E.h, E.labels, E.seeds, E.names, E.pop, E.dev)
 	_is_earth = size_key == "earth"
 	_gen.set_fine_roads(fine_roads)
+	_gen.set_one(one_land and size_key != "earth" and edit.is_empty())
 	_task = WorkerThreadPool.add_task(_generate_in_thread, true, "world generation")
 
 
