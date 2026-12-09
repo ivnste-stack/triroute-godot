@@ -1,8 +1,7 @@
 class_name FrontUi
 extends Control
-## «Фронт» (test): its own interface. The top bar (the units, the antimatter, the land, the crystals, the
-## time, the speed), the states at war under it; the dock at the bottom centre (the upgrades on the left, the
-## antimatter gem, a new crystal and the walls on the right) and a strip over it (the picked cell: its units
+## «Фронт» (test): its own interface. The states at war at the top left; the dock at the bottom centre (the upgrades on the left, the
+## antimatter gem, a new crystal, the walls and the game's menu on the right) and a strip over it (the picked cell: its units
 ## and the share of them sent, or what a click does now); a card over the cell under the pointer. A click on an
 ## own cell with units (a crystal's) picks it, the next click on the land sends them there; or the crystal
 ## placed; raising walls, the left button held drags a wall along the sides of the cells.
@@ -23,11 +22,6 @@ var _wall_down := false
 var _wall_last: Variant = null
 var sel := -1                   # the picked cell (FrontLayer.sel)
 var sel_g := -1                 # the picked army on its way (its id; FrontLayer.sel_g)
-var _top: PanelContainer
-var _kpi := {}
-var _speed_btns: Array = []
-var _sw: ColorRect
-var _name: Label
 var _states: PanelContainer     # top left: the states at war
 var _st_body: VBoxContainer
 var _dock: PanelContainer       # bottom centre: the upgrades, the antimatter gem, a crystal and walls
@@ -48,9 +42,8 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visible = false
-	_build_top()
 	_states = Ui.glass()
-	_states.position = Vector2(14, 84)
+	_states.position = Vector2(14, 14)
 	_states.custom_minimum_size.x = 260
 	_st_body = Ui.vbox(7)
 	_states.add_child(Ui.margin(_st_body, 14, 12))
@@ -60,8 +53,8 @@ func _ready() -> void:
 	_hint.add_child(Ui.margin(_hint_body, 14, 8))
 	add_child(_hint)
 	_dock = Ui.glass()
-	_dock_body = Ui.hbox(10)
-	_dock.add_child(Ui.margin(_dock_body, 12, 10))
+	_dock_body = Ui.hbox(8)
+	_dock.add_child(Ui.margin(_dock_body, 10, 7))
 	add_child(_dock)
 	_card = PanelContainer.new()
 	_card.add_theme_stylebox_override("panel", Ui.box(Color(.035, .06, .09, .95), Ui.LINE_HI, 1, Vector4(12, 9, 12, 9)))
@@ -113,60 +106,6 @@ func colors() -> void:
 	map.set_colors(cols)
 
 
-# ================================================================ the top bar
-func _build_top() -> void:
-	_top = Ui.glass()
-	_top.position = Vector2(14, 14)
-	add_child(_top)
-	var h := Ui.hbox(18)
-	_top.add_child(Ui.margin(h, 14, 8))
-	_sw = ColorRect.new()
-	_sw.custom_minimum_size = Vector2(14, 14)
-	_sw.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_name = Ui.label("", 15, Ui.FG, Ui.font("display", 700))
-	h.add_child(Ui.hbox(10, [_sw, Ui.vbox(0, [_name, Ui.label("ФРОНТ · ТЕСТ", 11, Ui.MUTED, Ui.font("mono", 600, 1.5))])]))
-	for k in [["army", "Юніти"], ["xp", "Антиматерія"], ["land", "Територія"], ["cities", "Кристали"], ["time", "Час"]]:
-		var v := Ui.num("—", 15)
-		_kpi[k[0]] = v
-		h.add_child(Ui.vbox(2, [Ui.label(k[1].to_upper(), 10, Ui.MUTED, Ui.font("mono", 600, 1.5)), v]))
-	var sp := Ui.hbox(2)
-	for i in 4:
-		var b := Button.new()
-		b.icon = Icons.tex(["pause", "play", "ff", "fff"][i], Ui.FG, 16)
-		b.custom_minimum_size = Vector2(34, 30)
-		b.focus_mode = Control.FOCUS_NONE
-		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		b.tooltip_text = ["Пауза", "Звичайна швидкість", "Швидше", "Найшвидше"][i]
-		var n := i
-		b.pressed.connect(func(): if session != null: session.set_speed(n))
-		_speed_btns.append(b)
-		sp.add_child(b)
-	h.add_child(sp)
-	var mb := Button.new()
-	mb.icon = Icons.tex("menu", Ui.FG, 18)
-	mb.custom_minimum_size = Vector2(34, 30)
-	mb.focus_mode = Control.FOCUS_NONE
-	mb.tooltip_text = "Меню гри"
-	mb.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	mb.pressed.connect(func(): menu_requested.emit())
-	h.add_child(mb)
-
-
-func _refresh_top() -> void:
-	var A: Dictionary = fr.F[fr.me]
-	_name.text = A.name
-	_sw.color = A.col
-	_kpi.army.text = "%d · +%.1f/с" % [int(fr.army(A)), fr.ups(A)]
-	_kpi.xp.text = "%d · +%.1f/с" % [int(A.xp), fr.xps(A)]
-	_kpi.land.text = "%.1f%%" % (fr.share(A) * 100.0)
-	_kpi.cities.text = str(A.cities.size())
-	_kpi.time.text = "%02d:%02d" % [int(fr.t) / 60, int(fr.t) % 60]
-	for i in _speed_btns.size():
-		var on: bool = session.speed == i
-		_speed_btns[i].add_theme_stylebox_override("normal", Ui.box(Ui.ACCENT if on else Color.TRANSPARENT))
-		_speed_btns[i].icon = Icons.tex(["pause", "play", "ff", "fff"][i], Ui.ACCENT_INK if on else Ui.FG, 16)
-
-
 # ================================================================ the panel
 func _process(delta: float) -> void:
 	if fr == null or not visible:
@@ -188,7 +127,6 @@ func _process(delta: float) -> void:
 	_t += delta
 	if _t >= .2:
 		_t = 0.0
-		_refresh_top()
 		_gem_paint()
 		var k := _state_key()
 		if k != _key:
@@ -250,6 +188,18 @@ func _rebuild() -> void:
 			placing = false
 			map.front.ghost = -1
 			_key = ""))
+	D.add_child(_vsep())
+	var mb := Button.new()
+	mb.icon = Icons.tex("menu", Ui.FG, 20)
+	mb.custom_minimum_size = Vector2(50, 0)
+	mb.focus_mode = Control.FOCUS_NONE
+	mb.tooltip_text = "Меню гри"
+	mb.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	mb.add_theme_stylebox_override("normal", Ui.box(Color(1, 1, 1, .04), Ui.LINE, 1))
+	mb.add_theme_stylebox_override("hover", Ui.box(Color(1, 1, 1, .09), Ui.ACCENT, 1))
+	mb.add_theme_stylebox_override("pressed", Ui.box(Ui.ACCENT_SOFT, Ui.ACCENT, 1))
+	mb.pressed.connect(func(): menu_requested.emit())
+	D.add_child(mb)
 	_dock.size = Vector2.ZERO
 	_place()
 
@@ -397,7 +347,7 @@ func _select(k: int) -> void:
 ## a square button of the dock: an icon, a name, a line under it; lit while on
 func _tile(ic: String, title: String, sub: String, on: bool, can: bool, tip: String, cb: Callable, pips := -1) -> Button:
 	var b := Button.new()
-	b.custom_minimum_size = Vector2(112, 86)
+	b.custom_minimum_size = Vector2(118, 56)
 	b.focus_mode = Control.FOCUS_NONE
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if can else Control.CURSOR_ARROW
 	var bg := Ui.ACCENT_SOFT if on else Color(1, 1, 1, .04)
@@ -407,9 +357,10 @@ func _tile(ic: String, title: String, sub: String, on: bool, can: bool, tip: Str
 	b.add_theme_stylebox_override("disabled", Ui.box(Color(1, 1, 1, .02), Ui.LINE, 1))
 	b.disabled = not can
 	b.tooltip_text = tip
-	var ic_t := Ui.icon(ic, 22, Ui.ACCENT if can or on else Ui.MUTED)
-	ic_t.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	var rows: Array = [ic_t, Ui.label(title, 12, Ui.FG if can or on else Ui.FG2)]
+	var ic_t := Ui.icon(ic, 15, Ui.ACCENT if can or on else Ui.MUTED)
+	var top := Ui.hbox(5, [ic_t, Ui.label(title, 12, Ui.FG if can or on else Ui.FG2)])
+	top.alignment = BoxContainer.ALIGNMENT_CENTER
+	var rows: Array = [top]
 	if pips >= 0:
 		var ph := Ui.hbox(3)
 		ph.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -419,14 +370,14 @@ func _tile(ic: String, title: String, sub: String, on: bool, can: bool, tip: Str
 			r.color = Ui.ACCENT if i < pips else Color(1, 1, 1, .14)
 			ph.add_child(r)
 		rows.append(ph)
-	rows.append(Ui.num(sub, 11, Ui.ACCENT if can or on else Ui.MUTED))
-	var v := Ui.vbox(3, rows)
+	rows.append(Ui.num(sub, 10, Ui.ACCENT if can or on else Ui.MUTED))
+	var v := Ui.vbox(2, rows)
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	for c in v.get_children():
 		if c is Label:
 			c.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for c in v.get_children():
+	for c in v.find_children("*", "Control", true, false):
 		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	b.add_child(v)
@@ -629,12 +580,12 @@ class Gem extends Control:
 	var col := Color.WHITE
 
 	func _init() -> void:
-		custom_minimum_size = Vector2(112, 86)
+		custom_minimum_size = Vector2(112, 56)
 		mouse_filter = Control.MOUSE_FILTER_STOP
 
 	func _draw() -> void:
-		var c := Vector2(size.x * .5, 34)
-		var r := 32.0
+		var c := Vector2(size.x * .5, 21)
+		var r := 20.0
 		var dia := PackedVector2Array([c + Vector2(0, -r), c + Vector2(r, 0), c + Vector2(0, r), c + Vector2(-r, 0)])
 		var ac := Ui.ACCENT
 		var t := Time.get_ticks_msec() / 1000.0
@@ -666,7 +617,7 @@ class Gem extends Control:
 		draw_line(c + Vector2(-r, 0), c + Vector2(r, 0), Color(1, 1, 1, .12), 1.0, true)
 		var f := Ui.font("display", 700)
 		var s := str(int(xp))
-		var fs := 20 if s.length() < 4 else 16
+		var fs := 15 if s.length() < 4 else 12
 		var w := f.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
 		var p := Vector2(c.x - w.x * .5, c.y + fs * .36)
 		for o in [Vector2(-1, 0), Vector2(1, 0), Vector2(0, -1), Vector2(0, 1)]:
@@ -674,8 +625,8 @@ class Gem extends Control:
 		draw_string(f, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
 		var m := Ui.font("mono", 600, 1.0)
 		var s2 := "АНТИМАТЕРІЯ +%.1f/с" % rate
-		var w2 := m.get_string_size(s2, HORIZONTAL_ALIGNMENT_LEFT, -1, 10)
-		draw_string(m, Vector2(c.x - w2.x * .5, size.y - 4), s2, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Ui.FG2)
+		var w2 := m.get_string_size(s2, HORIZONTAL_ALIGNMENT_LEFT, -1, 9)
+		draw_string(m, Vector2(c.x - w2.x * .5, size.y - 1), s2, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Ui.FG2)
 
 	func _process(_d: float) -> void:
 		if fill > 0.0:
