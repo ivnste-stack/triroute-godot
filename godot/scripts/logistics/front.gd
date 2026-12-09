@@ -123,6 +123,21 @@ func start(s: Variant, cid: int, cap_t: int, diff: int = 1) -> void:
 		f.cap = mk if i == 0 and mk >= 0 and own[mk] == cid else _bot_cap(int(f.cid))
 		f.cities = [{"t": f.cap, "cap": true}]
 		_bot_t[int(f.cid)] = 3.0 + _rng.randf() * 3.0
+	# at the start every state at war holds the cell of its great crystal only; the rest of its land is no one's
+	# (a neutral twin of it: its borders and its name stay on the map), to be taken
+	var twin := {}
+	for c in act:
+		var f: Dictionary = F[c]
+		var tw := {"cid": F.size(), "name": f.name, "col": NEU_COL, "act": false, "alive": false, "cap": -1, "cities": [],
+			"xp": 0.0, "up": {"prod": 0, "atk": 0, "def": 0, "spd": 0}, "n": 0, "u": 0.0, "built": 0, "took": 0, "lost": 0}
+		F.append(tw)
+		twin[c] = int(tw.cid)
+	for k in nk:
+		var o := own[k]
+		if o >= 0 and twin.has(o) and k != int(F[o].cap):
+			own[k] = twin[o]
+			F[o].n -= 1
+			F[twin[o]].n += 1
 	for k in nk:
 		if own[k] >= 0:
 			g[k] = G_LAND if F[own[k]].act else G_NEU

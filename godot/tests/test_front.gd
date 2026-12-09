@@ -16,6 +16,36 @@ static func _game(seed_value: int) -> Front:
 	return fr
 
 
+## the land round the great crystal of the player taken (at the start it holds that cell only), r world units
+static func _grow(fr: Front, r: float) -> void:
+	var c: Vector2 = fr.cen[int(fr.F[fr.me].cap)]
+	for x in fr.nk:
+		if fr.own[x] >= 0 and fr.own[x] != fr.me and fr.cen[x].distance_to(c) < r:
+			fr._capture(x, fr.me)
+
+
+## at the start: every state at war holds the cell of its great crystal only, the rest is no one's
+func test_start() -> String:
+	if not ClassDB.class_exists("TRWorldGen"):
+		return "no native module"
+	var fr := _game(777)
+	for f in fr.F:
+		if f.act and (int(f.n) != 1 or fr.own[int(f.cap)] != int(f.cid)):
+			return "%s holds %d cells at the start" % [f.name, int(f.n)]
+	var land := 0
+	for x in fr.nk:
+		if fr.own[x] >= 0:
+			land += 1
+			if fr.F[fr.own[x]].act and fr.F[fr.own[x]].cap != x:
+				return "a cell of a state at war besides its great crystal"
+	var tot := 0
+	for f in fr.F:
+		tot += int(f.n)
+	if tot != land:
+		return "the cells counted wrong: %d of %d" % [tot, land]
+	return ""
+
+
 ## the cells: every land cell's neighbours are land cells that have it as a neighbour too, a side apart
 func test_lattice() -> String:
 	if not ClassDB.class_exists("TRWorldGen"):
@@ -194,6 +224,7 @@ func test_walls() -> String:
 	if not ClassDB.class_exists("TRWorldGen"):
 		return "no native module"
 	var fr := _game(777)
+	_grow(fr, .6)
 	var me := fr.me
 	var A: Dictionary = fr.F[me]
 	# an own cell on the border and the side it shares with another's
@@ -273,6 +304,7 @@ func test_cities_and_upgrades() -> String:
 	if not ClassDB.class_exists("TRWorldGen"):
 		return "no native module"
 	var fr := _game(777)
+	_grow(fr, Front.CITY_GAP * 2.0)
 	var me := fr.me
 	var A: Dictionary = fr.F[me]
 	if fr.act_city(me, A.cap).get("ok", false):
