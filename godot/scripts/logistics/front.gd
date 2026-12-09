@@ -37,7 +37,7 @@ const STUCK_T := 6.0             # seconds an army waits at walls with no way ro
 const BEAM := [.1, .0035, .55]   # the stream's length (world units): at least, a unit, at most
 const CITY_GAP := .9             # world units between two crystals
 const WALL_COST := 2.0           # antimatter a side of a cell; how long a wall stands (s)
-const WALL_T := 45.0
+const WALL_T := 30.0
 const GLOW := 100                # units in a cell over which it glows
 const UP := {"prod": ["Виробництво", "factory", .25], "atk": ["Атака", "bolt", .15], "def": ["Захист", "shield", .2], "spd": ["Швидкість", "ff", .25]}
 const UP_MAX := 5
@@ -717,7 +717,7 @@ func _tail(G: Dictionary, st: float) -> void:
 	var cum: PackedFloat32Array = G.cum
 	var L: float = cum[cum.size() - 1]
 	var s: float = G.s
-	var tl := maxf(float(G.tl), s - blen(float(G.n)))
+	var tl := maxf(float(G.tl), minf(s - blen(float(G.n)), float(G.tl) + st * 2.5))   # it catches up smoothly
 	if s < L - 1e-5:
 		G.tl = tl
 		return

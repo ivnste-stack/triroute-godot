@@ -3,13 +3,13 @@ extends Control
 ## «Фронт» on the map, over the cells the shader draws, in three passes:
 ##   light (added to what is under it): the cells where armies stand and where they pour (glowing in their
 ##     state's colour, the more units the brighter), the armies on their way — streams of light from cell middle
-##     to cell middle with pulses running along them and a bright head, the glow round the crystals and round
-##     the plates of numbers, the flashes of strikes;
-##   solid: the walls (curtains of light on the sides of cells — full at the foot, fading upwards), the crystals
-##     (pyramids lying on the land, the great one bigger), the plates (in their state's colour), the picked cell
-##     or army and where it would go, the ghost of a crystal being grown, the side of a cell under the pointer
-##     while walls are raised;
-##   shine (added again): the light of the crystals over their faces, the cores of the streams' heads.
+##     to cell middle (their turns rounded, their tails fading out) with pulses running along them and a bright
+##     head, the crystals — pillars of light rising from their cells, wide at the foot and narrowing upwards,
+##     pulsing (the small ones a little smaller), the glow round the plates of numbers, the flashes of strikes;
+##   solid: the walls (curtains of light on the sides of cells — full at the foot, fading upwards), the plates
+##     (in their state's colour), the picked cell or army and where it would go, the ghost of a crystal being
+##     grown, the side of a cell under the pointer while walls are raised;
+##   shine (added again): the white cores of the pillars and of the streams' heads.
 ## Only what is on the screen is drawn; the numbers of the cells are left out while the cells are small.
 
 const F_MONO_B := preload("res://assets/fonts/JetBrainsMono-Bold.ttf")
@@ -36,7 +36,7 @@ var _vr := Rect2()           # the screen and a margin round it
 var _now := 0.0
 var _al := 0.0
 var _cell_px := 0.0          # a cell's size on the screen (px)
-var _pyr: Array = []         # the crystals on the screen: [screen point, cell, state, great]
+var _pyr: Array = []         # the crystals on the screen: [screen point of the foot, cell, state, great]
 var _plates: Array = []      # [rect, text, colour]
 var _lit: Dictionary = {}    # cell → [state, how bright]
 var _tw := {}                # a text's width (the plates)
@@ -153,11 +153,7 @@ func _prep() -> void:
 		if h != null:
 			_plate((h as Vector2) + Vector2(10 * dpr, -8 * dpr), str(int(round(float(G.n)))), fr.F[int(G.f)].col, false)
 	for e in _pyr:
-		var k: int = e[1]
-		var hs: float = fr.S * (.46 if e[3] else .33)
-		var low: Variant = _P(fr.cen[k] + Vector2(0, hs))
-		var y: float = (low as Vector2).y if low != null else (e[0] as Vector2).y
-		_plate(Vector2(e[0].x, maxf(e[0].y, y) + (10.0 if e[3] else 8.0) * dpr), str(int(fr.u[k])), e[2].col, true)
+		_plate((e[0] as Vector2) + Vector2(0, (16.0 if e[3] else 12.0) * dpr), str(int(fr.u[int(e[1])])), e[2].col, true)
 
 
 ## a plate of numbers: centred on p (mid), or its left bottom at p
@@ -187,35 +183,37 @@ func _draw_light(cv: CanvasItem) -> void:
 		cv.draw_colored_polygon(pts, Color(col, a))
 		pts.append(pts[0])
 		cv.draw_polyline(pts, Color(col.lightened(.3), minf(1.0, a * 1.6)), 1.5 * dpr, true)
-	# the glow round the crystals (on the land under them)
+	# the crystals: pillars of light
 	for e in _pyr:
-		var col: Color = e[2].col
-		var r := _cell_px * (1.6 if e[3] else 1.15) * (1.0 + .06 * sin(_now * 2.2 + float(e[1])))
-		cv.draw_texture_rect(_glow, Rect2(e[0] - Vector2(r, r * .8), Vector2(r * 2, r * 1.6)), false, Color(col, .55 if e[3] else .4))
+		_pillar(cv, e, false)
 	# the streams
 	var wk := clampf(_cell_px / (40.0 * dpr), .5, 1.6)
 	for G in fr.groups:
 		var col: Color = fr.F[int(G.f)].col
 		var s := lerpf(float(G.ps), float(G.s), _al)
 		var tl := minf(lerpf(float(G.ptl), float(G.tl), _al), s)
-		var line := _stream(G, tl, s)
+		var line := _beam(G, tl, s)
 		if line.is_empty():
 			continue
 		var lc := col.lightened(.35)
 		if line.size() >= 2:
-			cv.draw_polyline(line, Color(col, .16), 16.0 * dpr * wk, true)
-			cv.draw_polyline(line, Color(col, .3), 8.0 * dpr * wk, true)
-			cv.draw_polyline(line, Color(lc, .75), 3.2 * dpr * wk, true)
-			cv.draw_polyline(line, Color(1, 1, 1, .55), 1.2 * dpr * wk, true)
-			# pulses running along it, towards the head
+			var m := line.size()
+			for w in [[16.0, col, .16], [8.0, col, .3], [3.2, lc, .75], [1.2, Color.WHITE, .55]]:
+				var cs := PackedColorArray()
+				cs.resize(m)
+				for i in m:   # the tail fades out
+					var f := float(i) / (m - 1)
+					cs[i] = Color(w[1], float(w[2]) * f * f * (3.0 - 2.0 * f))
+				cv.draw_polyline_colors(line, cs, float(w[0]) * dpr * wk, true)
+			# pulses running along it, towards the head, fading in from the tail
 			var L := s - tl
 			var step := .07
 			for i in int(L / step) + 1:
-				var d := tl + fmod(_now * .45 + i * step, maxf(step, L + .0001))
-				var q: Variant = _P(fr.at(G, d))
+				var x := fmod(_now * .45 + i * step, maxf(step, L + .0001))
+				var q: Variant = _P(fr.at(G, tl + x))
 				if q != null:
 					var r := 7.0 * dpr * wk
-					cv.draw_texture_rect(_glow, Rect2(q - Vector2(r, r), Vector2(r, r) * 2), false, Color(lc, .55))
+					cv.draw_texture_rect(_glow, Rect2(q - Vector2(r, r), Vector2(r, r) * 2), false, Color(lc, .55 * clampf(x / maxf(.001, L), 0, 1)))
 		var h: Vector2 = line[line.size() - 1]
 		var r := (22.0 if int(G.fight) < 0 else 26.0 + 6.0 * sin(_now * 30.0)) * dpr * wk
 		cv.draw_texture_rect(_glow, Rect2(h - Vector2(r, r), Vector2(r, r) * 2), false, Color(col.lightened(.2), .95))
@@ -261,6 +259,68 @@ func _stream(G: Dictionary, tl: float, s: float) -> PackedVector2Array:
 	return out
 
 
+## a stream for drawing: points close along it from its tail to its head, its turns rounded (on the screen)
+func _beam(G: Dictionary, tl: float, s: float) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var L := s - tl
+	var n := clampi(int(L / .02), 1, 80)
+	for i in n + 1:
+		var p: Variant = _P(fr.at(G, tl + L * float(i) / n))
+		if p != null:
+			out.append(p)
+	for it in 2:   # corners cut twice: the turns rounded, the ends kept
+		if out.size() < 3:
+			break
+		var o := PackedVector2Array([out[0]])
+		for i in out.size() - 1:
+			o.append(out[i].lerp(out[i + 1], .25))
+			o.append(out[i].lerp(out[i + 1], .75))
+		o.append(out[out.size() - 1])
+		out = o
+	return out
+
+
+## a crystal: a pillar of light rising from its cell — wide at the foot, narrowing upwards, its light pulsing
+## and a band of light running up it, a glow and rings of light on the land round its foot; core: the white
+## middle of it (the shine pass)
+func _pillar(cv: CanvasItem, e: Array, core: bool) -> void:
+	var big: bool = e[3]
+	var c: Vector2 = fr.cen[int(e[1])]
+	var B: Vector2 = e[0]
+	var pxu := maxf(.0001, _px_unit(c))
+	var T: Vector2 = B - Vector2(0, fr.S * (3.0 if big else 2.4) / pxu)   # upright on the screen
+	var col: Color = e[2].col
+	var ph := float(e[1]) * .37
+	var pu := .5 + .5 * sin(_now * 3.0 + ph)
+	var wb := fr.S * (.4 if big else .32) / pxu
+	var d := (T - B).normalized()
+	var nn := Vector2(-d.y, d.x)
+	var trap := func(w0: float, w1: float, a0: float, a1: float, cl: Color, f0: float = 0.0, f1: float = 1.0) -> void:
+		var p0 := B.lerp(T, f0)
+		var p1 := B.lerp(T, f1)
+		var q0 := lerpf(w0, w1, f0)
+		var q1 := lerpf(w0, w1, f1)
+		cv.draw_polygon(PackedVector2Array([p0 - nn * q0, p0 + nn * q0, p1 + nn * q1, p1 - nn * q1]),
+			PackedColorArray([Color(cl, a0), Color(cl, a0), Color(cl, a1), Color(cl, a1)]))
+	if core:
+		trap.call(wb * .22, wb * .03, .4 + .25 * pu, 0.0, Color.WHITE)
+		var r := wb * (.7 + .2 * pu)
+		cv.draw_texture_rect(_glow, Rect2(B - Vector2(r, r * .6), Vector2(r * 2, r * 1.2)), false, Color(1, 1, 1, .3 + .2 * pu))
+		return
+	# the glow on the land, a ring of light spreading from the foot now and then
+	var g := wb * (3.4 if big else 2.8) * (1.0 + .08 * pu)
+	cv.draw_texture_rect(_glow, Rect2(B - Vector2(g, g * .6), Vector2(g * 2, g * 1.2)), false, Color(col, .35 + .15 * pu))
+	var rp := fmod(_now * .55 + ph, 1.0)
+	var rr := wb * (1.0 + 3.0 * rp)
+	cv.draw_arc(B, rr, 0, TAU, 40, Color(col.lightened(.4), .55 * (1.0 - rp)), 1.6 * dpr, true)
+	# the pillar: a wide soft glow, its body, a band running up
+	trap.call(wb * 1.8, wb * .3, .12 + .08 * pu, 0.0, col)
+	trap.call(wb * 1.1, wb * .18, .16 + .08 * pu, 0.0, col)
+	trap.call(wb * .7, wb * .1, .3 + .2 * pu, 0.0, col.lightened(.3))
+	var h := fmod(_now * .7 + ph, 1.0)
+	trap.call(wb * .8, wb * .12, .35 * (1.0 - h), .35 * (1.0 - h), col.lightened(.6), maxf(0.0, h - .05), h)
+
+
 # ================================================================ the solid things
 func _draw_solid(cv: CanvasItem) -> void:
 	if fr == null or camera == null:
@@ -297,10 +357,6 @@ func _draw_solid(cv: CanvasItem) -> void:
 			var ak := fr.sq_at(aim.x, aim.y)
 			if ak >= 0:
 				_cell_mark(cv, ak, Color(c, .12), Color(c, .9), 1.6 * dpr)
-	# the crystals, the farther first
-	for e in _pyr:
-		var hs: float = fr.S * (.46 if e[3] else .33)
-		_pyramid(cv, fr.cen[int(e[1])], hs, hs * (2.5 if e[3] else 2.1), e[2].col, e[3])
 	# the plates: in their state's colour
 	var fs := int(11 * dpr)
 	for e in _plates:
@@ -324,19 +380,9 @@ func _draw_solid(cv: CanvasItem) -> void:
 func _draw_shine(cv: CanvasItem) -> void:
 	if fr == null or camera == null:
 		return
-	# the crystals' own light over their faces, brightest round the top
+	# the crystals: the white middles of their pillars
 	for e in _pyr:
-		var hs: float = fr.S * (.46 if e[3] else .33)
-		var top: Variant = _P(fr.cen[int(e[1])], hs * (2.5 if e[3] else 2.1))
-		if top == null:
-			continue
-		var p: Vector2 = (e[0] as Vector2).lerp(top, .45)
-		var gl := .5 + .5 * sin(_now * 2.2 + float(e[1]) * .37)
-		var col: Color = e[2].col.lightened(.45)
-		var r := _cell_px * (.55 if e[3] else .42)
-		cv.draw_texture_rect(_glow, Rect2(p - Vector2(r, r * 1.2), Vector2(r * 2, r * 2.4)), false, Color(col, .3 + .15 * gl))
-		var t := r * .45
-		cv.draw_texture_rect(_glow, Rect2(top - Vector2(t, t), Vector2(t, t) * 2), false, Color(1, 1, 1, .55 + .3 * gl))
+		_pillar(cv, e, true)
 	# the heads of the streams: a white core
 	var wk := clampf(_cell_px / (40.0 * dpr), .5, 1.6)
 	for G in fr.groups:
@@ -397,38 +443,3 @@ func _px_unit(v: Vector2) -> float:
 	if a == null or b == null:
 		return 1.0
 	return .1 / maxf(.001, (b - a).length())
-
-
-## a crystal: a pyramid lying on the land — its base a square round the cell's middle, its top above it; the
-## faces turned to the camera, each lit by its own slope; a dark outline (its glow: the passes of light)
-func _pyramid(cv: CanvasItem, c: Vector2, hs: float, h: float, col: Color, big: bool) -> void:
-	var base := [Vector3(c.x - hs, 0, c.y - hs), Vector3(c.x + hs, 0, c.y - hs), Vector3(c.x + hs, 0, c.y + hs), Vector3(c.x - hs, 0, c.y + hs)]
-	var top := Vector3(c.x, h, c.y)
-	for w in base + [top]:
-		if camera.behind(w):
-			return
-	var B := []
-	for w in base:
-		B.append(camera.proj(w))
-	var T: Vector2 = camera.proj(top)
-	var eye := camera.eye()
-	var L := Vector3(-.45, .8, -.4).normalized()
-	var sil := Geometry2D.convex_hull(PackedVector2Array(B + [T]))   # closed: its first point again at the end
-	if sil.size() >= 4:
-		cv.draw_colored_polygon(sil.slice(0, sil.size() - 1), INK)
-	for i in 4:
-		var a: Vector3 = base[i]
-		var b: Vector3 = base[(i + 1) % 4]
-		var n := (b - a).cross(top - a).normalized()
-		var m := (a + b + top) / 3.0
-		if n.dot(Vector3(m.x - c.x, 0, m.z - c.y)) < 0:   # outward
-			n = -n
-		if n.dot(eye - m) <= 0:
-			continue
-		var lum := clampf(.3 + .8 * maxf(0.0, n.dot(L)), 0, 1)
-		cv.draw_colored_polygon(PackedVector2Array([B[i], B[(i + 1) % 4], T]), col.darkened(.35).lerp(col.lightened(.55), lum))
-		cv.draw_line(B[i], T, Color(col.lightened(.7), .9), 1.0 * dpr, true)
-		cv.draw_line(B[(i + 1) % 4], T, Color(col.lightened(.7), .9), 1.0 * dpr, true)
-	cv.draw_polyline(sil, INK, 2.0 * dpr, true)
-	if big:
-		cv.draw_polyline(sil, Color(col.lightened(.7), .9), 1.0 * dpr, true)
