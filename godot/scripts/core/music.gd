@@ -4,14 +4,18 @@ extends Node
 ## a pause of a few seconds between them. The volume comes from the settings: the general one (the Master
 ## bus) and the music one (the Music bus).
 
-const MENU := "res://assets/music/menu.mp3"
+const MENU := "res://assets/music/menu-calm.ogg"         # the calm theme (tools/make_calm.py)
+const MENU_OLD := "res://assets/music/menu.mp3"          # the former one: setting "menu_music" = "classic"
 const TRACKS := ["res://assets/music/game-1.mp3", "res://assets/music/game-2.mp3", "res://assets/music/game-3.mp3",
 	"res://assets/music/game-4.mp3", "res://assets/music/game-5.mp3"]
-## the calm background (tools/make_ambient.py): in the game alone, looped ("ambient"), or one more track of
-## the bag ("mix"); the setting "game_music" picks
+## the calm background (tools/make_ambient.py): one of the calm pieces ("calm"), or one more track of the
+## bag ("mix"); the setting "game_music" picks
 const AMBIENT := "res://assets/music/ambient.ogg"
 ## for concentration (tools/make_focus.py): brighter and quicker, a soft pulse of plucked arpeggios
 const FOCUS := ["res://assets/music/focus-1.ogg", "res://assets/music/focus-2.ogg", "res://assets/music/focus-3.ogg"]
+## calm, for concentration (tools/make_calm.py): slow felt-piano phrases over warm pads, four minutes each;
+## with the calm background they are the game's music by default (setting "game_music" = "calm")
+const CALM := ["res://assets/music/calm-1.ogg", "res://assets/music/calm-2.ogg", "res://assets/music/calm-3.ogg"]
 const MENU_K := .55   # MUS.vol = .55 × the music volume
 const GAME_K := .5    # gmVol = .5 × the music volume
 
@@ -38,7 +42,10 @@ func _ready() -> void:
 	EventBus.settings_changed.connect(func(k, _v):
 		if k in ["master_vol", "mus_vol"]:
 			apply_volume()
-		elif k == "no_music" and _want == "menu":
+		elif k in ["no_music", "menu_music"] and _want == "menu":
+			if k == "menu_music":
+				_menu.stop()
+				_menu.stream = null
 			menu()
 		elif k == "no_game_music" and _want == "game":
 			game()
@@ -85,13 +92,16 @@ func _ramp(p: AudioStreamPlayer, to: float, sec: float, done: Callable = Callabl
 func menu() -> void:
 	_want = "menu"
 	_stop_game(1.5)
-	if Settings.get_value("no_music") or not ResourceLoader.exists(MENU):
+	var path := MENU_OLD if String(Settings.get_value("menu_music")) == "classic" else MENU
+	if Settings.get_value("no_music") or not ResourceLoader.exists(path):
 		_ramp(_menu, 0, .6, func(): if _want != "menu" or Settings.get_value("no_music"): _menu.stop())
 		return
 	if _menu.stream == null:
-		var s: AudioStream = load(MENU)
+		var s: AudioStream = load(path)
 		if s is AudioStreamMP3:
 			(s as AudioStreamMP3).loop = true
+		elif s is AudioStreamOggVorbis:
+			(s as AudioStreamOggVorbis).loop = true
 		_menu.stream = s
 	if not _menu.playing:
 		_menu.play()
@@ -131,13 +141,13 @@ func _stop_game(sec: float) -> void:
 
 func _tracks() -> Array:
 	match String(Settings.get_value("game_music")):
-		"ambient":
-			return [AMBIENT]
+		"calm", "ambient":
+			return CALM + [AMBIENT]
 		"focus":
 			return FOCUS
 		"tracks":
 			return TRACKS
-	return TRACKS + [AMBIENT] + FOCUS
+	return TRACKS + [AMBIENT] + FOCUS + CALM
 
 
 func _pick() -> String:
@@ -165,8 +175,8 @@ func _track() -> void:
 	if not ResourceLoader.exists(path):
 		return
 	var st: AudioStream = load(path)
-	if st is AudioStreamOggVorbis:   # the calm background alone: round and round, no pause
-		(st as AudioStreamOggVorbis).loop = String(Settings.get_value("game_music")) == "ambient"
+	if st is AudioStreamOggVorbis:   # one after another, never round and round
+		(st as AudioStreamOggVorbis).loop = false
 	_game.stream = st
 	_game.volume_linear = 0
 	_game.play()

@@ -14,7 +14,9 @@ const HI_COL := Color(120 / 255.0, 214 / 255.0, 250 / 255.0, .95)   # a grid lev
 
 var camera: MapCamera
 var _layers := {}       # name → LineLayer
-var _grid: Array = []   # LineLayer per grid level
+var _grid: Array = []   # LineLayer per grid level (their style and fade; drawn by _gfield, on the ball by themselves)
+var _gfield: GridField = null
+var _half := Vector2.ZERO
 var _built := false
 var dpr := 1.0
 var host: SubViewport          # the buffer this is drawn into, refreshed only when the view changes
@@ -69,6 +71,9 @@ func build(lines: Array, board: Dictionary, size: Vector2, own: PackedByteArray,
 	var cm := LineLayer.build_geometry(coast)
 	_layer("coast_glow", 20, cm, _c(150, 220, 245, .22), 3.2)
 	_layer("coast", 21, cm, _c(5, 12, 20, .92), 1.3)
+	_half = Vector2(hx, hz)
+	_gfield = GridField.new()
+	add_child(_gfield)
 	# the grid: finer levels first, a line of the next coarser level is not drawn again
 	for k in [3, 2, 1, 0]:
 		var st: float = GRID[k][0]
@@ -231,6 +236,7 @@ func _process_t(_delta: float) -> void:
 			continue
 		L.set_style(GRID[k][2], GRID[k][1] * dpr * (1.0 if k == 0 else wk))
 		L.set_alpha(clampf((px - 7) / 18, 0, 1))
+	_grid_field(vp, scr)
 	var zl := clampf(pow(12.0 / d, .6), .8, 3.6) * dpr   # drawLogistics
 	var rw := 1.15 * zl
 	_layers.rail_case.set_width(rw * 2.6)
@@ -273,3 +279,44 @@ func _process_t(_delta: float) -> void:
 		_layers.hban_case.set_width(rw + 2 * dpr)
 		# the outline fades out from afar as the roads' does (hidden from the legend: it stays hidden)
 		_layers.hban_case.set_alpha((a_case if road_style != 4 else 0.0) if _layers.hban.visible else 0.0)
+
+
+## the grid levels drawn in one pass (overlay_grid.gdshader) with the styles and fades the levels' strokes got
+## above; on the ball the strokes draw themselves
+func _grid_field(vp: Projection, scr: Vector2) -> void:
+	if _gfield == null:
+		return
+	_gfield.visible = not Globe.on
+	if Globe.on:
+		return
+	var st := Vector4.ZERO
+	var w := Vector4.ZERO
+	var cols: Array = [Vector4.ZERO, Vector4.ZERO, Vector4.ZERO, Vector4.ZERO]
+	for e in _grid:
+		var k: int = e[0]
+		var L: LineLayer = e[1]
+		st[k] = GRID[k][0]
+		w[k] = L.width_px
+		if L.visible and L.alpha_k > 0:
+			cols[k] = Vector4(L._color.r, L._color.g, L._color.b, L._color.a * L.alpha_k)
+		L.visible = false
+	var m := _gfield.mat
+	m.set_shader_parameter("inv_vp", vp.inverse())
+	m.set_shader_parameter("half_size", _half)
+	m.set_shader_parameter("step_w", st)
+	m.set_shader_parameter("width_px", w)
+	m.set_shader_parameter("col", cols)
+	_gfield.size = scr
+	_gfield.queue_redraw()
+
+
+class GridField extends Node2D:
+	var mat := ShaderMaterial.new()
+	var size := Vector2.ZERO
+
+	func _init() -> void:
+		mat.shader = load("res://shaders/overlay_grid.gdshader")
+		material = mat
+
+	func _draw() -> void:
+		draw_rect(Rect2(Vector2.ZERO, size), Color.WHITE)

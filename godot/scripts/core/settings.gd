@@ -29,7 +29,9 @@ const DEFAULTS := {
 	"sfx_vol": 0.7,       # interface sounds 0..1
 	"no_music": false,    # menu music off
 	"no_game_music": false,
-	"game_music": "mix",  # in the game: "mix" the tracks and the calm background, "tracks", "ambient"
+	"game_music": "calm", # in the game: "calm" the calm pieces for concentration, "focus", "tracks", "mix" all of them
+	"menu_music": "calm", # in the main menu: "calm" (menu-calm.ogg) or "classic" (menu.mp3)
+	"mus_rev": 2,         # the music's settings revision: older settings get the calm music once (load_settings)
 	# controls
 	"keys": {},           # key bindings changed by the player (Keys): {action: keycode}
 	# game
@@ -51,6 +53,10 @@ func load_settings() -> void:
 		return
 	for k in DEFAULTS.keys():
 		_values[k] = cfg.get_value("settings", k, DEFAULTS[k])
+	if int(cfg.get_value("settings", "mus_rev", 1)) < 2:   # older settings: the calm music, once
+		if String(_values.game_music) in ["mix", "ambient"]:
+			_values.game_music = "calm"
+		_values.mus_rev = 2
 	if _values.blur is bool:   # older settings: the blur was on or off
 		_values.blur = 2 if _values.blur else 0
 	# older settings: a render share or width of their own → the nearest of the three

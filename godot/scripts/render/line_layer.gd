@@ -11,10 +11,14 @@ var _mat: ShaderMaterial
 var _mat_d: ShaderMaterial
 var _group: CanvasGroup
 var _color := Color.WHITE
+var _parts: Array = []        # the instances (segments, discs)
+var _grouped := true
+var width_px := 0.0
+var alpha_k := 1.0            # set_alpha
 
 
 ## geometry: build_geometry(); joins: a disc at every vertex (round joins and caps)
-func _init(geometry: Dictionary, color: Color, width_px: float) -> void:
+func _init(geometry: Dictionary, color: Color, w: float) -> void:
 	if _shader == null:
 		_shader = load("res://shaders/overlay_line.gdshader")
 	_group = CanvasGroup.new()
@@ -23,13 +27,28 @@ func _init(geometry: Dictionary, color: Color, width_px: float) -> void:
 	add_child(_group)
 	_mat = ShaderMaterial.new()
 	_mat.shader = _shader
-	_group.add_child(_instances(geometry.seg, _quad(Vector2(0, -1), Vector2(1, -1), Vector2(1, 1), Vector2(0, 1)), _mat))
+	_parts.append(_instances(geometry.seg, _quad(Vector2(0, -1), Vector2(1, -1), Vector2(1, 1), Vector2(0, 1)), _mat))
 	if geometry.disc.size():
 		_mat_d = ShaderMaterial.new()
 		_mat_d.shader = _shader
 		_mat_d.set_shader_parameter("discs", true)
-		_group.add_child(_instances(geometry.disc, _quad(Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)), _mat_d))
-	set_style(color, width_px)
+		_parts.append(_instances(geometry.disc, _quad(Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)), _mat_d))
+	for n in _parts:
+		_group.add_child(n)
+	set_style(color, w)
+
+
+## an opaque stroke needs no group: overlaps cannot darken it. A group is a pass of its own over the whole
+## screen (a buffer cleared, drawn, composited), so the opaque roads, railways and motorways go without one
+func _fit() -> void:
+	var g := _color.a * alpha_k < .999
+	if g == _grouped:
+		return
+	_grouped = g
+	for n in _parts:
+		n.get_parent().remove_child(n)
+		(_group if g else self).add_child(n)
+	_group.visible = g
 
 
 static func _quad(a: Vector2, b: Vector2, c: Vector2, d: Vector2) -> ArrayMesh:
@@ -70,25 +89,29 @@ static func _instances(data: PackedFloat32Array, mesh: ArrayMesh, mat: ShaderMat
 	return node
 
 
-func set_style(color: Color, width_px: float) -> void:
+func set_style(color: Color, w: float) -> void:
 	_color = color
 	for m in [_mat, _mat_d]:
 		if m != null:
 			m.set_shader_parameter("color", Vector3(color.r, color.g, color.b))
-	_group.self_modulate = Color(1, 1, 1, color.a)
-	set_width(width_px)
+	_group.self_modulate = Color(1, 1, 1, color.a * alpha_k)
+	_fit()
+	set_width(w)
 
 
-func set_width(width_px: float) -> void:
+func set_width(w: float) -> void:
+	width_px = w
 	for m in [_mat, _mat_d]:
 		if m != null:
-			m.set_shader_parameter("width_px", width_px)
+			m.set_shader_parameter("width_px", w)
 
 
 ## alpha on top of the stroke's own (fading grid levels)
 func set_alpha(a: float) -> void:
+	alpha_k = a
 	_group.self_modulate = Color(1, 1, 1, _color.a * a)
 	visible = a > 0.0
+	_fit()
 
 
 func set_camera(view_proj: Projection, screen: Vector2, cam_pos: Vector3 = Vector3.ZERO) -> void:

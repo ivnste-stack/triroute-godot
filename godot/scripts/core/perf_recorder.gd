@@ -33,6 +33,17 @@ var _all_frames := 0
 var _spikes := 0
 var _spike_parts := {}
 var _skip := 2                     # the first frames after a start carry the start itself
+var _sec_spikes := 0
+
+
+## the frame time the game aims at, ms
+func _target_ms() -> float:
+	if Engine.max_fps > 0:
+		return 1000.0 / Engine.max_fps
+	var hz := DisplayServer.screen_get_refresh_rate()
+	if DisplayServer.window_get_vsync_mode() != DisplayServer.VSYNC_DISABLED and hz > 0:
+		return 1000.0 / hz
+	return 1000.0 / 60.0
 
 
 func _ready() -> void:
@@ -59,6 +70,7 @@ func start() -> void:
 	recording = true
 	_t0 = Time.get_ticks_msec() / 1000.0
 	_sec_t = 0.0
+	_sec_spikes = 0
 	_sec_dts = PackedFloat32Array()
 	_sec_parts = {}
 	_all_dts = PackedFloat32Array()
@@ -144,10 +156,12 @@ func _process(delta: float) -> void:
 		var v: float = parts[k] / 1000.0
 		_sec_parts[k] = _sec_parts.get(k, 0.0) + v
 		_all_parts[k] = _all_parts.get(k, 0.0) + v
-	# a slow frame: twice the frame time of the target rate (or of 60 FPS), at least 12 ms
-	var target := 1000.0 / float(Engine.max_fps if Engine.max_fps > 0 else 60)
-	if ms > maxf(12.0, target * 2.0):
+	# a slow frame: one that missed its refresh — half again the frame time of the target rate (the frame
+	# limit; with VSync and no limit the monitor's refresh: on 144 Hz a frame of 13.9 ms is a picture shown
+	# twice, a stutter), at least 8 ms. A few a second are written out, all are counted
+	if ms > maxf(8.0, _target_ms() * 1.5):
 		_spikes += 1
+		_sec_spikes += 1
 		var ks := parts.keys()
 		ks.sort_custom(func(a, b): return parts[a] > parts[b])
 		var top: Array = ks.slice(0, 8).map(func(k): return "%s %.2f" % [k, parts[k] / 1000.0])
@@ -163,7 +177,8 @@ func _process(delta: float) -> void:
 		# the frame is put down to the game's costliest part when the code took a good share of it, else to the engine
 		var cause: String = ks[0] if ks.size() and outer >= ms * .4 else "engine: rendering / GPU / VSync / OS"
 		_spike_parts[cause] = _spike_parts.get(cause, 0) + 1
-		_w("SPIKE %7.2f  %6.1f ms  code %.1f ms · render cpu %.1f gpu %.1f  = %s" % [_now(), ms, outer, rc, rg, ", ".join(top) if top.size() else "nothing in the game's code"])
+		if _sec_spikes <= 4:
+			_w("SPIKE %7.2f  %6.1f ms  code %.1f ms · process %.1f · render cpu %.1f gpu %.1f  = %s" % [_now(), ms, outer, Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, rc, rg, ", ".join(top) if top.size() else "nothing in the game's code"])
 	_sec_t += delta
 	if _sec_t >= 1.0:
 		_second()
@@ -209,6 +224,7 @@ func _second() -> void:
 		_w("         code ms/frame: " + ", ".join(ks.slice(0, 8).map(func(k): return "%s %.2f" % [k, _sec_parts[k] / maxi(1, n)])))
 	_f.flush()
 	_sec_t = 0.0
+	_sec_spikes = 0
 	_sec_dts = PackedFloat32Array()
 	_sec_parts = {}
 
