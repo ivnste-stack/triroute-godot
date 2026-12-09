@@ -345,9 +345,21 @@ static func terms(sim: Variant, L: Dictionary, pmax := 0.0, every_fix := 0) -> V
 	var pk: float = (sim.price_k(Pa.cid) + sim.price_k(Pb.cid)) / 2
 	var rate: float = ref.c / one * 1.8 * float(cg.k) * pk * (.95 + r.next() * .25) * float(TERM_K[months]) * (1.1 if Pa.land != Pb.land else 1.0)
 	var ln := 0.0
+	var via := []   # the countries the road or rail way crosses between the two (a transit one may be closed)
+	var vl := []
 	for x in ref.legs:
 		ln += x.len
-	return {"ln": int(L.id), "a": int(L.a), "b": int(L.b), "from": int(A.pid), "to": int(B.pid), "p": L.p, "cg": cg.id, "tpm": t, "months": months,
+		if x.m == "road" or x.m == "rail":
+			var rr: Variant = sim.co_route(x.m, x.a, x.b)
+			if rr == null:
+				continue
+			var cs: Array = sim.path_cids(rr.p).filter(func(c): return c != int(Pa.cid) and c != int(Pb.cid))
+			if not cs.is_empty():
+				vl.append([x.m, int(x.a), int(x.b)])
+				for c in cs:
+					if not c in via:
+						via.append(c)
+	return {"via": via, "vl": vl, "ln": int(L.id), "a": int(L.a), "b": int(L.b), "from": int(A.pid), "to": int(B.pid), "p": L.p, "cg": cg.id, "tpm": t, "months": months,
 		"rate": snappedf(rate, .01), "every": every, "n": n, "dl": snappedf(maxf(6.0, ref.t * 3.0 + 5.0), .1), "mode": ref.m, "ref": ref.legs.map(func(x): return x.m),
 		"len": ln, "own": A.corp == B.corp, "corp": int(A.corp), "cap": piece}
 
@@ -750,6 +762,12 @@ static func why(sim: Variant, O: Dictionary) -> String:
 		if sim.wp_wait(cid):
 			return "Дозвіл у країні %s ще оформлюється" % sim.states[cid].name
 		return "Потрібен дозвіл на роботу в країні %s" % sim.states[cid].name
+	for cid in O.get("via", []):   # a closed country on the way: only if there is no way round it
+		if not cty_ok(sim, int(cid)):
+			var shut := _via_shut(sim, O)
+			if shut != "":
+				return "Шлях іде через %s: потрібна ліцензія «%s»" % [shut, D.LIC[LIC_INTL].n] if int(CO.tier) < LIC_INTL else "Шлях іде через %s: потрібен дозвіл на роботу там" % shut
+			break
 	for m in O.ref:
 		var t: int = LIC_M.get(m, 1)
 		if int(CO.tier) < t:
@@ -760,6 +778,24 @@ static func why(sim: Variant, O: Dictionary) -> String:
 			if not sim.perm_ok(id):
 				return "Потрібна ліцензія «%s»" % String(sim.perm_i[id].n).split(":")[0]
 	return ""
+
+
+## the closed country the offer's way still has to cross (the roads round the closed ones tried, as a run's
+## route does), "" — a way round it; kept on the offer until the licence or the permits change
+static func _via_shut(sim: Variant, O: Dictionary) -> String:
+	var CO: Dictionary = sim.CO
+	var key := "%d|%s" % [int(CO.tier), str(CO.get("wp", {}).keys().filter(func(k): return CO.wp[k].get("st", "") == "ok").size())]
+	var vs: Array = O.get("vs", [])
+	if vs.size() == 2 and vs[0] == key:
+		return vs[1]
+	var shut := ""
+	for x in O.get("vl", []):
+		var r: Variant = sim.net_leg_route(String(x[0]), int(x[1]), int(x[2]), [])
+		shut = sim.ind_path_why(r.p) if r != null else sim.states[int(O.get("via")[0])].name
+		if shut != "":
+			break
+	O.vs = [key, shut]
+	return shut
 
 
 ## the exchange's groups: «Локальні» (in one country by road), «Міжнародні» (across a border), «Мультимодальні»

@@ -163,9 +163,25 @@ func inc_seen(cid: int) -> bool:
 
 ## the industry: the first country on a way (x, z pairs) the company may not work in yet ("" — none): a run
 ## may not cross it, not even in transit
+## the countries a path goes through, in order (each once)
+func path_cids(p: PackedFloat32Array) -> Array:
+	var out := []
+	for i in range(0, p.size() - 1, 2):
+		var cid: int = gen.state_at(p[i], p[i + 1])
+		if cid >= 0 and cid < states.size() and not cid in out:
+			out.append(cid)
+	return out
+
+
 func ind_path_why(p: PackedFloat32Array) -> String:
 	if not CO.has("ind"):
 		return ""
+	# from home to home: a domestic run may cross a neighbour in transit (a country whose own roads between its
+	# towns go abroad would otherwise have towns no run can reach without the international licence)
+	if CO.hq != null and p.size() >= 4:
+		var home: int = PL[CO.hq].cid
+		if gen.state_at(p[0], p[1]) == home and gen.state_at(p[p.size() - 2], p[p.size() - 1]) == home:
+			return ""
 	var seen := {}
 	for i in range(0, p.size() - 1, 2):
 		var cid: int = gen.state_at(p[i], p[i + 1])
