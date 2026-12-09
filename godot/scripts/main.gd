@@ -532,65 +532,126 @@ func _country_dialog() -> void:
 
 
 ## the modes of the new-game menu (the others stay for the tests: --gmode=classic|mm|arcade)
-const NG_MODES := [["alt", "Альтернативний баланс"], ["inf", "Інфраструктура"], ["nat", "Країна"], ["front", "Фронт (тест)"]]
+## the modes of the new game dialog: [id, name, icon]; the others (Класичний, Мультимодальний, Аркада) — tests only
+const NG_MODES := [["alt", "Альтернативний баланс", "truck"], ["inf", "Інфраструктура", "pylon"], ["nat", "Країна", "flag"], ["front", "Фронт (тест)", "swords"]]
+const NG_MAPS := [["gen", "Згенерований", "dice"], ["earth", "Земля", "globe"], ["edit", "Редактор мапи", "edit"]]
+const NG_BASE := [["gen", "Згенерований світ", "dice"], ["blank", "Порожній океан", "wave"]]
+const NG_SIZE_IC := {"s": 16, "m": 20, "l": 24, "xl": 28}   # the map icon grows with the size
+const NG_DIFF_IC := ["book", "star", "flame"]
+const NG_SCEN_IC := {"free": "globe", "small": "shield", "oil": "barrel", "transit": "trade"}
+const NG_GOAL_IC := {"hegemon": "crown", "econ": "chart", "bloc": "handshake", "survive": "heart"}
+
+var _ng_on := false   # the dialog shows the world's options (a mode picked), not the modes
 
 
 func _new_game_dialog() -> void:
 	if not _args.has("seed"):   # every new game a world of its own (the same one only when asked for by --seed)
 		_ng.seed = randi() % 1000000000
-	if not _ng.mode in NG_MODES.map(func(m): return m[0]):   # the modes left out of the menu (Класичний, Мультимодальний, Аркада): tests only
+	if not _ng.mode in NG_MODES.map(func(m): return m[0]):
 		_ng.mode = "alt"
-	var c := Ui.vbox(12)
-	var field := func(name: String, ctl: Control) -> Control:   # the name on the left, its buttons after it
-		var l := Ui.lbl(name)
-		l.custom_minimum_size.x = 130
-		l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		return Ui.hbox(12, [l, ctl])
-	var size_row: Control = field.call("Розмір мапи", Ui.seg(SIZE_N, _ng.size, func(v): _ng.size = v))
-	var base_row: Control = field.call("Основа", Ui.seg([["gen", "Згенерований світ"], ["blank", "Порожній океан"]], _ng.base, func(v): _ng.base = v))
-	var map_vis := func() -> void:
-		size_row.visible = _ng.map != "earth"
-		base_row.visible = _ng.map == "edit"
-	c.add_child(field.call("Світ", Ui.seg([["gen", "Згенерований"], ["earth", "Земля"], ["edit", "Редактор мапи"]], _ng.map, func(v):
-		_ng.map = v
-		map_vis.call())))
-	c.add_child(base_row)
-	c.add_child(size_row)
-	map_vis.call()
-	c.add_child(field.call("Складність", Ui.seg(DIFF_N, _ng.diff, func(v): _ng.diff = v)))
-	var nat_box := Ui.vbox(10)
-	var front_box := Ui.vbox(10)
-	c.add_child(field.call("Режим", Ui.seg(NG_MODES, _ng.mode, func(v):
-		_ng.mode = v
-		nat_box.visible = v == "nat"
-		front_box.visible = v == "front")))
-	# «Країна»: the scenario and the goal
-	var so := []
-	for k in InfGov.SCEN:
-		so.append([k, InfGov.SCEN[k][0]])
-	nat_box.add_child(field.call("Сценарій", Ui.seg(so, _ng.scen, func(v): _ng.scen = v)))
-	var go_ := []
-	for k in InfGov.GOALS:
-		go_.append([k, InfGov.GOALS[k][0]])
-	nat_box.add_child(field.call("Мета", Ui.seg(go_, _ng.goal, func(v): _ng.goal = v)))
-	nat_box.visible = _ng.mode == "nat"
-	c.add_child(nat_box)
-	# «Фронт»: how many states at war (the player's among them)
-	var pl_l := Ui.num(str(_ng.players), 15)
-	pl_l.custom_minimum_size.x = 28
-	pl_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	pl_l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	var pl_step := func(d: int) -> void:
-		_ng.players = clampi(int(_ng.players) + d, 2, Front.PAL.size())
-		pl_l.text = str(_ng.players)
-	front_box.add_child(field.call("Гравців", Ui.hbox(8, [Ui.btn("", "sm", "minus", pl_step.bind(-1)), pl_l, Ui.btn("", "sm", "plus", pl_step.bind(1))])))
-	front_box.visible = _ng.mode == "front"
-	c.add_child(front_box)
-	var seed_l := Ui.num(str(_ng.seed), 14, Ui.MUTED)
+	_ng_on = _args.has("ngmode")   # test: straight to the world's options
+	var c := Ui.vbox(10)
+	_ng_fill(c)
+	modals.push({"icon": "globe", "eyebrow": "Нова гра", "title": "Створити гру", "content": c, "close": true, "width": 640})
+
+
+## a tile of the dialog: the icon over the name; the chosen one lit
+func _ng_tile(ic: String, n: String, on: bool, cb: Callable, isz := 24) -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(132, 84)
+	b.focus_mode = Control.FOCUS_NONE
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var bg: Color = Ui.ACCENT_SOFT if on else Ui.GLASS_LO
+	var brd: Color = Ui.ACCENT if on else Ui.LINE
+	b.add_theme_stylebox_override("normal", Ui.box(bg, brd, 1, Vector4(8, 8, 8, 8)))
+	b.add_theme_stylebox_override("pressed", Ui.box(bg, brd, 1, Vector4(8, 8, 8, 8)))
+	b.add_theme_stylebox_override("hover", Ui.box(Ui.ACCENT_SOFT, Ui.ACCENT if on else Ui.LINE_HI, 1, Vector4(8, 8, 8, 8)))
+	b.pressed.connect(cb)
+	var v := Ui.vbox(6)
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.set_anchors_preset(Control.PRESET_FULL_RECT)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var i := Ui.icon(ic, isz, Ui.ACCENT if on else Ui.FG2)
+	i.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	v.add_child(i)
+	var nl := Ui.label(n, 12, Ui.FG if on else Ui.FG2)
+	nl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	nl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	nl.custom_minimum_size.x = 116
+	nl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(nl)
+	b.add_child(v)
+	return b
+
+
+## the dialog's content: the modes first; a mode picked — its world, size, difficulty and «Створити світ»
+## in the same dialog (the content changes, no new window)
+func _ng_fill(c: VBoxContainer) -> void:
+	for ch in c.get_children():
+		c.remove_child(ch)
+		ch.queue_free()
+	var again := func() -> void: _ng_fill(c)
+	var head := func(t: String) -> Label:
+		var l := Ui.lbl(t)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		return l
+	var row := func(items: Array) -> Control:   # the tiles in a row, in the middle
+		var h := HFlowContainer.new()
+		h.alignment = FlowContainer.ALIGNMENT_CENTER
+		h.add_theme_constant_override("h_separation", 8)
+		h.add_theme_constant_override("v_separation", 8)
+		for it in items:
+			h.add_child(it)
+		return h
+	var sect := func(t: String, opts: Array, cur: Variant, set: Callable) -> void:   # opts: [value, name, icon(, size)]
+		c.add_child(head.call(t))
+		var ts := []
+		for o in opts:
+			var val: Variant = o[0]
+			ts.append(_ng_tile(o[2], o[1], cur == val, func():
+				set.call(val)
+				again.call(), o[3] if o.size() > 3 else 24))
+		c.add_child(row.call(ts))
+	if not _ng_on:   # the first step: the mode
+		sect.call("Режим", NG_MODES, null, func(v):
+			_ng.mode = v
+			_ng_on = true)
+		return
+	var mi: Array = NG_MODES.filter(func(m): return m[0] == _ng.mode)[0]
+	var back := Ui.btn("Режим: %s" % mi[1], "sm", mi[2], func():
+		_ng_on = false
+		again.call())
+	back.tooltip_text = "Змінити режим"
+	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	c.add_child(back)
+	sect.call("Світ", NG_MAPS, _ng.map, func(v): _ng.map = v)
+	if _ng.map == "edit":
+		sect.call("Основа", NG_BASE, _ng.base, func(v): _ng.base = v)
+	if _ng.map != "earth":
+		sect.call("Розмір мапи", SIZE_N.map(func(o): return [o[0], o[1], "mapIc", NG_SIZE_IC[o[0]]]), _ng.size, func(v): _ng.size = v)
+	sect.call("Складність", DIFF_N.map(func(o): return [o[0], o[1], NG_DIFF_IC[o[0]]]), _ng.diff, func(v): _ng.diff = v)
+	if _ng.mode == "nat":   # «Країна»: the scenario and the goal
+		sect.call("Сценарій", InfGov.SCEN.keys().map(func(k): return [k, InfGov.SCEN[k][0], NG_SCEN_IC.get(k, "flag")]), _ng.scen, func(v): _ng.scen = v)
+		sect.call("Мета", InfGov.GOALS.keys().map(func(k): return [k, InfGov.GOALS[k][0], NG_GOAL_IC.get(k, "target")]), _ng.goal, func(v): _ng.goal = v)
+	if _ng.mode == "front":   # «Фронт»: how many states at war (the player's among them)
+		c.add_child(head.call("Гравців"))
+		var pl_l := Ui.num(str(_ng.players), 15)
+		pl_l.custom_minimum_size.x = 28
+		pl_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		pl_l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		var pl_step := func(d: int) -> void:
+			_ng.players = clampi(int(_ng.players) + d, 2, Front.PAL.size())
+			pl_l.text = str(_ng.players)
+		var ph := Ui.hbox(8, [Ui.btn("", "sm", "minus", pl_step.bind(-1)), pl_l, Ui.btn("", "sm", "plus", pl_step.bind(1))])
+		ph.alignment = BoxContainer.ALIGNMENT_CENTER
+		c.add_child(ph)
+	var seed_l := Ui.num(str(_ng.seed), 13, Ui.MUTED)
 	seed_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	c.add_child(field.call("Зерно світу", Ui.hbox(12, [seed_l, Ui.btn("Інше", "sm", "dice", func():
+	var sh := Ui.hbox(10, [Ui.lbl("Зерно світу"), seed_l, Ui.btn("Інше", "sm", "dice", func():
 		_ng.seed = randi() % 1000000000
-		seed_l.text = str(_ng.seed))])))
+		seed_l.text = str(_ng.seed))])
+	sh.alignment = BoxContainer.ALIGNMENT_CENTER
+	c.add_child(sh)
 	var go := Ui.btn("Створити світ", "pri", "globe", func():
 		modals.clear()
 		_ng.roads = "fine"   # every new world has the dense road net (a loaded game keeps its own)
@@ -598,7 +659,6 @@ func _new_game_dialog() -> void:
 		_create_world())
 	go.custom_minimum_size.y = 44
 	c.add_child(go)
-	modals.push({"icon": "globe", "eyebrow": "Нова гра", "title": "Створити гру", "content": c, "close": true})
 
 
 func _settings() -> void:
