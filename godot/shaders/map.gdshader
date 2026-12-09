@@ -137,6 +137,19 @@ vec3 triCol(vec2 q, float bd, float hatch, vec2 puv, float play, uint ppid, out 
 	w = mix(w, deep, smoothstep(.18, .85, depth));
 	w += vec3(.12, .22, .24) * exp(-depth * 45.);
 	w = w * (.84 + .32 * tH) + vec3(0., .035, .045) * (tH - .5);
+	// ---- the swell: slow light bands run across the water triangle by triangle (each triangle one shade, the
+	// low-poly look kept), two crossing swells and a brighter crest now and then; deep water barely, the
+	// shelf more. A few sines a pixel: no cost to speak of
+	if (glint > 0.) {
+		vec2 kc = (fl + cc_) * triS / MWH * WSZ;   // the triangle's centre in world units
+		float s1 = sin(dot(kc, vec2(1.35, .82)) - TIME * .62);
+		float s2 = sin(dot(kc, vec2(-.58, 1.47)) - TIME * .41 + 1.7);
+		float sw = s1 * .6 + s2 * .4;
+		float crest = pow(max(0., sin(dot(kc, vec2(.74, .45)) - TIME * .95 + tH * .8)), 10.);
+		float sk = glint * smoothstep(0., .03, depth) * (1. - .45 * smoothstep(.3, .9, depth));
+		w *= 1. + .075 * sw * sk;
+		w += vec3(.06, .12, .14) * crest * sk;
+	}
 	// ---- glints: now and then a water triangle slowly lights up (or darkens a little) and slowly returns.
 	// Every triangle has its own slow cycle (26…46 s) and is lit only in a short part of it (4…8 s);
 	// only one in five takes part, so at any moment just a few are changing
@@ -317,6 +330,19 @@ void fragment() {
 			land = mix(land, ln, k);
 		}
 		land = step(.5, land);
+		// ---- the surf: thin light lines run in to the coast and fade at the shore (the pixel's own height, not
+		// the triangle's, so they follow the coastline smoothly)
+		if (glint > 0. && land < .5 && !edit_on) {
+			float hp = texture(t0, uv).r;
+			if (hp < 0. && hp > -.07) {
+				float d = -hp;
+				float sp = wp.x * .9 + wp.z * .7;
+				float rl = sin(d * 190. + TIME * 2.1 + sin(sp + TIME * .3) * 1.4);
+				float fo = smoothstep(.55, .95, rl) * exp(-d * 38.);
+				fo += (1. - smoothstep(0., .008, d)) * (.55 + .45 * sin(TIME * 1.3 + sp * 2.));   // the foam at the edge
+				c += vec3(.22, .36, .4) * fo * .55 * glint;
+			}
+		}
 		if (front_on && !edit_on) {   // computed everywhere (its derivatives want all the pixels), used on land
 			c = mix(c, frontCol(q), land);
 		}

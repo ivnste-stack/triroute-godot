@@ -205,8 +205,10 @@ func _process_t(_delta: float) -> void:
 		return
 	if mv_v != null:
 		_mv_node.queue_redraw()
-	if prev_k != null:
+	if prev_k != null or _fly_w.size():
 		_pv_node.queue_redraw()
+		if _fly_w.size() and Time.get_ticks_msec() >= int(_fly_w[1]):
+			_fly_w = []
 	_follow()
 	_place_card()
 	if _card.visible and Time.get_ticks_msec() - _card_t > 700:
@@ -640,8 +642,11 @@ var _pv_node: Control
 signal prev_gone
 
 
-func show_order(k: Variant) -> void:
-	prev_k = k
+const FLY_WAVE_MS := 3600   # how long a town flown to («fly») waves
+var _fly_w: Array = []      # [pid, until msec]: the town flown to
+
+
+func _pv_ensure() -> void:
 	if _pv_node == null:
 		_pv_node = Control.new()
 		_pv_node.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -649,6 +654,11 @@ func show_order(k: Variant) -> void:
 		_pv_node.draw.connect(_pv_draw)
 		map.vehicles.get_parent().add_child(_pv_node)
 	_pv_node.queue_redraw()
+
+
+func show_order(k: Variant) -> void:
+	prev_k = k
+	_pv_ensure()
 	if k == null:
 		return
 	var A: Dictionary = sim.PL[k.from]
@@ -660,6 +670,8 @@ func show_order(k: Variant) -> void:
 
 
 func _pv_draw() -> void:
+	if _fly_w.size() and Time.get_ticks_msec() < int(_fly_w[1]):
+		planner._wave(_pv_node, sim.PL[int(_fly_w[0])], Planner.ARR)
 	if prev_k == null:
 		return
 	if prev_k.get("cs") != null:   # the alternative balance: a taken consignment — where it is, where it goes
@@ -2234,6 +2246,8 @@ func _place_row(p: Dictionary) -> PanelContainer:
 func fly(pid: int) -> void:
 	var p: Dictionary = sim.PL[pid]
 	follow = false
+	_fly_w = [pid, Time.get_ticks_msec() + FLY_WAVE_MS]   # the yellow waves on it, as in the route planner
+	_pv_ensure()
 	map.camera.ttx = p.x
 	map.camera.ttz = p.z + .12
 	map.camera.tdist = minf(map.camera.tdist, 2.4)
