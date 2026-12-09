@@ -343,7 +343,8 @@ func cs_row(c: Dictionary) -> PanelContainer:
 	var k: Dictionary = c.k
 	var cg: Dictionary = sim.cargo_i[k.cg]
 	var left: float = c.dl - sim.co_now()
-	var head := Ui.hbox(6, [w._place(k.from, 14), Ui.label("→", 14), w._place(k.to, 14), Ui.spacer(), Ui.num(Ui.usd(k.pay), 14)])
+	var head := Ui.hbox(6, [w._place(k.from, 14), Ui.label("→", 14), w._place(k.to, 14)]
+		+ ([Windows._ctr_tag()] if k.get("ctr") != null or k.has("ictr") else []) + [Ui.spacer(), Ui.num(Ui.usd(k.pay), 14)])
 	var where := ""
 	match c.st:
 		"wait":
@@ -358,7 +359,7 @@ func cs_row(c: Dictionary) -> PanelContainer:
 	if c.st != "move" and c.run >= 0:
 		var r: Variant = _run_of(c)
 		where += " · заброньовано на рейс" + ((" з %s" % _pl(r.stops[0])) if r != null else "")
-	var line := Ui.rich(("[color=#5cc8f2]Контракт[/color] · " if k.get("ctr") != null or k.has("ictr") else "") + "%s · %s т · %s · [color=#%s]%s[/color]%s" % [cg.n, Ui.loc(k.tons), where, _left_col(left).to_html(false), _left_s(left),
+	var line := Ui.rich("%s · %s т · %s · [color=#%s]%s[/color]%s" % [cg.n, Ui.loc(k.tons), where, _left_col(left).to_html(false), _left_s(left),
 		(" · [color=#f1c453]пошкоджено %d%%[/color]" % int(c.dmg * 100)) if c.dmg > .02 else ""], 13)
 	var mid := Ui.vbox(4, [head, line])
 	if c.st != "move" and c.run < 0:

@@ -1353,10 +1353,8 @@ static func run_ctr(sim: Variant, rid: int) -> bool:
 
 
 ## the «Контракт» tag of a row
-static func _ctr_tag() -> Label:
-	var l := Ui.label("КОНТРАКТ", 10, Ui.ACCENT, Ui.font("mono", 700))
-	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	return l
+static func _ctr_tag() -> PanelContainer:
+	return Ui.pill("Контракт", "acc", "handshake")
 
 
 static func _table_rows(rows: Array, cols: Array) -> VBoxContainer:
@@ -1462,7 +1460,7 @@ func _fleet(body: VBoxContainer) -> void:
 		var stv: Array = ST.get(v.st, ["—", ""])
 		var pc := Ui.hbox(4, [Ui.pill(stv[0], stv[1])])
 		if kept.has(int(v.id)):
-			var cp := Ui.pill("Контракт", "acc")
+			var cp := Ui.pill("Контракт", "acc", "handshake")
 			cp.tooltip_text = "Машина маршруту контракту: вантаж контракту везе лише вона"
 			pc.add_child(cp)
 		var cond_c: Control = _meter(cond / 100, Ui.GOOD if cond > 65 else (Ui.WARN if cond > 40 else Ui.BAD))
