@@ -203,7 +203,10 @@ static func _build(sim: Variant, c: int, start: bool) -> bool:
 	var budget: float = InfGov.cash(sim, c) - (0.0 if start else InfGov.army_cost(sim, c) * RESERVE)
 	if budget <= 1e6:
 		return false
-	if not start and InfBuild.of_state(sim, c).size() >= 6:   # its crews are busy enough
+	var busy: int = 0 if start else InfBuild.of_state(sim, c).size()
+	if InfEnt.on(I) and busy >= 6 and busy < 9:   # from scratch: its works' crews busy — the lines' own crews still lay
+		return _lines(sim, I, c, X, budget * .5, start)
+	if busy >= 6:   # its crews are busy enough
 		return false
 	if not start and _raise(sim, c, budget):
 		return true
