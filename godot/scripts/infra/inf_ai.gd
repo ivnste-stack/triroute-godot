@@ -205,18 +205,18 @@ static func _build(sim: Variant, c: int, start: bool) -> bool:
 		return false
 	var busy: int = 0 if start else InfBuild.of_state(sim, c).size()
 	if InfEnt.on(I) and busy >= 6 and busy < 9:   # from scratch: its works' crews busy — the lines' own crews still lay
-		return _lines(sim, I, c, X, budget * .5, start)
+		return _lines(sim, I, c, X, budget, start)
 	if busy >= 6:   # its crews are busy enough
 		return false
 	if not start and _raise(sim, c, budget):
 		return true
 	if InfEnt.on(I):   # from scratch: the works and the lines by turns, so its works get joined as they stand
 		X.lf = not bool(X.get("lf", false))
-		if X.lf and _lines(sim, I, c, X, budget * .5, start):
+		if X.lf and _lines(sim, I, c, X, budget, start):
 			return true
-		if InfEnt.ai(sim, c, budget):
+		if InfEnt.ai(sim, c, budget * .6):   # the rest kept for the lines
 			return true
-		return not X.lf and _lines(sim, I, c, X, budget * .5, start)
+		return not X.lf and _lines(sim, I, c, X, budget, start)
 	return _lines(sim, I, c, X, budget, start)
 
 
