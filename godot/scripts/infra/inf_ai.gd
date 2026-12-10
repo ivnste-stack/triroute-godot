@@ -320,6 +320,19 @@ static func _projects(sim: Variant, I: Dictionary, c: int) -> Array:
 					break
 			if out.size() > 12:
 				break
+	# from scratch: its towns joined into one grid, each to the nearest one already joined (as the legacy's), the
+	# road first and then the power line — so a works in one town serves the others
+	if InfEnt.on(I) and cts.size() > 1:
+		var joined := [cts[0]]
+		for ct in cts.slice(1, 8):
+			var nb: Dictionary = _nearest(joined, float(ct.x), float(ct.z))
+			joined.append(ct)
+			if InfWorld.dist_km(float(ct.x), float(ct.z), float(nb.x), float(nb.z)) > 450.0:
+				continue
+			for kind in ["road", "power"]:
+				var ka: int = int(ct.get("gk", {}).get(kind, -1))
+				if ka < 0 or ka != int(nb.get("gk", {}).get(kind, -2)):
+					out.append([InfRoads.city_node(sim, nb), InfRoads.city_node(sim, ct), kind])
 	# the pipelines: a works that stands for want of gas or oil to the nearest field (or refinery) of its own
 	var pipes := 0
 	for e in ents + I.ents.filter(func(x): return x.get("in", false) and int(x.cid) == c):
