@@ -12,7 +12,7 @@ const TRACKS := ["res://assets/music/game-1.mp3", "res://assets/music/game-2.mp3
 const AMBIENT := "res://assets/music/ambient.ogg"
 ## for concentration (tools/make_focus.py): brighter and quicker, a soft pulse of plucked arpeggios
 const FOCUS := ["res://assets/music/focus-1.ogg", "res://assets/music/focus-2.ogg", "res://assets/music/focus-3.ogg"]
-## calm and bright, for concentration (tools/make_nature.py): a fingerpicked guitar, a kalimba or a flute, a
+## calm and bright, for concentration (tools/make_nature.py): soft wooden mallets, a kalimba or a flute, a
 ## quiet outdoors under it; the game's music by default (setting "game_music" = "calm")
 const CALM := ["res://assets/music/nature-1.ogg", "res://assets/music/nature-2.ogg", "res://assets/music/nature-3.ogg"]
 const MENU_K := .55   # MUS.vol = .55 × the music volume
