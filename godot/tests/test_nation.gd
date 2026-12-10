@@ -258,8 +258,11 @@ func test_nation_trade_points_and_deals() -> String:
 	InfTrade.act_point(sim, s, "", false)
 	_days(sim, 4)
 	var tdr: Dictionary = I.get("fl_last", {}).get("tdr", {})
+	var tdt: Dictionary = I.get("fl_last", {}).get("tdt", {})
 	for k in tdr:
 		if String(k).begins_with("%d>%d|" % [s, c0]) and float(tdr[k]) > 0:
+			if tdt.keys().any(func(x): return String(x).ends_with("|" + String(k))):
+				continue   # round through a third state's lines: the bypass (its transit fee), not the shut border
 			return "a shut border still lets %s through" % k
 	InfTrade.act_point(sim, s, "", true)
 	var w := Windows.new(sim)
