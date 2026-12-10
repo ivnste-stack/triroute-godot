@@ -4,18 +4,17 @@ extends Node
 ## a pause of a few seconds between them. The volume comes from the settings: the general one (the Master
 ## bus) and the music one (the Music bus).
 
-const MENU := "res://assets/music/menu-calm.ogg"         # the calm theme (tools/make_calm.py)
+const MENU := "res://assets/music/menu-nature.ogg"       # the light theme (tools/make_nature.py)
 const MENU_OLD := "res://assets/music/menu.mp3"          # the former one: setting "menu_music" = "classic"
 const TRACKS := ["res://assets/music/game-1.mp3", "res://assets/music/game-2.mp3", "res://assets/music/game-3.mp3",
 	"res://assets/music/game-4.mp3", "res://assets/music/game-5.mp3"]
-## the calm background (tools/make_ambient.py): one of the calm pieces ("calm"), or one more track of the
-## bag ("mix"); the setting "game_music" picks
+## the calm background (tools/make_ambient.py): one more track of the bag ("mix")
 const AMBIENT := "res://assets/music/ambient.ogg"
 ## for concentration (tools/make_focus.py): brighter and quicker, a soft pulse of plucked arpeggios
 const FOCUS := ["res://assets/music/focus-1.ogg", "res://assets/music/focus-2.ogg", "res://assets/music/focus-3.ogg"]
-## calm, for concentration (tools/make_calm.py): slow felt-piano phrases over warm pads, four minutes each;
-## with the calm background they are the game's music by default (setting "game_music" = "calm")
-const CALM := ["res://assets/music/calm-1.ogg", "res://assets/music/calm-2.ogg", "res://assets/music/calm-3.ogg"]
+## calm and bright, for concentration (tools/make_nature.py): a fingerpicked guitar, a kalimba or a flute, a
+## quiet outdoors under it; the game's music by default (setting "game_music" = "calm")
+const CALM := ["res://assets/music/nature-1.ogg", "res://assets/music/nature-2.ogg", "res://assets/music/nature-3.ogg"]
 const MENU_K := .55   # MUS.vol = .55 × the music volume
 const GAME_K := .5    # gmVol = .5 × the music volume
 
@@ -142,7 +141,7 @@ func _stop_game(sec: float) -> void:
 func _tracks() -> Array:
 	match String(Settings.get_value("game_music")):
 		"calm", "ambient":
-			return CALM + [AMBIENT]
+			return CALM
 		"focus":
 			return FOCUS
 		"tracks":
