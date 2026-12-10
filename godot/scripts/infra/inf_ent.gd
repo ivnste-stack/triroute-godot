@@ -26,7 +26,7 @@ const DAYS_T := 12.0        # … and so many more each tier up
 const DAYS_UP := .6         # an improvement: this share of the days
 const REACH := 200.0        # km: a deposit is worked from a town of its state at most this far
 const POP_K := .25          # the people of the world's towns at the start: this share of the world's
-const START := 40e6         # the money a state starts with …
+const START := 60e6         # the money a state starts with …
 const START_POP := 50e6     # … and this much more a million of its people
 const HEAD := 2.5e6         # $ a month a million people: the head tax (at the usual tax rate)
 const GROW_K := 1.6         # a town grows this much faster than in «Інфраструктура» on what its works bring
@@ -73,6 +73,38 @@ const PORT_K := .75         # … at this share of the price
 
 static func on(I: Dictionary) -> bool:
 	return I.has("blank")
+
+
+## the start's year (from scratch): every state builds its first works and lines faster and cheaper — the
+## projects ordered in it take this share of the days and of the price; after it, as usual
+const BOOST_DAYS := 360
+const BOOST_T := .4
+const BOOST_C := .65
+
+
+## the days of the start's year left (0: over, or not a game from scratch)
+static func boost_left(sim: Variant) -> int:
+	var I := InfWorld.of(sim)
+	if not I.has("gov"):
+		return 0
+	return maxi(0, int(I.gov.get("boost_to", 0)) - int(I.get("day", 0)))
+
+
+static func days_k(sim: Variant) -> float:
+	return BOOST_T if boost_left(sim) > 0 else 1.0
+
+
+static func price_k(sim: Variant) -> float:
+	return BOOST_C if boost_left(sim) > 0 else 1.0
+
+
+## a works' price and days as they are now (the start's year counted)
+static func price(sim: Variant, k: String) -> float:
+	return cost_of(k) * price_k(sim)
+
+
+static func dur(sim: Variant, k: String) -> float:
+	return days_of(k) * days_k(sim)
 
 
 # ====================================================================== the types
@@ -275,6 +307,8 @@ static func err_b(sim: Variant, c: int, ct: Dictionary, b: String) -> String:
 static func _project(sim: Variant, c: int, P: Dictionary, cost: float, days: float) -> Dictionary:
 	var G := InfBuild._G(sim)
 	var I := InfWorld.of(sim)
+	cost *= price_k(sim)   # the start's year: cheaper and quicker
+	days *= days_k(sim)
 	var work := cost * (1.0 - InfBuild.MAT_SH)
 	if InfGov.cash(sim, c) < work:
 		return {}
@@ -310,7 +344,7 @@ static func order(sim: Variant, c: int, k: String, city: int, dep: int = -1) -> 
 	var cost := cost_of(k, 1)
 	var P := _project(sim, c, {"fk": k, "city": city, "dep": dep, "lvl": 1, "eid": -1}, cost, days_of(k))
 	if P.is_empty():
-		return {"tone": "bad", "t": "Бракує грошей", "d": "На початок робіт потрібно %s." % Ui.usd(cost * (1.0 - InfBuild.MAT_SH))}
+		return {"tone": "bad", "t": "Бракує грошей", "d": "На початок робіт потрібно %s." % Ui.usd(cost * price_k(sim) * (1.0 - InfBuild.MAT_SH))}
 	return {"tone": "good", "t": "Будівництво почато", "d": "%s · %d дн. Матеріали купуватимуться щодня (вікно «Будівництво»)." % [InfData.FAC[k].n, roundi(float(P.days))], "id": int(P.id)}
 
 
@@ -330,7 +364,7 @@ static func order_up(sim: Variant, c: int, eid: int) -> Dictionary:
 		return {"tone": "bad", "t": "Бракує досвіду", "d": "Потрібно %d очок досвіду, є %d." % [int(u[2]), int(xp(sim, c))]}
 	var P := _project(sim, c, {"fk": e.k, "city": int(e.city), "dep": int(e.get("dep", -1)), "lvl": int(e.get("lvl", 1)) + 1, "eid": eid, "xp": int(u[2])}, float(u[0]), float(u[1]))
 	if P.is_empty():
-		return {"tone": "bad", "t": "Бракує грошей", "d": "На початок робіт потрібно %s." % Ui.usd(float(u[0]) * (1.0 - InfBuild.MAT_SH))}
+		return {"tone": "bad", "t": "Бракує грошей", "d": "На початок робіт потрібно %s." % Ui.usd(float(u[0]) * price_k(sim) * (1.0 - InfBuild.MAT_SH))}
 	InfGov.S(sim, c).xp = xp(sim, c) - float(u[2])
 	return {"tone": "good", "t": "Покращення почато", "d": "%s → рівень %d · %d дн." % [InfData.FAC[e.k].n, int(P.lvl), roundi(float(P.days))], "id": int(P.id)}
 
@@ -344,7 +378,7 @@ static func order_b(sim: Variant, c: int, city: int, b: String) -> Dictionary:
 	var B: Dictionary = CITY_B[b]
 	var P := _project(sim, c, {"b": b, "fk": "", "city": city, "dep": -1, "lvl": 1, "eid": -1}, float(B.cost), float(B.days))
 	if P.is_empty():
-		return {"tone": "bad", "t": "Бракує грошей", "d": "На початок робіт потрібно %s." % Ui.usd(float(B.cost) * (1.0 - InfBuild.MAT_SH))}
+		return {"tone": "bad", "t": "Бракує грошей", "d": "На початок робіт потрібно %s." % Ui.usd(float(B.cost) * price_k(sim) * (1.0 - InfBuild.MAT_SH))}
 	return {"tone": "good", "t": "Будівництво почато", "d": "%s · %d дн." % [String(B.n), roundi(float(P.days))], "id": int(P.id)}
 
 

@@ -254,6 +254,8 @@ static func init(sim: Variant, scen: String = "free", goal: String = "") -> void
 	_clients(sim, G)
 	InfDip.init(sim)
 	var blank := InfEnt.on(I)
+	if blank:   # the start's year: building faster and cheaper (InfEnt.boost_left)
+		G.boost_to = int(I.get("day", 0)) + InfEnt.BOOST_DAYS
 	for c in n:   # the bots' money: a few months of their revenue to build their first lines (from scratch: the start's sum)
 		var X: Dictionary = G.st[c]
 		X.cash = InfEnt.start_cash(sim, c) if blank else revenue(sim, c) * 8.0 + 4e7

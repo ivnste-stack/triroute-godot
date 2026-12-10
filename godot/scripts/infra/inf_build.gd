@@ -124,7 +124,7 @@ static func order_pairs(sim: Variant, c: int, pairs: Array, kind: String, cls: i
 		var sc := InfRoads.step_cost(sim, a, b, kind)
 		if float(sc[1]) < 0:
 			continue
-		var p := float(sc[1]) * float(InfFlow.CLS_K[cls])
+		var p := float(sc[1]) * float(InfFlow.CLS_K[cls]) * InfEnt.price_k(sim)   # (the start's year: cheaper)
 		if not InfRoads.has_edge(I, a, b, kind):
 			nw.append(ek)
 			price[ek] = p
@@ -166,7 +166,7 @@ static func order_pairs(sim: Variant, c: int, pairs: Array, kind: String, cls: i
 	P.cost = float(P.cost) + cost
 	P.work = float(P.work) + work
 	P.need = need_of(kind, float(P.cost))
-	P.days = days_of(kind, float(P.km), cls, (P.nw as Array).is_empty())
+	P.days = days_of(kind, float(P.km), cls, (P.nw as Array).is_empty()) * InfEnt.days_k(sim)
 	if not G.bqe.has(kind):
 		G.bqe[kind] = {}
 	for ek in nw:
@@ -215,7 +215,7 @@ static func unorder(sim: Variant, kind: String, eks: Array) -> float:
 			G.bq.erase(P)
 		else:
 			P.need = need_of(kind, float(P.cost))
-			P.days = days_of(kind, float(P.km), int(P.cls), (P.nw as Array).is_empty())
+			P.days = days_of(kind, float(P.km), int(P.cls), (P.nw as Array).is_empty()) * InfEnt.days_k(sim)
 	if back > 0:
 		InfGov.add_cash(sim, InfGov.me(sim), back)
 		I.spent_nets = maxf(0.0, float(I.get("spent_nets", 0.0)) - back)

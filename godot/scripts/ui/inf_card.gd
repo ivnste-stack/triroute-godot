@@ -168,7 +168,7 @@ static func dep(mu: Node, sim: Variant, id: int) -> bool:
 		var err := InfEnt.err_dep(sim, c0, d, k)
 		var r0: String = F.out.keys()[0]
 		var made := float(F.out[r0]) * InfEnt.cap_of(k, 1) * clampf(rich, .3, 2.0)
-		var nm := Ui.vbox(0, [Ui.label(F.n, 13, Ui.FG if err == "" else Ui.MUTED), Ui.label("%s %s/добу · %s · %d дн." % [InfData.num(made), InfData.unit(r0), Ui.usd(InfEnt.cost_of(k)), roundi(InfEnt.days_of(k))], 11, Ui.MUTED)])
+		var nm := Ui.vbox(0, [Ui.label(F.n, 13, Ui.FG if err == "" else Ui.MUTED), Ui.label("%s %s/добу · %s · %d дн." % [InfData.num(made), InfData.unit(r0), Ui.usd(InfEnt.price(sim, k)), roundi(InfEnt.dur(sim, k))], 11, Ui.MUTED)])
 		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var act: Control
 		if err == "":
@@ -216,7 +216,7 @@ static func ent(mu: Node, sim: Variant, id: int) -> bool:
 				mu.acted.emit(InfEnt.order_up(sim, c, eid))
 				mu._build_pol(), InfEnt.xp(sim, c) >= float(u[2]),
 				"Рівень %d: потужність ×%.1f, обладнання краще. %d очок досвіду (є %d) і %s, %d дн." % [l + 1, float(InfEnt.LVL_CAP[l + 1]) / float(InfEnt.LVL_CAP[l]),
-				int(u[2]), int(InfEnt.xp(sim, c)), Ui.usd(float(u[0])), roundi(float(u[1]))]))
+				int(u[2]), int(InfEnt.xp(sim, c)), Ui.usd(float(u[0]) * InfEnt.price_k(sim)), roundi(float(u[1]) * InfEnt.days_k(sim))]))
 		B.add_child(row)
 	if not e.get("in", false):   # the networks it needs, joined or not
 		B.add_child(W._sect("Мережі"))

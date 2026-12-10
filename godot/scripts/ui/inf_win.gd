@@ -572,7 +572,7 @@ func city(body: VBoxContainer) -> void:
 				if u.size() and mine_:
 					var ok: bool = InfEnt.xp(sim, int(e.cid)) >= float(u[2])
 					ub = Windows._btn("%d ★" % int(u[2]), "sm", "up", func(): w._do(InfEnt.order_up(sim, int(e.cid), eid)), ok,
-						"Покращити до рівня %d: %d очок досвіду й %s, %d дн. Потужність ×%.1f." % [int(e.get("lvl", 1)) + 1, int(u[2]), _usd(float(u[0])), roundi(float(u[1])),
+						"Покращити до рівня %d: %d очок досвіду й %s, %d дн. Потужність ×%.1f." % [int(e.get("lvl", 1)) + 1, int(u[2]), _usd(float(u[0]) * InfEnt.price_k(sim)), roundi(float(u[1]) * InfEnt.days_k(sim)),
 						float(InfEnt.LVL_CAP[int(e.get("lvl", 1)) + 1]) / float(InfEnt.LVL_CAP[int(e.get("lvl", 1))])])
 				rows.append([nm, Ui.num("%d" % int(e.get("lvl", 1)), 13), Ui.num(_pct(float(e.f)), 13, _q_col(float(e.f))), stc, ub])
 				go.append(func(): w._do({"inf_ent": eid}))
@@ -602,6 +602,8 @@ func _build_in(body: VBoxContainer, ct: Dictionary) -> void:
 	body.add_child(_stats([
 		_pw()._st("star", "Досвід", "рівень %d" % lv, "%d очок · до рівня %d: %d" % [int(InfEnt.xp(sim, c)), nx, maxi(0, int(InfEnt.XP_L[nx]) - int(X.get("xp_t", 0.0)))] if lv < InfEnt.XP_L.size() - 1 else "%d очок" % int(InfEnt.xp(sim, c))),
 		_pw()._st("coins", "Казна", _usd(InfGov.cash(sim, c)), "половина ціни — одразу, решта — матеріали щодня")]))
+	if InfEnt.boost_left(sim) > 0:
+		body.add_child(Ui.hint("Перший рік: усе будується у 2,5 раза швидше й на 35%% дешевше — ще %d дн." % InfEnt.boost_left(sim), "bulb"))
 	if String(ct.get("cap_b", "")) != "":
 		body.add_child(Ui.hint("Місто впирається в межу свого рівня: щоб рости далі, йому потрібна будівля «%s»." % InfEnt.CITY_B[ct.cap_b].n, "alert"))
 	# the town's own buildings
@@ -620,7 +622,7 @@ func _build_in(body: VBoxContainer, ct: Dictionary) -> void:
 			act = _why(err)
 		else:
 			act = Windows._btn("Будувати", "pri sm", "crane", func(): w._do(InfEnt.order_b(sim, c, int(ct.id), bid)), true)
-		rows.append([nm, Ui.num(_usd(float(B.cost)), 12), Ui.num("%d дн." % roundi(float(B.days)), 12, Ui.FG2), act])
+		rows.append([nm, Ui.num(_usd(float(B.cost) * InfEnt.price_k(sim)), 12), Ui.num("%d дн." % roundi(float(B.days) * InfEnt.days_k(sim)), 12, Ui.FG2), act])
 	body.add_child(_tb([["Будівля міста", 0, false], ["Ціна", 70, true], ["Строк", 54, true], ["", 110, false]], rows))
 	# the works: what the town lacks first
 	var opts := [[-1, "Чого бракує місту", "alert"]]
@@ -662,8 +664,8 @@ func _build_in(body: VBoxContainer, ct: Dictionary) -> void:
 		var nm := Ui.hbox(8, [Ui.icon(cls[2], 16, Color(cls[3]) if err == "" else Ui.MUTED), Ui.vbox(0, [Windows._b(F.n, 13), _wrap(sub_, 11)])])
 		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var act: Control = _why(err) if err != "" else Windows._btn("Будувати", "pri sm", "crane", func(): w._do(InfEnt.order(sim, c, kk, int(ct.id))), true,
-			"%s: %s, %d дн. Рівень 1 — %d%% звичайної потужності; далі покращуйте за досвід." % [F.n, _usd(InfEnt.cost_of(k)), roundi(InfEnt.days_of(k)), roundi(float(InfEnt.LVL_CAP[1]) * 100)])
-		rows.append([nm, Ui.num(_usd(InfEnt.cost_of(k)), 12), Ui.num("%d дн." % roundi(InfEnt.days_of(k)), 12, Ui.FG2), act])
+			"%s: %s, %d дн. Рівень 1 — %d%% звичайної потужності; далі покращуйте за досвід." % [F.n, _usd(InfEnt.price(sim, k)), roundi(InfEnt.dur(sim, k)), roundi(float(InfEnt.LVL_CAP[1]) * 100)])
+		rows.append([nm, Ui.num(_usd(InfEnt.price(sim, k)), 12), Ui.num("%d дн." % roundi(InfEnt.dur(sim, k)), 12, Ui.FG2), act])
 	body.add_child(_tb([["Підприємство", 0, false], ["Ціна", 70, true], ["Строк", 54, true], ["", 110, false]], rows,
 		"Місту всього вистачає з того, що можна збудувати тут. Шахти, кар'єри, свердловини, ферми й лісгоспи будуються на родовищах — клікніть родовище на мапі."))
 	body.add_child(Ui.hint("Шахти, ферми, лісгоспи й свердловини стоять на родовищах своїх зон (шар «Природні ресурси») і працюють від найближчого міста до %d км. Досвід держави росте з виробництва й будівництва: нові рівні відкривають складніші заводи, очки досвіду йдуть на покращення." % roundi(InfEnt.REACH), "bulb"))

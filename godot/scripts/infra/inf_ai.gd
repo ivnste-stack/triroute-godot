@@ -207,8 +207,18 @@ static func _build(sim: Variant, c: int, start: bool) -> bool:
 		return false
 	if not start and _raise(sim, c, budget):
 		return true
-	if InfEnt.on(I) and InfEnt.ai(sim, c, budget):   # from scratch: the works first
-		return true
+	if InfEnt.on(I):   # from scratch: the works and the lines by turns, so its works get joined as they stand
+		X.lf = not bool(X.get("lf", false))
+		if X.lf and _lines(sim, I, c, X, budget * .5, start):
+			return true
+		if InfEnt.ai(sim, c, budget):
+			return true
+		return not X.lf and _lines(sim, I, c, X, budget * .5, start)
+	return _lines(sim, I, c, X, budget, start)
+
+
+## the most needed line it can afford: laid at once at the start, a project after
+static func _lines(sim: Variant, I: Dictionary, c: int, X: Dictionary, budget: float, start: bool) -> bool:
 	for p in _projects(sim, I, c):
 		var nodes: Array = InfRoads.route(sim, p[0], p[1], p[2])
 		if nodes.size() < 2 or nodes.size() > MAX_STEPS:
@@ -379,7 +389,7 @@ static func cost_of(sim: Variant, nodes: Array, kind: String, cls: int) -> float
 		if float(sc[1]) < 0:
 			return -1.0
 		cost += float(sc[1]) * float(InfFlow.CLS_K[cls])
-	return cost
+	return cost * InfEnt.price_k(sim)
 
 
 ## a bot's run laid: the states' lines, its own (no relink: the month does it once for all)
