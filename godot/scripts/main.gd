@@ -723,8 +723,27 @@ func _loading_step(delta: float) -> void:
 	(_loading.find_child("step", true, false) as Label).text = steps[i] + dots
 
 
+## what the last game left on the screen goes with it: an open window (it would be built again over the new
+## world, which may not have what it shows — «Держави» of «Інфраструктура» in a logistics game), the state
+## picked in «Держави» / «Світ» and lit on the map, the inspector and the vehicle's card
+func _reset_game_ui() -> void:
+	if hud != null:
+		hud.open_window = ""
+	if win != null:
+		win.visible = false
+	InfWin.picked = -1
+	PolWin.picked = -1
+	if map_ui != null and map_ui.map != null:   # (the first world: the panel is not tied to the map yet)
+		map_ui.close_insp()
+		if map_ui.map.vehicles != null:
+			map_ui.close_card()
+	if map != null and map._mat != null:
+		map._mat.set_shader_parameter("sel", -1)
+
+
 func _create_world() -> void:
 	map.detach_session()
+	_reset_game_ui()
 	if menu != null:
 		menu.visible = false
 	_load_tok += 1

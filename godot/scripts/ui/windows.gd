@@ -98,6 +98,8 @@ func build(id: String, body: VBoxContainer, slice := false) -> void:
 	if pk != _plan_k:
 		_plan_k = pk
 		_plan_c = {}
+	if id.begins_with("inf") and not InfWorld.on(sim):   # a window of «Інфраструктура» left over from another game
+		return
 	match id:
 		"coHome": _home(body)
 		"coJobs":
