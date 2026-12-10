@@ -205,18 +205,18 @@ static func _build(sim: Variant, c: int, start: bool) -> bool:
 		return false
 	var busy: int = 0 if start else InfBuild.of_state(sim, c).size()
 	if InfEnt.on(I) and busy >= 6 and busy < 9:   # from scratch: its works' crews busy — the lines' own crews still lay
-		return _lines(sim, I, c, X, budget, start)
+		return _lines(sim, I, c, X, budget * .5, start)
 	if busy >= 6:   # its crews are busy enough
 		return false
 	if not start and _raise(sim, c, budget):
 		return true
 	if InfEnt.on(I):   # from scratch: the works and the lines by turns, so its works get joined as they stand
 		X.lf = not bool(X.get("lf", false))
-		if X.lf and _lines(sim, I, c, X, budget, start):
+		if X.lf and _lines(sim, I, c, X, budget * .5, start):
 			return true
-		if InfEnt.ai(sim, c, budget * .6):   # the rest kept for the lines
+		if InfEnt.ai(sim, c, budget * .75):   # the rest kept for the lines
 			return true
-		return not X.lf and _lines(sim, I, c, X, budget, start)
+		return not X.lf and _lines(sim, I, c, X, budget * .5, start)
 	return _lines(sim, I, c, X, budget, start)
 
 
@@ -324,7 +324,7 @@ static func _projects(sim: Variant, I: Dictionary, c: int) -> Array:
 	# road first and then the power line — so a works in one town serves the others
 	if InfEnt.on(I) and cts.size() > 1:
 		var joined := [cts[0]]
-		for ct in cts.slice(1, 8):
+		for ct in cts.slice(1, 5):
 			var nb: Dictionary = _nearest(joined, float(ct.x), float(ct.z))
 			joined.append(ct)
 			if InfWorld.dist_km(float(ct.x), float(ct.z), float(nb.x), float(nb.z)) > 450.0:
