@@ -222,6 +222,8 @@ const FAC := {
 	"paper_rec": {"n": "Комплекс переробки паперу", "c": 13, "in": {"rpaper": 1.2}, "out": {"paper": 1.0}, "pw": 25.0, "wt": 10.0, "wk": 200.0, "mc": .4, "cap": 300.0},
 	"sewage_plant": {"n": "Очисні споруди", "c": 13, "in": {"sewage": 1.0, "reagents": .003}, "out": {"water_t": .9}, "pw": 25.0, "wk": 20.0, "mc": .1, "cap": 3000.0},
 	# 15. telecom: a cycle is a Gbit/s
+	"telecom_node": {"n": "Вузол зв'язку", "c": 14, "in": {}, "out": {"internet": 1.0}, "pw": 8.0, "wk": 30.0, "mc": .05, "cap": 300.0,
+		"d": "Мобільний і провідний зв'язок для міста: менше, ніж дата-центр, зате будується з першого дня"},
 	"datacenter": {"n": "Дата-центр", "c": 14, "in": {"electronics": .0001}, "out": {"internet": 1.0}, "pw": 50.0, "wt": 1.0, "wk": 50.0, "mc": .1, "cap": 2000.0,
 		"d": "Цифрові послуги: електрика, електроніка й охолодження"}}
 
@@ -260,7 +262,7 @@ const IN_CITY := {"mach_plant": true, "auto_plant": true, "rail_plant": true, "a
 	"concrete_plant": true, "grain_mill": true, "food_plant": true,
 	"textile": true, "garment": true, "furniture": true, "goods_plant": true, "comp_plant": true, "elec_plant": true,
 	"eleq_plant": true, "cable_plant": true, "optic_plant": true, "boiler": true, "chp": true, "treatment": true,
-	"datacenter": true}
+	"datacenter": true, "telecom_node": true}
 
 
 ## the networks: [name, what it carries, the unit of its capacity, the scale, the icon, what it is built of]

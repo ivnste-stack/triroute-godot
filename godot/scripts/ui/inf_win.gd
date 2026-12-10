@@ -642,9 +642,9 @@ func _build_in(body: VBoxContainer, ct: Dictionary) -> void:
 			if int(e.city) == int(ct.id) and str(e.get("lim", "")).begins_with("raw:"):
 				want[str(e.lim).substr(4)] = true
 		ks = ks.filter(func(k): return want.has(String(InfData.FAC[k].out.keys()[0])))
-	else:
+		ks = ks.filter(func(k): return InfEnt.tier(k) <= lv + 1)
+	else:   # a class picked: all its works, those of later levels locked with the level they need
 		ks = ks.filter(func(k): return int(InfData.FAC[k].c) == b_cls)
-	ks = ks.filter(func(k): return InfEnt.tier(k) <= lv + 1)
 	ks.sort_custom(func(a, b): return InfEnt.tier(a) * 1e12 + InfEnt.cost_of(a) < InfEnt.tier(b) * 1e12 + InfEnt.cost_of(b))
 	rows = []
 	for k in ks:

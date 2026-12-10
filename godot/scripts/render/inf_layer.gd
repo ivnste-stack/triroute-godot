@@ -199,7 +199,7 @@ func _draw_t() -> void:
 			var q: Variant = _proj(float(dp.x), float(dp.z))
 			if q != null:
 				if o == sel:
-					draw_arc(q, 12.0, 0.0, TAU, 28, Ui.ACCENT, 2.0, true)
+					draw_rect(Rect2(q - Vector2(ES + 3.0, ES + 3.0), Vector2(ES + 3.0, ES + 3.0) * 2.0), Ui.ACCENT, false, 2.0)
 				_label(self, q + Vector2(14.0, 0), "%s · %s" % [InfZone.name_of(String(dp.r)), I18n.t(InfGov.nm(session.sim, int(dp.cid))) if InfGov.on(session.sim) else ""], 11, TownLayer.F_INTER_SB)
 	# the hovered enterprise's name and state: the map's label plate
 	if hover != null and hover.kind == "ent":
@@ -216,6 +216,7 @@ const EH := 11.0    # an enterprise's half-diagonal on the map, px
 const ES := 10.0    # the half-side of its square
 const FAR := 16.0   # the camera's distance past which an enterprise is only a small square of its state
 const OFF := 60.0   # and past which nothing of the world is drawn
+const DEP_COL := Color(222 / 255.0, 230 / 255.0, 238 / 255.0)   # a deposit's icon (a foreign one: dimmed)
 
 var _mk_key := ""
 var _em: Array = []   # the enterprises out of town: [world point, id]
@@ -242,23 +243,19 @@ func _marks(I: Dictionary) -> void:
 		sc[k] = Color(InfData.STATE[k][1])
 	var ms := []
 	var ic := 16.0
-	if InfEnt.on(I) and MapVis.vis("inf_dep"):   # from scratch: the deposits — a ring in the zone's colour, its icon
+	if InfEnt.on(I) and MapVis.vis("inf_dep"):   # from scratch: the deposits — the enterprises' square, the resource's icon
 		var c0 := InfGov.me(session.sim) if InfGov.on(session.sim) else -1
-		var ds := 6.5
 		for d in I.deps:
 			if int(d.ent) >= 0:
 				continue
-			var zi := InfZone.idx(String(d.r))
-			var zc := Color(String(InfZone.Z[zi][1])) if zi >= 0 else Color(.8, .7, .5)
 			var own: bool = int(d.cid) == c0
 			var icn: String = String(InfData.DEP[d.r][1])
 			var p := Vector2(float(d.x), float(d.z))
 			_dm.append([p, int(d.id)])
-			ms.append(["d|%s|%s|%s" % [icn, zc.to_html(), own], func(ci: CanvasItem) -> void:
-				ci.draw_circle(Vector2.ZERO, ds + 1.5, PLATE if own else Color(PLATE, .6))
-				ci.draw_arc(Vector2.ZERO, ds + .5, 0.0, TAU, 20, Color(zc, .95 if own else .5), 1.6, true)
-				ci.draw_texture_rect(Icons.tex(icn, Color(zc.lightened(.25), 1.0 if own else .55), 9.0, 2.0), Rect2(-4.5, -4.5, 9, 9), false),
-				Rect2(-ds - 2, -ds - 2, ds * 2 + 4, ds * 2 + 4), p.x, p.y, 0.0, FAR])
+			ms.append(["d|%s|%s" % [icn, own], func(ci: CanvasItem) -> void:
+				_sq(ci, Vector2.ZERO, ES)
+				ci.draw_texture_rect(Icons.tex(icn, DEP_COL if own else Color(DEP_COL, .45), ic, 1.8), Rect2(-Vector2(ic, ic) / 2.0, Vector2(ic, ic)), false),
+				Rect2(-ES - 1, -ES - 1, ES * 2 + 2, ES * 2 + 2), p.x, p.y, 0.0, FAR])
 	for e in I.ents:
 		if (e.get("in", false) and not e.get("at", false)) or hid.has(int(e.c)):
 			continue
@@ -337,7 +334,7 @@ func _near(mp: Vector2) -> Variant:
 			if (m[0] as Vector2).distance_squared_to(g) < R * R:
 				var q: Variant = _proj(m[0].x, m[0].y)
 				if q != null:
-					out.append({"kind": "dep", "id": m[1], "p": q, "r": 9.0})
+					out.append({"kind": "dep", "id": m[1], "p": q, "r": EH + 4.0})
 	for m in _cm:
 		if d < SHOW[m[2]] and (m[0] as Vector2).distance_squared_to(g) < R * R:
 			var q: Variant = _proj(m[0].x, m[0].y)
